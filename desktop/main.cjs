@@ -136,6 +136,11 @@ async function createWindow() {
     minWidth: 960,
     minHeight: 540,
     title: 'YOSBROS ROYALE',
+    icon: fs.existsSync(path.join(__dirname, 'icon.png'))
+      ? path.join(__dirname, 'icon.png')
+      : fs.existsSync(path.join(__dirname, 'web', 'icon.png'))
+        ? path.join(__dirname, 'web', 'icon.png')
+        : undefined,
     backgroundColor: '#090512',
     autoHideMenuBar: true,
     show: true,

@@ -1,0 +1,24 @@
+{
+  "name": "YOSBROS ROYALE",
+  "short_name": "YOSBROS",
+  "description": "3D futuristic Battle Royale game with cosmic lobby, smart AI bots, building and editing, training arena, 100-tier Battle Pass, Locker, Shop, and Ranked mode.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#090512",
+  "theme_color": "#090512",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/apple-touch-icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

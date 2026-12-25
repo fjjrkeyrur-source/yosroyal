@@ -102,9 +102,14 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
       <div className="flex items-center gap-0.5 sm:gap-2 overflow-x-auto yos-scroll no-wrap min-w-0">
         <button
           onClick={() => onNavigate('lobby')}
-          className="flex items-center gap-1 shrink-0 px-1 sm:px-2 py-0.5 sm:py-1 text-left"
+          className="flex items-center gap-1.5 shrink-0 px-1 sm:px-2 py-0.5 sm:py-1 text-left group"
           title="YOSBROS ROYALE"
         >
+          <img
+            src="/icon.png"
+            alt="YOSBROS ROYALE"
+            className="w-5 h-5 sm:w-6 sm:h-6 rounded-md object-cover border border-amber-400/60 shadow-sm group-hover:scale-105 transition-transform"
+          />
           <span className="font-display font-extrabold text-[11px] sm:text-sm md:text-base tracking-wide text-amber-400 whitespace-nowrap">
             YOS<span className="text-slate-100">BROS</span>
           </span>

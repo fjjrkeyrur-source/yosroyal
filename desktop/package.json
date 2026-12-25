@@ -22,9 +22,12 @@
     },
     "files": [
       "main.cjs",
+      "icon.png",
       "web/**"
     ],
+    "icon": "icon.png",
     "win": {
+      "icon": "icon.png",
       "signAndEditExecutable": false,
       "target": [
         {
