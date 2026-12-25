@@ -1266,7 +1266,10 @@ export class BattleEngine {
     this.sharedPalmLeafMat = new THREE.MeshStandardMaterial({ color: '#3b7330', roughness: 0.7, side: THREE.DoubleSide });
     this.sharedPineSnowMat = new THREE.MeshStandardMaterial({ color: '#dce8f2', roughness: 0.65, metalness: 0.04 });
 
-    // Asphalt Road Strips + Raised Concrete Sidewalks & Curbs in Neon City
+    // =========================================================================
+    // 🏛️ LEGENDARY PEAK COMPLEX (0, 0) — Free Fire Inspired Central High-Ground Hotspot
+    // =========================================================================
+    const stonePbr = createPbrMaterialTextures('stone');
     const roadTex = createAsphaltTexture(true);
     roadTex.map.repeat.set(1, 16);
     roadTex.bumpMap.repeat.set(1, 16);
@@ -1277,37 +1280,6 @@ export class BattleEngine {
       roughness: 0.72,
       metalness: 0.08,
     });
-    const curbMat = new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.82, metalness: 0.08 });
-    const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(8, 120), roadMat);
-    roadNS.rotation.x = -Math.PI / 2;
-    roadNS.position.set(0, 0.72, 20);
-    roadNS.receiveShadow = true;
-    const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(110, 8), roadMat);
-    roadEW.rotation.x = -Math.PI / 2;
-    roadEW.position.set(-10, 0.73, 0);
-    roadEW.receiveShadow = true;
-    const sidewalkL = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 118), curbMat);
-    sidewalkL.position.set(-4.8, 0.78, 20);
-    sidewalkL.receiveShadow = true;
-    const sidewalkR = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.18, 118), curbMat);
-    sidewalkR.position.set(4.8, 0.78, 20);
-    sidewalkR.receiveShadow = true;
-    this.scene.add(roadNS, roadEW, sidewalkL, sidewalkR);
-
-    // Parking Lot Bays near Neon City South Plaza
-    const parkPad = new THREE.Mesh(new THREE.BoxGeometry(20, 0.14, 14), roadMat);
-    parkPad.position.set(-14, groundHeightAt(-14, 30) + 0.07, 30);
-    parkPad.receiveShadow = true;
-    this.scene.add(parkPad);
-    const bumperMat = new THREE.MeshStandardMaterial({ color: '#eab308', roughness: 0.5 });
-    for (let bi = 0; bi < 4; bi++) {
-      const bumper = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 0.28), bumperMat);
-      bumper.position.set(-20 + bi * 4.2, groundHeightAt(-14, 30) + 0.22, 24.5);
-      this.scene.add(bumper);
-    }
-
-    // Architectural Skyscrapers (Facade textures, glass lobby entrances, 3D balconies, rooftop helipads & breakable glass)
-    const stonePbr = createPbrMaterialTextures('stone');
     const towerFacadeTex = createBuildingFacadeTexture('#38bdf8');
     const towerConcreteMat = new THREE.MeshStandardMaterial({
       map: stonePbr.map,
@@ -1324,17 +1296,54 @@ export class BattleEngine {
       metalness: 0.56,
       envMapIntensity: 1.45,
     });
+    const lobbyWarmMat = new THREE.MeshBasicMaterial({ color: '#fde68a' });
+    const helipadTrimMat = new THREE.MeshBasicMaterial({ color: '#facc15' });
+
     const breakableGlassMat = new THREE.MeshStandardMaterial({
       color: '#67e8f9',
       roughness: 0.08,
       metalness: 0.35,
       transparent: true,
-      opacity: 0.5,
+      opacity: 0.52,
       envMapIntensity: 1.4,
     });
-    const railMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.35, metalness: 0.78 });
-    const lobbyWarmMat = new THREE.MeshBasicMaterial({ color: '#fde68a' });
-    const helipadTrimMat = new THREE.MeshBasicMaterial({ color: '#facc15' });
+    const railMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.38, metalness: 0.78 });
+    const goldCrestMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.22, metalness: 0.95 });
+    const peakWallMat = new THREE.MeshStandardMaterial({
+      map: stonePbr.map,
+      bumpMap: stonePbr.bumpMap,
+      bumpScale: 0.03,
+      color: '#fdf6e2', // warm colonial estate plaster
+      roughness: 0.76,
+      metalness: 0.06,
+    });
+    const peakBrickMat = new THREE.MeshStandardMaterial({
+      map: stonePbr.map,
+      bumpMap: stonePbr.bumpMap,
+      bumpScale: 0.04,
+      color: '#991b1b', // classic Free Fire red brick
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+    const peakSlateRoofMat = new THREE.MeshStandardMaterial({
+      color: '#1e293b',
+      roughness: 0.8,
+      metalness: 0.12,
+    });
+    const steelTowerMat = new THREE.MeshStandardMaterial({
+      color: '#0f172a',
+      roughness: 0.42,
+      metalness: 0.86,
+    });
+    const depotCorrugatedMat = new THREE.MeshStandardMaterial({
+      color: '#475569',
+      roughness: 0.55,
+      metalness: 0.62,
+    });
+    const sandbagMat = new THREE.MeshStandardMaterial({ color: '#78716c', roughness: 0.92 });
+    const warmLanternMat = new THREE.MeshBasicMaterial({ color: '#fef08a' });
+    const airdropRedMat = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.6, metalness: 0.25 });
+    const airdropBlueMat = new THREE.MeshStandardMaterial({ color: '#2563eb', roughness: 0.6, metalness: 0.25 });
 
     const registerBreakableGlass = (x: number, y: number, z: number, hw: number, hh: number, hd: number) => {
       const pane = new THREE.Mesh(new THREE.BoxGeometry(hw * 2, hh * 2, hd * 2), breakableGlassMat);
@@ -1343,87 +1352,411 @@ export class BattleEngine {
       this.destructibleGlass.push({ mesh: pane, x, y, z, hw, hh, hd, broken: false });
     };
 
-    const buildRealisticSkyscraper = (
-      tx: number,
-      tz: number,
-      w: number,
-      h: number,
-      d: number,
-      neonAccentMat?: THREE.Material,
-    ) => {
-      const gy = groundHeightAt(tx, tz);
+    const registerSandbagWall = (x: number, y: number, z: number, len: number, rotY = 0) => {
       const g = new THREE.Group();
-      // Main tower concrete core
-      const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), towerConcreteMat);
-      body.position.y = h / 2;
-      body.castShadow = true;
-      body.receiveShadow = true;
-      g.add(body);
-
-      // Ground-floor recessed lobby glow + entrance canopy
-      const lobbyGlow = new THREE.Mesh(new THREE.BoxGeometry(w * 0.62, 2.8, d + 0.12), lobbyWarmMat);
-      lobbyGlow.position.y = 1.5;
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(w * 0.74, 0.28, 2.2), railMat);
-      canopy.position.set(0, 3.2, d / 2 + 1.0);
-      canopy.castShadow = true;
-      g.add(lobbyGlow, canopy);
-
-      // Breakable Ground-Floor Storefront Glass Panes (front & back!)
-      registerBreakableGlass(tx, gy + 1.65, tz + d / 2 + 0.22, w * 0.28, 1.35, 0.12);
-      registerBreakableGlass(tx, gy + 1.65, tz - d / 2 - 0.22, w * 0.28, 1.35, 0.12);
-
-      // Architectural tinted glass curtain-wall tiers + alternating 3D balconies with railings
-      for (let fy = 4.2; fy < h - 2; fy += 4.0) {
-        const glassBand = new THREE.Mesh(new THREE.BoxGeometry(w + 0.18, 2.2, d + 0.18), facadeGlassMat);
-        glassBand.position.y = fy;
-        g.add(glassBand);
-        if (Math.round(fy) % 8 === 0) {
-          const balcDeck = new THREE.Mesh(new THREE.BoxGeometry(w * 0.56, 0.2, 1.35), towerConcreteMat);
-          balcDeck.position.set(0, fy - 1.15, d / 2 + 0.68);
-          balcDeck.castShadow = true;
-          const balcRail = new THREE.Mesh(new THREE.BoxGeometry(w * 0.56, 0.55, 0.1), railMat);
-          balcRail.position.set(0, fy - 0.78, d / 2 + 1.32);
-          g.add(balcDeck, balcRail);
+      const count = Math.max(2, Math.floor(len / 0.85));
+      for (let row = 0; row < 3; row++) {
+        for (let i = 0; i < count; i++) {
+          const bag = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.28, 0.42), sandbagMat);
+          bag.position.set(-len / 2 + i * 0.85 + 0.4 + (row % 2) * 0.15, y + 0.14 + row * 0.28, 0);
+          bag.castShadow = true;
+          bag.receiveShadow = true;
+          g.add(bag);
         }
       }
-
-      // Illuminated neon spine or architectural signage billboard
-      if (neonAccentMat) {
-        const spine = new THREE.Mesh(new THREE.BoxGeometry(0.44, h - 1.5, d + 0.36), neonAccentMat);
-        spine.position.y = h / 2;
-        const crown = new THREE.Mesh(new THREE.BoxGeometry(w * 0.9, 0.55, d * 0.9), neonAccentMat);
-        crown.position.y = h + 0.28;
-        g.add(spine, crown);
-      }
-
-      // Rooftop HVAC + Helipad Ring + Radio Spire (rooftops are walkable!)
-      const hvac = new THREE.Mesh(
-        new THREE.BoxGeometry(w * 0.3, 1.4, d * 0.3),
-        new THREE.MeshStandardMaterial({ color: '#64748b', roughness: 0.45, metalness: 0.68 }),
-      );
-      hvac.position.set(-w * 0.22, h + 0.7, -d * 0.18);
-      const heliRing = new THREE.Mesh(new THREE.RingGeometry(Math.min(w, d) * 0.22, Math.min(w, d) * 0.28, 20), helipadTrimMat);
-      heliRing.rotation.x = -Math.PI / 2;
-      heliRing.position.set(w * 0.14, h + 0.08, d * 0.1);
-      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.3, 6.2, 6), railMat);
-      spire.position.set(-w * 0.22, h + 4.4, -d * 0.18);
-      g.add(hvac, heliRing, spire);
-
-      g.position.set(tx, gy, tz);
+      g.position.set(x, 0, z);
+      g.rotation.y = rotY;
       this.scene.add(g);
-      this.solidObstacles.push({ x: tx, z: tz, hw: w / 2, hd: d / 2, topY: gy + h });
-      this.walkablePlatforms.push({ x: tx, z: tz, hw: w / 2, hd: d / 2, rotY: 0, topY: gy + h });
+      const hw = (len / 2) * Math.abs(Math.cos(rotY)) + 0.3 * Math.abs(Math.sin(rotY));
+      const hd = (len / 2) * Math.abs(Math.sin(rotY)) + 0.3 * Math.abs(Math.cos(rotY));
+      this.solidObstacles.push({ x, z, hw, hd, topY: y + 0.9 });
     };
 
-    const towerCoords: Array<[number, number, number, number, number]> = [
-      [-14, -12, 8.5, 22, 8.5],
-      [15, -14, 9.5, 28, 9.5],
-      [-16, 15, 7.5, 16, 7.5],
-      [16, 14, 10, 20, 8.5],
-      [0, -25, 12, 14, 7.5],
+    // 1. PEAK CENTRAL COURTYARD, ACCESS DRIVEWAYS & PERIMETER WALLS
+    const peakCenterGy = groundHeightAt(0, 0);
+    const courtyardPlaza = new THREE.Mesh(
+      new THREE.BoxGeometry(54, 0.2, 54),
+      new THREE.MeshStandardMaterial({ color: '#9a3412', roughness: 0.78, metalness: 0.08 })
+    );
+    courtyardPlaza.position.set(0, peakCenterGy + 0.05, 0);
+    courtyardPlaza.receiveShadow = true;
+    this.scene.add(courtyardPlaza);
+
+    // Decorative inner courtyard tile ring
+    const courtyardInnerTile = new THREE.Mesh(
+      new THREE.BoxGeometry(32, 0.22, 32),
+      new THREE.MeshStandardMaterial({ color: '#c2410c', roughness: 0.72, metalness: 0.1 })
+    );
+    courtyardInnerTile.position.set(0, peakCenterGy + 0.07, 4);
+    courtyardInnerTile.receiveShadow = true;
+    this.scene.add(courtyardInnerTile);
+
+    // Stone perimeter low walls with tactical entry breaches
+    const stoneWallMat = new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.88 });
+    const wallSegments: Array<[number, number, number, number, number]> = [
+      [-26, 0, 0.9, 0.85, 38], // West Wall
+      [26, 0, 0.9, 0.85, 38],  // East Wall
+      [0, -26, 42, 0.85, 0.9], // North Wall
+      [-16, 26, 18, 0.85, 0.9], // South-West Wall
+      [16, 26, 18, 0.85, 0.9],  // South-East Wall (leaves 14m center main gate open!)
     ];
-    towerCoords.forEach(([tx, tz, w, h, d]) => {
-      buildRealisticSkyscraper(tx, tz, w, h, d);
+    wallSegments.forEach(([wx, wz, ww, wh, wd]) => {
+      const wy = groundHeightAt(wx, wz);
+      const wMesh = new THREE.Mesh(new THREE.BoxGeometry(ww, wh, wd), stoneWallMat);
+      wMesh.position.set(wx, wy + wh / 2, wz);
+      wMesh.castShadow = true;
+      wMesh.receiveShadow = true;
+      this.scene.add(wMesh);
+      this.solidObstacles.push({ x: wx, z: wz, hw: ww / 2, hd: wd / 2, topY: wy + wh });
+    });
+
+    // 2. 🏰 THE GRAND PEAK MANSION (قصر بيك الكبير)
+    // 2-story colonial estate with pillared entrance, 2nd floor combat balcony, and walkable rooftop
+    const mx = 0;
+    const mz = -2;
+    const mGy = groundHeightAt(mx, mz);
+    const mWidth = 24;
+    const mDepth = 18;
+    const mHeight = 8.8;
+
+    const mansionGroup = new THREE.Group();
+
+    // Stone foundation plinth
+    const mPlinth = new THREE.Mesh(
+      new THREE.BoxGeometry(mWidth + 1.2, 0.75, mDepth + 1.2),
+      new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.9 })
+    );
+    mPlinth.position.y = 0.375;
+    mPlinth.receiveShadow = true;
+    mansionGroup.add(mPlinth);
+
+    // Front entrance stone staircase
+    const mStairs = new THREE.Mesh(
+      new THREE.BoxGeometry(8.5, 0.7, 3.2),
+      new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 })
+    );
+    mStairs.position.set(0, 0.35, mDepth / 2 + 1.6);
+    mStairs.receiveShadow = true;
+    mansionGroup.add(mStairs);
+
+    // Main 2-story mansion body
+    const mMansionBody = new THREE.Mesh(new THREE.BoxGeometry(mWidth, mHeight, mDepth), peakWallMat);
+    mMansionBody.position.y = mHeight / 2 + 0.4;
+    mMansionBody.castShadow = true;
+    mMansionBody.receiveShadow = true;
+    mansionGroup.add(mMansionBody);
+
+    // 4 Classical Pillars supporting the portico balcony
+    const pillarMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.65 });
+    for (let pi = 0; pi < 4; pi++) {
+      const px = -6.0 + pi * 4.0;
+      const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.45, 5.0, 16), pillarMat);
+      pillar.position.set(px, 2.85, mDepth / 2 + 2.4);
+      pillar.castShadow = true;
+      const capital = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.3, 1.1), pillarMat);
+      capital.position.set(px, 5.4, mDepth / 2 + 2.4);
+      mansionGroup.add(pillar, capital);
+    }
+
+    // Second-Floor Combat Balcony (Walkable with iron railings)
+    const balcWidth = 15;
+    const balcDepth = 4.2;
+    const balcFloor = new THREE.Mesh(new THREE.BoxGeometry(balcWidth, 0.35, balcDepth), stoneWallMat);
+    balcFloor.position.set(0, 5.5, mDepth / 2 + 1.9);
+    balcFloor.castShadow = true;
+    balcFloor.receiveShadow = true;
+    mansionGroup.add(balcFloor);
+
+    // Front & Side Balcony Railings
+    const bRailFront = new THREE.Mesh(new THREE.BoxGeometry(balcWidth, 0.85, 0.1), railMat);
+    bRailFront.position.set(0, 6.05, mDepth / 2 + 3.9);
+    const bRailL = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, balcDepth), railMat);
+    bRailL.position.set(-balcWidth / 2, 6.05, mDepth / 2 + 1.9);
+    const bRailR = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.85, balcDepth), railMat);
+    bRailR.position.set(balcWidth / 2, 6.05, mDepth / 2 + 1.9);
+    mansionGroup.add(bRailFront, bRailL, bRailR);
+
+    // Walkable Rooftop Terrace with Parapets (Waist-high cover for rooftop snipers)
+    const parapetHeight = 0.95;
+    const roofN = new THREE.Mesh(new THREE.BoxGeometry(mWidth, parapetHeight, 0.5), peakSlateRoofMat);
+    roofN.position.set(0, mHeight + 0.4 + parapetHeight / 2, -mDepth / 2);
+    const roofS = new THREE.Mesh(new THREE.BoxGeometry(mWidth, parapetHeight, 0.5), peakSlateRoofMat);
+    roofS.position.set(0, mHeight + 0.4 + parapetHeight / 2, mDepth / 2);
+    const roofW = new THREE.Mesh(new THREE.BoxGeometry(0.5, parapetHeight, mDepth), peakSlateRoofMat);
+    roofW.position.set(-mWidth / 2, mHeight + 0.4 + parapetHeight / 2, 0);
+    const roofE = new THREE.Mesh(new THREE.BoxGeometry(0.5, parapetHeight, mDepth), peakSlateRoofMat);
+    roofE.position.set(mWidth / 2, mHeight + 0.4 + parapetHeight / 2, 0);
+    mansionGroup.add(roofN, roofS, roofW, roofE);
+
+    // Rooftop Sniper Lookout Pavilion
+    const roofPavilion = new THREE.Mesh(new THREE.BoxGeometry(6.5, 2.6, 5.5), peakSlateRoofMat);
+    roofPavilion.position.set(0, mHeight + 1.8, -3.5);
+    roofPavilion.castShadow = true;
+    mansionGroup.add(roofPavilion);
+
+    // Grand Golden Crest Plaque: "PEAK • بيك"
+    const crestPlaque = new THREE.Mesh(new THREE.BoxGeometry(7.2, 1.4, 0.25), goldCrestMat);
+    crestPlaque.position.set(0, 7.6, mDepth / 2 + 0.15);
+    const crestEmblem = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.3, 8), goldCrestMat);
+    crestEmblem.rotation.x = Math.PI / 2;
+    crestEmblem.position.set(0, 8.4, mDepth / 2 + 0.18);
+    mansionGroup.add(crestPlaque, crestEmblem);
+
+    // Breakable tactical windows on ground and upper floors
+    registerBreakableGlass(mx - 7, mGy + 2.5, mz + mDepth / 2 + 0.15, 1.1, 1.1, 0.08);
+    registerBreakableGlass(mx + 7, mGy + 2.5, mz + mDepth / 2 + 0.15, 1.1, 1.1, 0.08);
+    registerBreakableGlass(mx - 4, mGy + 6.8, mz + mDepth / 2 + 0.15, 1.1, 1.1, 0.08);
+    registerBreakableGlass(mx + 4, mGy + 6.8, mz + mDepth / 2 + 0.15, 1.1, 1.1, 0.08);
+    registerBreakableGlass(mx - mWidth / 2 - 0.15, mGy + 2.5, mz, 0.08, 1.1, 1.4);
+    registerBreakableGlass(mx + mWidth / 2 + 0.15, mGy + 2.5, mz, 0.08, 1.1, 1.4);
+
+    mansionGroup.position.set(mx, mGy, mz);
+    this.scene.add(mansionGroup);
+
+    // Register Mansion Collisions & Walkable Platforms
+    this.solidObstacles.push({ x: mx, z: mz, hw: mWidth / 2, hd: mDepth / 2, topY: mGy + mHeight + 0.4 });
+    this.walkablePlatforms.push(
+      // Balcony
+      { x: mx, z: mz + mDepth / 2 + 1.9, hw: balcWidth / 2, hd: balcDepth / 2, rotY: 0, topY: mGy + 5.65 },
+      // Rooftop Terrace
+      { x: mx, z: mz, hw: mWidth / 2 - 0.3, hd: mDepth / 2 - 0.3, rotY: 0, topY: mGy + mHeight + 0.4 },
+      // Rooftop Lookout Pavilion
+      { x: mx, z: mz - 3.5, hw: 3.25, hd: 2.75, rotY: 0, topY: mGy + mHeight + 3.1 }
+    );
+
+    // Mansion High-Tier Loot Chests
+    this.spawnChest(mx, mz, true);                 // Ground Floor Foyer
+    this.spawnChest(mx, mz + mDepth / 2 + 2.0, true); // Second-Floor Balcony
+    this.spawnChest(mx, mz - 3.5, true);              // Rooftop Sniper Post
+
+    // 3. 🎯 PEAK SNIPER WATCHTOWER (برج مراقبة بيك العالي)
+    // 14m elevated steel tower with ladder and sniper cabin
+    const twX = 22;
+    const twZ = -18;
+    const twGy = groundHeightAt(twX, twZ);
+    const twHeight = 14.0;
+    const towerGroup = new THREE.Group();
+
+    // 4 Structural Angled Legs
+    const legGeo = new THREE.CylinderGeometry(0.18, 0.24, twHeight, 8);
+    for (let li = 0; li < 4; li++) {
+      const lx = (li % 2 === 0 ? -1 : 1) * 2.1;
+      const lz = (li < 2 ? -1 : 1) * 2.1;
+      const leg = new THREE.Mesh(legGeo, steelTowerMat);
+      leg.position.set(lx * 0.72, twHeight / 2, lz * 0.72);
+      leg.castShadow = true;
+      towerGroup.add(leg);
+    }
+
+    // Horizontal Steel Bracing Girders every 3.2m
+    for (let by = 3.2; by < twHeight; by += 3.2) {
+      const braceGeo = new THREE.BoxGeometry(4.2 * (1 - by / 35), 0.15, 0.15);
+      const b1 = new THREE.Mesh(braceGeo, steelTowerMat);
+      b1.position.set(0, by, -2.1 * (1 - by / 35));
+      const b2 = new THREE.Mesh(braceGeo, steelTowerMat);
+      b2.position.set(0, by, 2.1 * (1 - by / 35));
+      towerGroup.add(b1, b2);
+    }
+
+    // Elevated Sniper Platform Deck
+    const platDeck = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.35, 5.2), depotCorrugatedMat);
+    platDeck.position.y = twHeight;
+    platDeck.castShadow = true;
+    platDeck.receiveShadow = true;
+    towerGroup.add(platDeck);
+
+    // Platform Safety Railings
+    const railNorth = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.9, 0.08), railMat);
+    railNorth.position.set(0, twHeight + 0.45, -2.55);
+    const railSouth = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.9, 0.08), railMat);
+    railSouth.position.set(0, twHeight + 0.45, 2.55);
+    const railWest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 5.2), railMat);
+    railWest.position.set(-2.55, twHeight + 0.45, 0);
+    const railEast = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.9, 5.2), railMat);
+    railEast.position.set(2.55, twHeight + 0.45, 0);
+    towerGroup.add(railNorth, railSouth, railWest, railEast);
+
+    // Tactical Sandbag Corner for Sniper Prone/Crouch
+    for (let sbi = 0; sbi < 3; sbi++) {
+      const sBag = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.28, 0.45), sandbagMat);
+      sBag.position.set(1.6, twHeight + 0.14 + sbi * 0.28, -2.2);
+      towerGroup.add(sBag);
+    }
+
+    // Slanted Tin Corrugated Roof
+    const roofPillars = [
+      [-2.4, -2.4],
+      [2.4, -2.4],
+      [-2.4, 2.4],
+      [2.4, 2.4],
+    ];
+    roofPillars.forEach(([px, pz]) => {
+      const p = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 2.6, 6), steelTowerMat);
+      p.position.set(px, twHeight + 1.3, pz);
+      towerGroup.add(p);
+    });
+    const tinRoof = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.12, 5.8), depotCorrugatedMat);
+    tinRoof.position.set(0, twHeight + 2.6, 0);
+    tinRoof.rotation.x = 0.05;
+    tinRoof.castShadow = true;
+    towerGroup.add(tinRoof);
+
+    towerGroup.position.set(twX, twGy, twZ);
+    this.scene.add(towerGroup);
+
+    // Tower Collisions & Walkable Platform
+    this.solidObstacles.push({ x: twX, z: twZ, hw: 2.6, hd: 2.6, topY: twGy + twHeight + 2.7 });
+    this.walkablePlatforms.push({
+      x: twX,
+      z: twZ,
+      hw: 2.5,
+      hd: 2.5,
+      rotY: 0,
+      topY: twGy + twHeight + 0.18,
+    });
+    // Guaranteed High-Tier Sniper Chest on Watchtower
+    this.spawnChest(twX, twZ, true);
+
+    // 4. 🏘️ PEAK TACTICAL DUPLEX COMBAT HOUSES
+    // House A (East Flank - Classic Red Brick Duplex)
+    const hAx = 24;
+    const hAz = 10;
+    const hAGy = groundHeightAt(hAx, hAz);
+    const houseAGroup = new THREE.Group();
+    const hABody = new THREE.Mesh(new THREE.BoxGeometry(12, 7.0, 10), peakBrickMat);
+    hABody.position.y = 3.5;
+    hABody.castShadow = true;
+    hABody.receiveShadow = true;
+    const hAPorch = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.25, 2.8), stoneWallMat);
+    hAPorch.position.set(0, 0.12, 5.8);
+    const hARoof = new THREE.Mesh(new THREE.BoxGeometry(12.6, 0.5, 10.6), peakSlateRoofMat);
+    hARoof.position.y = 7.25;
+    hARoof.castShadow = true;
+    const hAParapet = new THREE.Mesh(new THREE.BoxGeometry(12.4, 0.85, 0.3), peakSlateRoofMat);
+    hAParapet.position.set(0, 7.85, 5.15);
+    houseAGroup.add(hABody, hAPorch, hARoof, hAParapet);
+    houseAGroup.position.set(hAx, hAGy, hAz);
+    this.scene.add(houseAGroup);
+    registerBreakableGlass(hAx - 3.2, hAGy + 2.2, hAz + 5.1, 0.9, 1.0, 0.08);
+    registerBreakableGlass(hAx + 3.2, hAGy + 2.2, hAz + 5.1, 0.9, 1.0, 0.08);
+    this.solidObstacles.push({ x: hAx, z: hAz, hw: 6.0, hd: 5.0, topY: hAGy + 7.5 });
+    this.walkablePlatforms.push({ x: hAx, z: hAz, hw: 5.8, hd: 4.8, rotY: 0, topY: hAGy + 7.5 });
+    this.spawnChest(hAx, hAz, false);
+
+    // House B (West Flank - Stucco & Timber Duplex)
+    const hBx = -24;
+    const hBz = -8;
+    const hBGy = groundHeightAt(hBx, hBz);
+    const houseBGroup = new THREE.Group();
+    const hBBody = new THREE.Mesh(new THREE.BoxGeometry(10, 7.0, 12), peakWallMat);
+    hBBody.position.y = 3.5;
+    hBBody.castShadow = true;
+    hBBody.receiveShadow = true;
+    const hBRoof = new THREE.Mesh(new THREE.BoxGeometry(10.6, 0.5, 12.6), peakSlateRoofMat);
+    hBRoof.position.y = 7.25;
+    hBRoof.castShadow = true;
+    const hBBalcony = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.25, 4.8), stoneWallMat);
+    hBBalcony.position.set(5.8, 3.8, 0);
+    houseBGroup.add(hBBody, hBRoof, hBBalcony);
+    houseBGroup.position.set(hBx, hBGy, hBz);
+    this.scene.add(houseBGroup);
+    registerBreakableGlass(hBx + 5.1, hBGy + 2.2, hBz - 2.5, 0.08, 1.0, 0.9);
+    registerBreakableGlass(hBx + 5.1, hBGy + 2.2, hBz + 2.5, 0.08, 1.0, 0.9);
+    this.solidObstacles.push({ x: hBx, z: hBz, hw: 5.0, hd: 6.0, topY: hBGy + 7.5 });
+    this.walkablePlatforms.push({ x: hBx, z: hBz, hw: 4.8, hd: 5.8, rotY: 0, topY: hBGy + 7.5 });
+    this.spawnChest(hBx, hBz, false);
+
+    // 5. 🚗 PEAK VEHICLE GARAGE & DEPOT (كراج وسيارات بيك)
+    const garX = -22;
+    const garZ = 18;
+    const garGy = groundHeightAt(garX, garZ);
+    const garGroup = new THREE.Group();
+    // Garage Concrete Foundation Pad
+    const garPad = new THREE.Mesh(new THREE.BoxGeometry(11, 0.25, 13), stoneWallMat);
+    garPad.position.y = 0.125;
+    garPad.receiveShadow = true;
+    // Back Wall
+    const garBackWall = new THREE.Mesh(new THREE.BoxGeometry(11, 4.8, 0.4), peakSlateRoofMat);
+    garBackWall.position.set(0, 2.4, -6.3);
+    // Left Wall
+    const garLeftWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.8, 12.6), peakSlateRoofMat);
+    garLeftWall.position.set(-5.3, 2.4, 0);
+    // Right Wall (with window cutout)
+    const garRightWall = new THREE.Mesh(new THREE.BoxGeometry(0.4, 4.8, 12.6), peakSlateRoofMat);
+    garRightWall.position.set(5.3, 2.4, 0);
+    // Steel Overhead Rafters & Corrugated Roof
+    const garRoof = new THREE.Mesh(new THREE.BoxGeometry(12, 0.35, 13.8), depotCorrugatedMat);
+    garRoof.position.set(0, 5.0, 0);
+    garRoof.castShadow = true;
+    garGroup.add(garPad, garBackWall, garLeftWall, garRightWall, garRoof);
+
+    // Red Fuel Barrels inside garage
+    for (let bi = 0; bi < 3; bi++) {
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.1, 12), airdropRedMat);
+      barrel.position.set(-4.2, 0.55, -4.5 + bi * 1.1);
+      barrel.castShadow = true;
+      garGroup.add(barrel);
+    }
+    garGroup.position.set(garX, garGy, garZ);
+    this.scene.add(garGroup);
+    this.solidObstacles.push({ x: garX, z: garZ, hw: 5.5, hd: 6.5, topY: garGy + 5.2 });
+    this.walkablePlatforms.push({ x: garX, z: garZ, hw: 5.5, hd: 6.5, rotY: 0, topY: garGy + 5.2 });
+    this.spawnChest(garX, garZ - 2.5, false);
+
+    // 6. 🎁 LEGENDARY CENTRAL AIRDROP CACHE & COURTYARD FOUNTAIN (صندوق الإمداد الأسطوري)
+    const adX = 0;
+    const adZ = 15;
+    const adGy = groundHeightAt(adX, adZ);
+
+    // Fountain Pedestal Base
+    const fountainBase = new THREE.Mesh(
+      new THREE.CylinderGeometry(3.6, 4.2, 0.65, 12),
+      new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.85 })
+    );
+    fountainBase.position.set(adX, adGy + 0.325, adZ);
+    fountainBase.castShadow = true;
+    fountainBase.receiveShadow = true;
+    this.scene.add(fountainBase);
+
+    // Legendary Airdrop Crate (Military crimson & royal blue with yellow webbing)
+    const crateGroup = new THREE.Group();
+    const crateBody = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 1.7), airdropRedMat);
+    crateBody.position.y = 0.75;
+    crateBody.castShadow = true;
+    const crateTop = new THREE.Mesh(new THREE.BoxGeometry(1.76, 0.3, 1.76), airdropBlueMat);
+    crateTop.position.y = 1.5;
+    const crateTrim = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.15, 1.82), goldCrestMat);
+    crateTrim.position.y = 0.8;
+    // Glowing golden beacon light on crate
+    const beaconLight = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), warmLanternMat);
+    beaconLight.position.y = 1.78;
+    crateGroup.add(crateBody, crateTop, crateTrim, beaconLight);
+    crateGroup.position.set(adX, adGy + 0.65, adZ);
+    this.scene.add(crateGroup);
+    this.solidObstacles.push({ x: adX, z: adZ, hw: 1.8, hd: 1.8, topY: adGy + 2.4 });
+    this.walkablePlatforms.push({ x: adX, z: adZ, hw: 1.8, hd: 1.8, rotY: 0, topY: adGy + 2.4 });
+    this.spawnChest(adX, adZ, true);
+
+    // Tactical Sandbag Revetments around the central courtyard
+    registerSandbagWall(-8, peakCenterGy, 16, 5.5, 0.2);
+    registerSandbagWall(8, peakCenterGy, 16, 5.5, -0.2);
+    registerSandbagWall(0, peakCenterGy, 23, 7.0, 0);
+
+    // Elegant Courtyard Streetlamps
+    const lampCoords = [
+      [-10, 8],
+      [10, 8],
+      [-10, 22],
+      [10, 22],
+    ];
+    lampCoords.forEach(([lx, lz]) => {
+      const ly = groundHeightAt(lx, lz);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 3.8, 6), steelTowerMat);
+      post.position.set(lx, ly + 1.9, lz);
+      post.castShadow = true;
+      const lantern = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.6, 0.45), warmLanternMat);
+      lantern.position.set(lx, ly + 3.8, lz);
+      this.scene.add(post, lantern);
     });
 
     // Realistic Regional POIs (Multi-part masonry homes with porches/windows/chimneys, Military Hangars, Port Containers)
@@ -2445,20 +2778,18 @@ export class BattleEngine {
     this.scene.add(this.skyRiftBeam);
     this.spawnChest(rx, rz + 5.8, true);
 
-    // 2. NEON CITY (0, 0) — Glowing architectural energy pylons around central plaza
-    for (const [nx, nz, col] of [
-      [-14, -14, cyanEmissive],
-      [14, -14, violetEmissive],
-      [-14, 14, amberEmissive],
-      [14, 14, cyanEmissive],
+    // 2. PEAK (0, 0) — Subtle warm gold corner braziers framing the central courtyard gate
+    for (const [nx, nz] of [
+      [-8, 26],
+      [8, 26],
     ] as const) {
       const ny = groundHeightAt(nx, nz);
-      const tower = new THREE.Mesh(new THREE.BoxGeometry(0.85, 8.5, 0.85), darkSteel);
-      tower.position.set(nx, ny + 4.25, nz);
-      const beacon = new THREE.Mesh(new THREE.BoxGeometry(0.28, 7.2, 0.92), col);
-      beacon.position.set(nx, ny + 4.4, nz);
-      this.scene.add(tower, beacon);
-      this.solidObstacles.push({ x: nx, z: nz, hw: 0.5, hd: 0.5, topY: ny + 8.5 });
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 3.2, 1.1), darkSteel);
+      pillar.position.set(nx, ny + 1.6, nz);
+      const flame = new THREE.Mesh(new THREE.SphereGeometry(0.38, 8, 8), amberEmissive);
+      flame.position.set(nx, ny + 3.45, nz);
+      this.scene.add(pillar, flame);
+      this.solidObstacles.push({ x: nx, z: nz, hw: 0.6, hd: 0.6, topY: ny + 3.4 });
     }
 
     // 3. FROST PEAK (70, -60) — Snow-capped glacial ridge & ice spires
@@ -2563,8 +2894,10 @@ export class BattleEngine {
 
   private spawnVehicles() {
     const allSpawns: Array<{ x: number; z: number; type: 'suv' | 'buggy' }> = [
-      // Classic Inner POI Vehicles preserved
-      { x: -6, z: 28, type: 'suv' },
+      // PEAK Garage & Plateau Vehicles
+      { x: -13, z: 22, type: 'suv' },
+      { x: 14, z: 22, type: 'buggy' },
+      // Classic Inner POI Vehicles
       { x: -58, z: 42, type: 'suv' },
       { x: 46, z: 32, type: 'buggy' },
       { x: 6, z: -48, type: 'buggy' },

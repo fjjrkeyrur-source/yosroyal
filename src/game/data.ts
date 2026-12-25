@@ -1,5 +1,6 @@
 import {
   BattlePassReward,
+  ClashSquadShopItem,
   CosmeticItem,
   CreativePresetId,
   EventEntry,
@@ -83,6 +84,22 @@ export const GAME_MODES: GameModeDef[] = [
     maxPlayers: 48,
     buildEnabled: true,
     accent: '#f59e0b',
+  },
+  {
+    id: 'clash_squad',
+    name: { ar: 'كلاش سكواد (4v4)', en: 'Clash Squad (4v4)' },
+    description: {
+      ar: '4 ضد 4 في 7 جولات حماسية — اشترِ أسلحتك ودروعك قبل كل جولة، أول فريق يفوز بـ 4 جولات ينتصر!',
+      en: '4v4 Best-of-7 tactical rounds — buy weapons & armor before each round, first squad to 4 wins!',
+    },
+    teamSize: 4,
+    maxPlayers: 8,
+    buildEnabled: true,
+    isClashSquad: true,
+    isArena: true,
+    instantCombat: true,
+    ltmTag: { ar: 'جديد • 4v4 جولات 🔥', en: 'NEW • 4v4 ROUNDS 🔥' },
+    accent: '#f97316',
   },
   {
     id: 'tdm',
@@ -2991,6 +3008,8 @@ export const RANK_TIERS: RankTierDef[] = [
   { id: 'grandmaster', name: { ar: 'جراند ماستر', en: 'Grandmaster' }, minPoints: 6500, color: '#f43f5e' },
 ];
 
+export const GRANDMASTER_MIN_POINTS = 6500;
+
 export function getRankForPoints(points: number): RankTierDef {
   let current = RANK_TIERS[0];
   for (const tier of RANK_TIERS) {
@@ -3648,6 +3667,7 @@ export interface LeaderboardRivalEntry {
   wins: number;
   elims: number;
   rank: RankTierId;
+  grandmasterStars?: number;
   style?: LocalizedText;
   isHumanLike?: boolean;
 }
@@ -3668,12 +3688,15 @@ export function buildDynamicLeaderboardRivals(playerMatches: number): Leaderboar
     const bonusPts = Math.round(prog * (1 - idx * 0.1));
     const totalPts = r.points + bonusPts;
     const rank = getRankForPoints(totalPts).id;
+    const totalWins = r.wins + Math.floor(bonusPts / 48);
+    const grandmasterStars = rank === 'grandmaster' ? totalWins : 0;
     return {
       ...r,
       points: totalPts,
-      wins: r.wins + Math.floor(bonusPts / 48),
+      wins: totalWins,
       elims: r.elims + Math.floor(bonusPts / 9),
       rank,
+      grandmasterStars,
     };
   });
 }
@@ -3732,37 +3755,154 @@ export const BOT_NAMES = [
 ];
 
 export const ISLAND_POIS = [
-  // Classic Inner Island POIs (preserved intact)
-  { name: { ar: 'مدينة النيون (NEON CITY)', en: 'NEON CITY' }, x: 0, z: 0, r: 42 },
-  { name: { ar: 'القاعدة السرية (SHADOW BASE)', en: 'SHADOW BASE' }, x: -75, z: -55, r: 30 },
-  { name: { ar: 'قمة الجليد (FROST PEAK)', en: 'FROST PEAK' }, x: 70, z: -60, r: 36 },
-  { name: { ar: 'البؤرة الملكية (ROYAL OUTPOST)', en: 'ROYAL OUTPOST' }, x: -80, z: 65, r: 34 },
-  { name: { ar: 'الميناء المفقود (LOST HARBOR)', en: 'LOST HARBOR' }, x: 75, z: 62, r: 32 },
-  { name: { ar: 'وادي العواصف (STORM VALLEY)', en: 'STORM VALLEY' }, x: 0, z: 95, r: 38 },
-  { name: { ar: 'مفاعل نوفا (NOVA REACTOR)', en: 'NOVA REACTOR' }, x: -12, z: -88, r: 32 },
-  { name: { ar: 'كهوف الكريستال (CRYSTAL CAVES)', en: 'CRYSTAL CAVES' }, x: 115, z: 0, r: 22 },
-  // Mega Map Expansion POIs (4x+ World)
-  { name: { ar: 'ميغا سيتي (MEGA CITY)', en: 'MEGA CITY' }, x: 198, z: -32, r: 62 },
-  { name: { ar: 'الجزيرة الملكية (ROYAL ISLAND)', en: 'ROYAL ISLAND' }, x: -222, z: 178, r: 56 },
-  { name: { ar: 'القلعة المظلمة (DARK CITADEL)', en: 'DARK CITADEL' }, x: -192, z: -168, r: 58 },
-  { name: { ar: 'أنهار الشفق الجليدية (AURORA GLACIER)', en: 'AURORA GLACIER' }, x: 32, z: -228, r: 56 },
-  { name: { ar: 'وادي سولاريس (SOLARIS CANYON)', en: 'SOLARIS CANYON' }, x: 98, z: 212, r: 56 },
-  // Nature & Open World Expansion 8.0 Outer Regions & Satellite Islands
-  { name: { ar: 'غابات الزمرد الكبرى (EMERALD WOODS)', en: 'EMERALD WOODS' }, x: 0, z: -395, r: 78 },
-  { name: { ar: 'أرخبيل المرجان (CORAL ISLES)', en: 'CORAL ISLES' }, x: 395, z: 255, r: 64 },
-  { name: { ar: 'قرية الوادي الحديدي (IRONVALE VILLAGE)', en: 'IRONVALE VILLAGE' }, x: -405, z: 16, r: 66 },
-  { name: { ar: 'ميناء تايتان (TITAN HARBOR)', en: 'TITAN HARBOR' }, x: 235, z: 345, r: 64 },
-  // === SEASON 3: 10 TIME COLLAPSE POIs ===
-  { name: { ar: 'البرج الأبدي (ETERNAL TOWER)', en: 'ETERNAL TOWER' }, x: 0, z: -148, r: 44 },
-  { name: { ar: 'مدينة الزمن (TIME CITY)', en: 'TIME CITY' }, x: 265, z: -245, r: 58 },
-  { name: { ar: 'معبد الكرونو (CHRONO TEMPLE)', en: 'CHRONO TEMPLE' }, x: -245, z: -275, r: 56 },
-  { name: { ar: 'إمبراطورية المستقبل (FUTURE EMPIRE)', en: 'FUTURE EMPIRE' }, x: 325, z: -55, r: 54 },
-  { name: { ar: 'المملكة المفقودة (LOST KINGDOM)', en: 'LOST KINGDOM' }, x: -300, z: 265, r: 58 },
-  { name: { ar: 'الخط الزمني المتجمد (FROZEN TIMELINE)', en: 'FROZEN TIMELINE' }, x: 158, z: -345, r: 56 },
-  { name: { ar: 'محطة الفراغ (VOID STATION)', en: 'VOID STATION' }, x: 280, z: 198, r: 54 },
-  { name: { ar: 'مصنع الساعات (CLOCKWORK FACTORY)', en: 'CLOCKWORK FACTORY' }, x: -332, z: -138, r: 54 },
-  { name: { ar: 'الغابة القديمة (ANCIENT FOREST)', en: 'ANCIENT FOREST' }, x: -138, z: -332, r: 62 },
-  { name: { ar: 'صحراء الزمن (TIME DESERT)', en: 'TIME DESERT' }, x: -75, z: 285, r: 58 },
+  // 1. Central Legendary Hotspot (Free Fire inspired)
+  { name: { ar: 'قمة بيك الأسطورية (PEAK)', en: 'PEAK' }, x: 0, z: 0, r: 52 },
+
+  // 2. Tactical Inner Ring POIs (Unique tactical archetypes: Factory, Docks, Radar Military, Crystal Caves)
+  { name: { ar: 'حوض المصانع الحربية (FACTORY)', en: 'FACTORY' }, x: -75, z: -55, r: 35 },
+  { name: { ar: 'ترسانة وأرصفة السفن (SHIPYARD)', en: 'SHIPYARD' }, x: 75, z: 62, r: 34 },
+  { name: { ar: 'قاعدة الرادار العسكرية (RADAR BASE)', en: 'RADAR BASE' }, x: -80, z: 65, r: 34 },
+  { name: { ar: 'كهوف الكريستال المشعة (CRYSTAL CAVES)', en: 'CRYSTAL CAVES' }, x: 115, z: 0, r: 28 },
+
+  // 3. Iconic Outer Biome Landmarks (1 per distinct environmental biome)
+  { name: { ar: 'المدينة المستقبلية (NEO METROPOLIS)', en: 'NEO METROPOLIS' }, x: 198, z: -32, r: 62 },
+  { name: { ar: 'الجزيرة والمنتجع الملكي (ROYAL RESORT)', en: 'ROYAL RESORT' }, x: -222, z: 178, r: 56 },
+  { name: { ar: 'القلعة البركانية (VOLCANIC CITADEL)', en: 'VOLCANIC CITADEL' }, x: -192, z: -168, r: 58 },
+  { name: { ar: 'أنهار الشفق الجليدي (AURORA GLACIER)', en: 'AURORA GLACIER' }, x: 32, z: -228, r: 56 },
+  { name: { ar: 'وادي سولاريس الصخري (SOLARIS CANYON)', en: 'SOLARIS CANYON' }, x: 98, z: 212, r: 56 },
+
+  // 4. Distant Frontiers (Distinct deep redwood forest & tropical coral lagoon)
+  { name: { ar: 'غابات الزمرد العملاقة (EMERALD REDWOODS)', en: 'EMERALD REDWOODS' }, x: 0, z: -395, r: 78 },
+  { name: { ar: 'أرخبيل الجزر المرجانية (CORAL REEF ISLES)', en: 'CORAL REEF ISLES' }, x: 395, z: 255, r: 64 },
+];
+
+export const CLASH_SQUAD_SHOP_ITEMS: ClashSquadShopItem[] = [
+  {
+    id: 'cs_smg_vector',
+    category: 'weapon',
+    weaponId: 'smg_vector_uncommon',
+    name: { ar: 'فيكتور SMG', en: 'Vector SMG' },
+    subtitle: { ar: 'سريع للمسافات القريبة', en: 'Rapid Close-Range SMG' },
+    price: 400,
+    rarity: 'uncommon',
+  },
+  {
+    id: 'cs_shotgun_nova',
+    category: 'weapon',
+    weaponId: 'shotgun_nova_rare',
+    name: { ar: 'شوزن النوفا', en: 'Nova Pump Shotgun' },
+    subtitle: { ar: 'ضرر قريب عالٍ (78)', en: 'High Close Burst (78 DMG)' },
+    price: 650,
+    rarity: 'rare',
+  },
+  {
+    id: 'cs_ar_pulse',
+    category: 'weapon',
+    weaponId: 'ar_pulse_rare',
+    name: { ar: 'بندقية النبض AR', en: 'Pulse AR' },
+    subtitle: { ar: 'دقة وتوازن للمتوسط', en: 'Balanced Mid-Range Rifle' },
+    price: 900,
+    rarity: 'rare',
+  },
+  {
+    id: 'cs_smg_shadow',
+    category: 'weapon',
+    weaponId: 'smg_shadow_pulse',
+    name: { ar: 'رشاش الظل النابض', en: 'Shadow Pulse SMG' },
+    subtitle: { ar: 'إطلاق ناري فائق السرعة', en: 'High DPS Shadow SMG' },
+    price: 1050,
+    rarity: 'epic',
+  },
+  {
+    id: 'cs_shotgun_comet',
+    category: 'weapon',
+    weaponId: 'shotgun_comet_legend',
+    name: { ar: 'شوزن المذنب الثقيل', en: 'Comet Heavy Shotgun' },
+    subtitle: { ar: 'شوزن أسطوري قاتل (102)', en: 'Lethal Heavy Shotgun (102)' },
+    price: 1300,
+    rarity: 'legendary',
+  },
+  {
+    id: 'cs_sniper_zenith',
+    category: 'weapon',
+    weaponId: 'sniper_zenith_epic',
+    name: { ar: 'قناصة الزينيث', en: 'Zenith Bolt Sniper' },
+    subtitle: { ar: 'قنص بعيد المدى (105)', en: 'Long-Range Precision (105)' },
+    price: 1350,
+    rarity: 'epic',
+  },
+  {
+    id: 'cs_ar_nova',
+    category: 'weapon',
+    weaponId: 'ar_nova_energy',
+    name: { ar: 'بندقية طاقة نوفا', en: 'NOVA Energy Rifle' },
+    subtitle: { ar: 'بندقية أسطورية عالية الضرر', en: 'Legendary Precision AR' },
+    price: 1500,
+    rarity: 'legendary',
+  },
+  {
+    id: 'cs_chrono_rifle',
+    category: 'weapon',
+    weaponId: 'chrono_rifle',
+    name: { ar: 'بندقية الكرونو الخرافية', en: 'CHRONO RIFLE' },
+    subtitle: { ar: 'أقوى بندقية في المتجر', en: 'Top Mythic Clash Rifle' },
+    price: 1950,
+    rarity: 'mythic',
+  },
+  {
+    id: 'cs_armor_light',
+    category: 'armor',
+    shieldAmount: 50,
+    name: { ar: 'درع تكتيكي (+50)', en: 'Tactical Vest (+50)' },
+    subtitle: { ar: 'يرفع الدرع إلى 50', en: 'Boosts Shield up to 50' },
+    price: 250,
+    rarity: 'rare',
+  },
+  {
+    id: 'cs_armor_heavy',
+    category: 'armor',
+    shieldAmount: 100,
+    name: { ar: 'درع فولاذي كامل (100)', en: 'Heavy Armor (100)' },
+    subtitle: { ar: 'حماية درع كاملة للجولة', en: 'Full 100 Shield Protection' },
+    price: 500,
+    rarity: 'epic',
+  },
+  {
+    id: 'cs_medkit',
+    category: 'utility',
+    weaponId: 'heal_medkit',
+    name: { ar: 'حقيبة علاج', en: 'Medkit (+2)' },
+    subtitle: { ar: 'شحنتا علاج داخل الجولة', en: '2 Healing Charges' },
+    price: 200,
+    rarity: 'uncommon',
+  },
+  {
+    id: 'cs_shield_pot',
+    category: 'utility',
+    weaponId: 'shield_potion',
+    name: { ar: 'جرعة درع (+2)', en: 'Shield Potion (+2)' },
+    subtitle: { ar: 'تجديد الدرع أثناء القتال', en: 'Mid-Round Shield Restore' },
+    price: 250,
+    rarity: 'rare',
+  },
+  {
+    id: 'cs_mats_pack',
+    category: 'utility',
+    matsAmount: 250,
+    name: { ar: 'حزمة مواد بناء', en: 'Build Mats Pack' },
+    subtitle: { ar: '+250 خشب · +150 حجر · +100 معدن', en: '+250 Wood · +150 Stone · +100 Metal' },
+    price: 300,
+    rarity: 'uncommon',
+  },
+  {
+    id: 'cs_grappler',
+    category: 'utility',
+    weaponId: 'mobility_dash',
+    name: { ar: 'قفاز الاندفاع', en: 'Pulse Grappler' },
+    subtitle: { ar: 'التفاف سريع ومباغتة الخصم', en: 'Rapid Flank Mobility' },
+    price: 450,
+    rarity: 'epic',
+  },
 ];
 
 export const PROFANITY_FILTER = ['spam', 'hack', 'cheat', 'scam', 'شتيمة', 'غش'];

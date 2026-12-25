@@ -1,6 +1,7 @@
 import {
   COSMETIC_MAP,
   COSMETICS,
+  GRANDMASTER_MIN_POINTS,
   INITIAL_EVENTS,
   INITIAL_FRIENDS,
   INITIAL_NEWS,
@@ -66,6 +67,8 @@ export function createInitialSave(): PlayerSave {
     totalXp: 0,
     yosCoins: 1050,
     rankPoints: 120,
+    grandmasterStars: 0,
+    grandmasterStarsSeeded: false,
     hasPremiumPass: false,
     claimedFreeTiers: [],
     claimedPremiumTiers: [],
@@ -335,6 +338,14 @@ export function loadSave(): PlayerSave {
       ...existingQuests,
       ...base.quests.filter((q) => !existingQuestIds.has(q.id)),
     ];
+    const mergedStats = { ...base.stats, ...(parsed.stats ?? {}) };
+    const loadedRankPoints = safeNonNeg(parsed.rankPoints, base.rankPoints);
+    const loadedWins = Math.floor(safeNonNeg(mergedStats.wins, 0));
+    const rawStars = Math.floor(safeNonNeg(parsed.grandmasterStars, 0));
+    const isSeeded = Boolean(parsed.grandmasterStarsSeeded);
+    const shouldSeedNow = !isSeeded && loadedRankPoints >= GRANDMASTER_MIN_POINTS;
+    const resolvedStars = shouldSeedNow ? Math.max(rawStars, loadedWins) : rawStars;
+    const resolvedSeeded = isSeeded || shouldSeedNow;
     return {
       ...base,
       ...parsed,
@@ -342,7 +353,9 @@ export function loadSave(): PlayerSave {
       xp: safeNonNeg(parsed.xp, base.xp),
       totalXp: safeNonNeg(parsed.totalXp, base.totalXp),
       yosCoins: safeNonNeg(parsed.yosCoins, base.yosCoins),
-      rankPoints: safeNonNeg(parsed.rankPoints, base.rankPoints),
+      rankPoints: loadedRankPoints,
+      grandmasterStars: resolvedStars,
+      grandmasterStarsSeeded: resolvedSeeded,
       claimedFreeTiers: mergedFree,
       claimedPremiumTiers: mergedPrem,
       hasSeason3PremiumPass: Boolean(parsed.hasSeason3PremiumPass),
@@ -355,7 +368,7 @@ export function loadSave(): PlayerSave {
       season3IntroSeen: Boolean(parsed.season3IntroSeen),
       creativePresetId: typeof parsed.creativePresetId === 'string' ? parsed.creativePresetId : 'free_build',
       equipped: { ...base.equipped, ...(parsed.equipped ?? {}) },
-      stats: { ...base.stats, ...(parsed.stats ?? {}) },
+      stats: mergedStats,
       settings: {
         ...base.settings,
         ...(parsed.settings ?? {}),
@@ -542,10 +555,42 @@ export function applyMatchOutcome(
 
   const mergedPortals = Array.from(new Set([...(save.discoveredPortals ?? []), ...(input.discoveredPortals ?? [])]));
 
+  const nextRankPoints = Math.max(0, save.rankPoints + rankDelta);
+  const isRealMatch = !input.isTraining && input.modeId !== 'creative';
+  const prevWins = Math.max(0, Math.floor(save.stats.wins));
+  const nextWins = prevWins + (input.won && !input.isTraining ? 1 : 0);
+  const wasGrandmaster = save.rankPoints >= GRANDMASTER_MIN_POINTS;
+  const isGrandmasterAfter = nextRankPoints >= GRANDMASTER_MIN_POINTS;
+
+  let nextGrandmasterStars = save.grandmasterStarsSeeded
+    ? Math.max(0, Math.floor(save.grandmasterStars ?? 0))
+    : Math.max(0, Math.floor(save.grandmasterStars ?? 0), wasGrandmaster ? prevWins : 0);
+  let nextGrandmasterStarsSeeded = Boolean(save.grandmasterStarsSeeded);
+  let grandmasterStarEarned = 0;
+
+  if (isRealMatch) {
+    if (wasGrandmaster) {
+      const currentStars = save.grandmasterStarsSeeded
+        ? Math.max(0, Math.floor(save.grandmasterStars ?? 0))
+        : Math.max(0, Math.floor(save.grandmasterStars ?? 0), prevWins);
+      const updatedStars = Math.max(0, currentStars + (input.won ? 1 : -1));
+      grandmasterStarEarned = updatedStars - currentStars;
+      nextGrandmasterStars = updatedStars;
+      nextGrandmasterStarsSeeded = true;
+    } else if (isGrandmasterAfter) {
+      const seededStars = Math.max(0, nextWins);
+      grandmasterStarEarned = seededStars;
+      nextGrandmasterStars = seededStars;
+      nextGrandmasterStarsSeeded = true;
+    }
+  }
+
   const withStats: PlayerSave = {
     ...save,
     yosCoins: save.yosCoins + coinsEarned,
-    rankPoints: Math.max(0, save.rankPoints + rankDelta),
+    rankPoints: nextRankPoints,
+    grandmasterStars: nextGrandmasterStars,
+    grandmasterStarsSeeded: nextGrandmasterStarsSeeded,
     timeShardsCollected: (save.timeShardsCollected ?? 0) + (input.timeShardsMatch ?? 0),
     discoveredPortals: mergedPortals,
     quests: updatedQuests,
@@ -601,6 +646,8 @@ export function applyMatchOutcome(
     xpEarned: totalXpAward,
     coinsEarned,
     rankDelta,
+    grandmasterStarEarned,
+    totalGrandmasterStars: nextGrandmasterStars,
     leveledUp,
     newLevel: leveledSave.level,
     isTraining: input.isTraining,

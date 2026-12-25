@@ -59,7 +59,7 @@ import { BattlePassScreen, LockerScreen, QuestsScreen, ShopScreen } from './comp
 import { yosAudio } from './game/audio';
 import { BattleEngine } from './game/battleEngine';
 import { StudioAnimMode } from './game/characterModel';
-import { BATTLE_PASS_REWARDS, SEASON3_BATTLE_PASS_REWARDS, BOT_NAMES, COSMETIC_MAP, COSMETICS, GAME_MODES } from './game/data';
+import { BATTLE_PASS_REWARDS, SEASON3_BATTLE_PASS_REWARDS, BOT_NAMES, COSMETIC_MAP, COSMETICS, GAME_MODES, GRANDMASTER_MIN_POINTS } from './game/data';
 import type { SelfAdminAction } from './admin/GodAdminPortal';
 import { LobbyStageController, StudioCameraFocus, StudioLightingPreset } from './game/lobbyScene';
 import { prewarmWorldTextures } from './game/threeUtils';
@@ -982,25 +982,35 @@ export default function App() {
       .slice(0, 3)
       .map((m) => m.skinId);
 
-    const ctrl = new LobbyStageController(lobbyHostRef.current, {
-      skinId: shopPreviewSkin ?? saveRef.current.equipped.skinId,
-      pickaxeId: saveRef.current.equipped.pickaxeId,
-      backblingId: saveRef.current.equipped.backblingId,
-      gliderId: saveRef.current.equipped.gliderId,
-      wrapId: saveRef.current.equipped.wrapId,
-      emote: lobbyEmote,
-      partySkins,
-      focusShowcase: screen === 'locker' || screen === 'shop',
-      showcaseSide: screen === 'locker' ? 'right' : 'left',
-      custom: saveRef.current.equipped.custom,
-      cameraFocus: studioFocus,
-      lightingPreset: studioLight,
-      studioAnim,
-      expression: studioExpression,
-    });
-    lobbyCtrlRef.current = ctrl;
+    let ctrl: LobbyStageController | null = null;
+    try {
+      ctrl = new LobbyStageController(lobbyHostRef.current, {
+        skinId: shopPreviewSkin ?? saveRef.current.equipped.skinId,
+        pickaxeId: saveRef.current.equipped.pickaxeId,
+        backblingId: saveRef.current.equipped.backblingId,
+        gliderId: saveRef.current.equipped.gliderId,
+        wrapId: saveRef.current.equipped.wrapId,
+        emote: lobbyEmote,
+        partySkins,
+        focusShowcase: screen === 'locker' || screen === 'shop',
+        showcaseSide: screen === 'locker' ? 'right' : 'left',
+        custom: saveRef.current.equipped.custom,
+        cameraFocus: studioFocus,
+        lightingPreset: studioLight,
+        studioAnim,
+        expression: studioExpression,
+      });
+      lobbyCtrlRef.current = ctrl;
+    } catch (err) {
+      console.error('[LobbyStageController init error]', err);
+      lobbyCtrlRef.current = null;
+    }
     return () => {
-      ctrl.dispose();
+      try {
+        ctrl?.dispose();
+      } catch {
+        // ignore dispose errors
+      }
       lobbyCtrlRef.current = null;
     };
   }, [isPlaying, isInLab]);
@@ -1045,85 +1055,105 @@ export default function App() {
   useEffect(() => {
     if (!isPlaying || !gameHostRef.current) return;
     setMatchSummary(null);
-    const engine = new BattleEngine(
-      gameHostRef.current,
-      saveRef.current,
-      saveRef.current.selectedMode,
-      saveRef.current.trainingSubMode,
-      {
-        onHudUpdate: (snap) => setHud(snap),
-        onAntiCheatSample: (sample) => {
-          clientAntiCheat.evaluateMatchSample(saveRef.current, sample, handleLiveBanEnforced);
-        },
-        onMatchEnd: (raw) => {
-          const xpMultiplier = liveConfig?.xpGlobalMultiplier ?? 1;
-          const coinMultiplier = liveConfig?.coinDropMultiplier ?? 1;
-          const { nextSave, summary } = applyMatchOutcome(saveRef.current, {
-            ...raw,
-            xpMultiplier,
-            coinMultiplier,
-          });
-          setSave(nextSave);
-          setMatchSummary(summary);
-          if (summary.leveledUp) {
-            yosAudio.playLevelUp();
-          }
-          // Server-side match & reward anti-cheat validation
-          void antiCheatApi
-            .validateMatch({
-              playerId: nextSave.id,
-              playerName: nextSave.displayName,
-              modeId: raw.modeId,
-              placement: raw.placement,
-              won: raw.won,
-              eliminations: raw.eliminations,
-              headshots: raw.headshots,
-              damageDealt: raw.damageDealt,
-              survivalSeconds: raw.survivalSeconds,
-              chestsOpened: raw.chestsOpened,
-              buildsPlaced: raw.buildsPlaced,
-              isTraining: raw.isTraining,
-              xpClaimed: summary.xpEarned,
-              coinsClaimed: summary.coinsEarned,
-            })
-            .then((res) => {
-              if (res?.banned && res.ban) {
-                handleLiveBanEnforced(res.ban);
-              }
-            })
-            .catch(() => {});
-        },
-        onLiveXp: (amount) => {
-          setSave((prev) => {
-            const { save: updated, leveledUp } = applyXpAndLevel(prev, amount);
-            if (leveledUp) {
-              queueMicrotask(() => yosAudio.playLevelUp());
+    let engine: BattleEngine | null = null;
+    try {
+      engine = new BattleEngine(
+        gameHostRef.current,
+        saveRef.current,
+        saveRef.current.selectedMode,
+        saveRef.current.trainingSubMode,
+        {
+          onHudUpdate: (snap) => setHud(snap),
+          onAntiCheatSample: (sample) => {
+            clientAntiCheat.evaluateMatchSample(saveRef.current, sample, handleLiveBanEnforced);
+          },
+          onMatchEnd: (raw) => {
+            const xpMultiplier = liveConfig?.xpGlobalMultiplier ?? 1;
+            const coinMultiplier = liveConfig?.coinDropMultiplier ?? 1;
+            const { nextSave, summary } = applyMatchOutcome(saveRef.current, {
+              ...raw,
+              xpMultiplier,
+              coinMultiplier,
+            });
+            setSave(nextSave);
+            setMatchSummary(summary);
+            if (summary.leveledUp) {
+              yosAudio.playLevelUp();
             }
-            return updated;
-          });
+            // Server-side match & reward anti-cheat validation
+            void antiCheatApi
+              .validateMatch({
+                playerId: nextSave.id,
+                playerName: nextSave.displayName,
+                modeId: raw.modeId,
+                placement: raw.placement,
+                won: raw.won,
+                eliminations: raw.eliminations,
+                headshots: raw.headshots,
+                damageDealt: raw.damageDealt,
+                survivalSeconds: raw.survivalSeconds,
+                chestsOpened: raw.chestsOpened,
+                buildsPlaced: raw.buildsPlaced,
+                isTraining: raw.isTraining,
+                xpClaimed: summary.xpEarned,
+                coinsClaimed: summary.coinsEarned,
+              })
+              .then((res) => {
+                if (res?.banned && res.ban) {
+                  handleLiveBanEnforced(res.ban);
+                }
+              })
+              .catch(() => {});
+          },
+          onLiveXp: (amount) => {
+            setSave((prev) => {
+              const { save: updated, leveledUp } = applyXpAndLevel(prev, amount);
+              if (leveledUp) {
+                queueMicrotask(() => yosAudio.playLevelUp());
+              }
+              return updated;
+            });
+          },
+          onCreativeSave: (structures) => {
+            setSave((prev) => ({ ...prev, creativeStructures: structures }));
+          },
+          onExitRequested: () => {
+            setMatchLaunchOpts({ tournament: false, spectate: false });
+            setScreen('lobby');
+            setHud(null);
+            setMatchSummary(null);
+          },
         },
-        onCreativeSave: (structures) => {
-          setSave((prev) => ({ ...prev, creativeStructures: structures }));
+        {
+          ...matchLaunchOptsRef.current,
+          userEmail: cloudUser?.email ?? saveRef.current.cloudLinkedEmail ?? null,
         },
-        onExitRequested: () => {
-          setMatchLaunchOpts({ tournament: false, spectate: false });
-          setScreen('lobby');
-          setHud(null);
-          setMatchSummary(null);
-        },
-      },
-      {
-        ...matchLaunchOptsRef.current,
-        userEmail: cloudUser?.email ?? saveRef.current.cloudLinkedEmail ?? null,
-      },
-    );
-    battleEngineRef.current = engine;
-    engine.setDevState(devAuthed, devConfig);
-    engine.setProBuilderConfig(proBuilderConfig, proBuilderPolicy);
-    engine.setProBuilderStatsCallback(handleProBuilderStatsDelta);
-    engine.setAutoPushTelemetryCallback(setAutoPushTelemetry);
+      );
+      battleEngineRef.current = engine;
+      engine.setDevState(devAuthed, devConfig);
+      engine.setProBuilderConfig(proBuilderConfig, proBuilderPolicy);
+      engine.setProBuilderStatsCallback(handleProBuilderStatsDelta);
+      engine.setAutoPushTelemetryCallback(setAutoPushTelemetry);
+    } catch (err) {
+      console.error('[BattleEngine init error]', err);
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(
+        saveRef.current.settings.language === 'ar'
+          ? `تعذّر تحميل ساحة اللعب: ${msg}`
+          : `Failed to load match arena: ${msg}`,
+      );
+      setMatchLaunchOpts({ tournament: false, spectate: false });
+      setScreen('lobby');
+      setHud(null);
+      setMatchSummary(null);
+      return;
+    }
     return () => {
-      engine.dispose();
+      try {
+        engine?.dispose();
+      } catch {
+        // ignore dispose errors
+      }
       battleEngineRef.current = null;
     };
   }, [isPlaying, matchNonce]);
@@ -1476,7 +1506,17 @@ export default function App() {
         }
         if (action.type === 'rank') {
           const rp = Math.max(0, Math.min(1_000_000, Math.round(Number(action.rankPoints) || 0)));
-          return { ...prev, rankPoints: rp };
+          const shouldSeed = rp >= GRANDMASTER_MIN_POINTS && !prev.grandmasterStarsSeeded;
+          return {
+            ...prev,
+            rankPoints: rp,
+            ...(shouldSeed
+              ? {
+                  grandmasterStars: Math.max(Math.floor(prev.grandmasterStars ?? 0), Math.floor(prev.stats.wins)),
+                  grandmasterStarsSeeded: true,
+                }
+              : {}),
+          };
         }
         if (action.type === 'stats') {
           return {

@@ -7,6 +7,7 @@ import {
   type Timestamp,
 } from 'firebase/firestore';
 import type { PlayerSave } from '../game/types';
+import { GRANDMASTER_MIN_POINTS } from '../game/data';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 
 const MAX_COSMETICS = 200;
@@ -42,6 +43,8 @@ export interface CloudSavePayload {
   totalXp: number;
   yosCoins: number;
   rankPoints: number;
+  grandmasterStars?: number;
+  grandmasterStarsSeeded?: boolean;
   hasPremiumPass: boolean;
   claimedFreeTiers: number[];
   claimedPremiumTiers: number[];
@@ -105,6 +108,8 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
     totalXp: clampNum(save.totalXp, 0, 1_000_000_000),
     yosCoins: clampNum(save.yosCoins, 0, 100_000_000),
     rankPoints: clampNum(save.rankPoints, 0, 1_000_000),
+    grandmasterStars: clampInt(save.grandmasterStars ?? 0, 0, 100_000),
+    grandmasterStarsSeeded: Boolean(save.grandmasterStarsSeeded),
     hasPremiumPass: Boolean(save.hasPremiumPass),
     claimedFreeTiers: safeFreeTiers,
     claimedPremiumTiers: safePremTiers,
@@ -316,6 +321,14 @@ export function mergeCloudIntoLocal(
   user: User,
   updatedAtIso?: string | null,
 ): PlayerSave {
+  const mergedStats = { ...localSave.stats, ...(cloud.stats || {}) };
+  const mergedWins = clampInt(mergedStats.wins ?? 0, 0, 1_000_000);
+  const rawCloudStars = clampInt(cloud.grandmasterStars ?? localSave.grandmasterStars ?? 0, 0, 100_000);
+  const wasSeeded = Boolean(cloud.grandmasterStarsSeeded ?? localSave.grandmasterStarsSeeded);
+  const shouldSeedNow = !wasSeeded && cloud.rankPoints >= GRANDMASTER_MIN_POINTS;
+  const resolvedStars = shouldSeedNow ? Math.max(rawCloudStars, mergedWins) : rawCloudStars;
+  const resolvedSeeded = wasSeeded || shouldSeedNow;
+
   return {
     ...localSave,
     id: user.uid,
@@ -327,6 +340,8 @@ export function mergeCloudIntoLocal(
     totalXp: cloud.totalXp,
     yosCoins: cloud.yosCoins,
     rankPoints: cloud.rankPoints,
+    grandmasterStars: resolvedStars,
+    grandmasterStarsSeeded: resolvedSeeded,
     hasPremiumPass: cloud.hasPremiumPass,
     claimedFreeTiers: Array.from(
       new Set([
@@ -360,7 +375,7 @@ export function mergeCloudIntoLocal(
     },
     selectedMode: (cloud.selectedMode as PlayerSave['selectedMode']) || localSave.selectedMode,
     trainingSubMode: (cloud.trainingSubMode as PlayerSave['trainingSubMode']) || localSave.trainingSubMode,
-    stats: { ...localSave.stats, ...(cloud.stats || {}) },
+    stats: mergedStats,
     settings: {
       ...localSave.settings,
       ...(cloud.settings || {}),

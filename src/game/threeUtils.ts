@@ -196,6 +196,13 @@ function classicGroundHeightAt(x: number, z: number): number {
   let h = 0.6 + (ridge * flatCenter + peak + duneWave) * (1 - smoothstep(195, 490, dist) * 0.25) + lakeDip;
   h += outerWaves * outerBlend;
 
+  // LEGENDARY PEAK (0, 0) — Elevated Free Fire high-ground plateau commanding the central island
+  if (dist < 68) {
+    const peakPlateau = 1 - smoothstep(30, 64, dist);
+    const plateauH = 13.8 + Math.sin(x * 0.08) * Math.cos(z * 0.08) * 0.35;
+    h = h * (1 - peakPlateau) + plateauH * peakPlateau;
+  }
+
   // Submerge mainland past coastline
   h = h * mainLandMask + (1 - mainLandMask) * -6.6;
 
@@ -316,8 +323,25 @@ function classicGetZoneColor(x: number, z: number, h: number): THREE.Color {
   const c = new THREE.Color();
   if (h < -0.45) return c.set('#b8a482'); // wet coastal sand & golden resort shoreline
 
-  const cityDist = Math.hypot(x, z);
-  if (cityDist < 38) return c.set('#2c313a'); // classic Neon City concrete/asphalt plaza
+  // LEGENDARY PEAK (0, 0) — Terracotta courtyards, cobblestone paths, manicured lawns & mountain slopes
+  const peakCenterDist = Math.hypot(x, z);
+  if (peakCenterDist < 64) {
+    if (peakCenterDist < 16) {
+      // Mansion front courtyard & fountain plaza (terracotta paving with warm stone patterns)
+      const checker = (Math.floor(x * 0.7) + Math.floor(z * 0.7)) % 2 === 0;
+      return c.set(checker ? '#c2410c' : '#9a3412');
+    }
+    if (peakCenterDist < 36) {
+      // Main plateau grounds: cobblestone driveway corridors and lush Bermuda lawn
+      const isRoadWay = (Math.abs(x) < 4.2 && z > -18 && z < 32) || (Math.abs(z - 16) < 3.8 && x > -28 && x < 28);
+      if (isRoadWay) return c.set('#64748b'); // stone paved driveway
+      return c.set('#4d7c0f'); // vibrant hilltop grass
+    }
+    // Hillside slopes descending from the plateau
+    const slopeNoise = Math.sin(x * 0.15) * Math.cos(z * 0.15);
+    if (slopeNoise > 0.45) return c.set('#78350f'); // exposed rocky reddish earth
+    return c.set('#365314'); // rugged slope turf
+  }
 
   // Mega City (198, -32) — Sleek futuristic slate/obsidian metropolis
   const megaDist = Math.hypot(x - 198, z + 32);
@@ -371,7 +395,7 @@ function classicGetZoneColor(x: number, z: number, h: number): THREE.Color {
   if (x > 50 && x < 130 && z > 35 && z < 115) return c.set('#4b453f'); // Lost Harbor foundry soil
   if (h > 13.5) return c.set('#c4ccd6'); // high alpine rock & snow dusting
   if (h > 7.5) return c.set('#59606a'); // weathered granite slope
-  if (x > 30 && z < -20 && cityDist < 145) return c.set('#2c4429'); // Frost Peak deep pine floor
+  if (x > 30 && z < -20 && peakCenterDist < 145) return c.set('#2c4429'); // Deep pine ridge floor
 
   // Temperate meadows, rural pastures & outer forest micro-variation
   const patch = Math.sin(x * 0.11) * Math.cos(z * 0.11) * 0.045;
@@ -832,13 +856,15 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 128;
   canvas.height = 128;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
-  grad.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
-  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.22)');
-  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 128, 128);
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(64, 64, 8, 64, 64, 60);
+    grad.addColorStop(0, 'rgba(0, 0, 0, 0.56)');
+    grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.22)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
   _contactShadowCache = new THREE.CanvasTexture(canvas);
   return _contactShadowCache;
 }

@@ -91,13 +91,21 @@ export const MODE_MAP_PROFILES: Record<GameModeId, ModeMapProfile> = {
       const nePeak = Math.hypot(x - 74, z + 60);
       const peak2 = nePeak < 36 ? Math.pow(1 - nePeak / 36, 1.8) * 12.5 : 0;
       const riverDip = Math.exp(-Math.pow((x + z * 0.52 + 28) / 14, 2)) * sm(-195, -10, z) * (1 - sm(-10, 20, z)) * 3.2;
-      const h = (1.1 + hills + peak1 + peak2 - riverDip) * mask + (1 - mask) * -6.6;
+      let h = (1.1 + hills + peak1 + peak2 - riverDip) * mask + (1 - mask) * -6.6;
+      if (dist < 62) {
+        const pMask = 1 - sm(28, 58, dist);
+        h = h * (1 - pMask) + 13.8 * pMask;
+      }
       return h;
     },
     colorFn: (x, z, h) => {
       const sb = seabedColor(h, -1.8, '#d4c096', '#1e424a');
       if (sb) return sb;
-      if (Math.hypot(x, z) < 34) return new THREE.Color('#303844');
+      if (Math.hypot(x, z) < 58) {
+        if (Math.hypot(x, z) < 16) return new THREE.Color('#c2410c');
+        if (Math.hypot(x, z) < 36) return new THREE.Color('#4d7c0f');
+        return new THREE.Color('#365314');
+      }
       if (h > 11.5) return new THREE.Color('#d2dae2');
       if (h > 6.5) return new THREE.Color('#646d78');
       const patch = Math.sin(x * 0.09) * Math.cos(z * 0.09) * 0.05;
@@ -308,12 +316,21 @@ export const MODE_MAP_PROFILES: Record<GameModeId, ModeMapProfile> = {
       const dunes = Math.sin(x * 0.028) * Math.cos(z * 0.024) * 3.4 + Math.cos(x * 0.065) * 0.9;
       const mesaN = Math.hypot(x, z + 96) < 34 ? Math.pow(1 - Math.hypot(x, z + 96) / 34, 1.4) * 12.5 : 0;
       const canyonDip = Math.exp(-Math.pow((x + Math.sin(z * 0.022) * 24) / 14, 2)) * 2.8;
-      return (1.2 + dunes + mesaN - canyonDip) * mask + (1 - mask) * -6.4;
+      let h = (1.2 + dunes + mesaN - canyonDip) * mask + (1 - mask) * -6.4;
+      if (dist < 62) {
+        const pMask = 1 - sm(28, 58, dist);
+        h = h * (1 - pMask) + 13.8 * pMask;
+      }
+      return h;
     },
     colorFn: (x, z, h) => {
       const sb = seabedColor(h, -1.8, '#e3c78e', '#0d9488');
       if (sb) return sb;
-      if (Math.hypot(x, z) < 30) return new THREE.Color('#78634a');
+      if (Math.hypot(x, z) < 58) {
+        if (Math.hypot(x, z) < 16) return new THREE.Color('#c2410c');
+        if (Math.hypot(x, z) < 36) return new THREE.Color('#4d7c0f');
+        return new THREE.Color('#365314');
+      }
       if (h > 8.5) return new THREE.Color('#9a3412');
       if (h > 3.8) return new THREE.Color('#c2783c');
       return new THREE.Color('#d2a568');
@@ -487,6 +504,46 @@ export const MODE_MAP_PROFILES: Record<GameModeId, ModeMapProfile> = {
       if (sb) return sb;
       if (Math.hypot(x, z) < 18) return new THREE.Color('#d6cfc2');
       return h > 2.5 ? new THREE.Color('#64748b') : new THREE.Color('#3b6e49');
+    },
+  },
+
+  // CLASH SQUAD (4v4) — Symmetrical Tactical Compound & Coastal Courtyard
+  clash_squad: {
+    id: 'clash_squad',
+    name: { ar: 'ساحة كلاش سكواد (4v4)', en: 'Clash Squad Arena (4v4)' },
+    radius: 138,
+    waterLevel: -1.8,
+    defaultWeather: 'golden',
+    deepWaterColor: '#053b54',
+    shallowWaterColor: '#0ea5e9',
+    foamColor: '#e0f2fe',
+    waterTintDark: '#0c4a6e',
+    waveAmp: 0.2,
+    hasMegaPois: false,
+    waterfalls: [
+      { x: -78, z: 0, topY: 7.5, bottomY: -1.6, width: 8, rotY: 1.57 },
+      { x: 78, z: 0, topY: 7.5, bottomY: -1.6, width: 8, rotY: -1.57 },
+    ],
+    rivers: [],
+    heightFn: (x, z) => {
+      const dist = Math.hypot(x, z);
+      const mask = 1 - sm(96, 126, dist);
+      // Flat symmetric combat courtyard inside |x| < 48, |z| < 48; subtle flank hills outside
+      const arenaFlat = 1 - sm(46, 60, Math.max(Math.abs(x), Math.abs(z)));
+      const outerRidge = Math.sin(x * 0.05) * Math.cos(z * 0.05) * 3.8 * (1 - arenaFlat);
+      const baseH = 1.6 * arenaFlat + (2.4 + outerRidge) * (1 - arenaFlat);
+      return baseH * mask + (1 - mask) * -6.0;
+    },
+    colorFn: (x, z, h) => {
+      const sb = seabedColor(h, -1.8, '#d6c6a5', '#0f4c5c');
+      if (sb) return sb;
+      if (Math.abs(x) < 42 && Math.abs(z) < 46) {
+        if (z > 24) return new THREE.Color('#2d4b6e'); // Blue squad territory tint
+        if (z < -24) return new THREE.Color('#692836'); // Red squad territory tint
+        const tile = (Math.floor((x + 64) / 8) + Math.floor((z + 64) / 8)) % 2 === 0;
+        return new THREE.Color(tile ? '#475569' : '#3d4959');
+      }
+      return h > 4.2 ? new THREE.Color('#64748b') : new THREE.Color('#3b6e49');
     },
   },
 

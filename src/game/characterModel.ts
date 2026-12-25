@@ -289,7 +289,14 @@ export interface HeroRig {
   hiphopBodyAccentMat?: THREE.MeshStandardMaterial | null;
 }
 
-const _sharedShadowTex = typeof document !== 'undefined' ? createContactShadowTexture() : null;
+const _sharedShadowTex = (() => {
+  if (typeof document === 'undefined') return null;
+  try {
+    return createContactShadowTexture();
+  } catch {
+    return null;
+  }
+})();
 
 // Cached procedural PBR micro-detail bump maps (zero external assets)
 let _skinBumpTex: THREE.CanvasTexture | null = null;

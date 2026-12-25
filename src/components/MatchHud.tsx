@@ -25,6 +25,7 @@ import {
   Skull,
   Smile,
   Sparkles,
+  Star,
   Sun,
   Sunset,
   Target,
@@ -129,7 +130,7 @@ const StaticMapTerrain = React.memo(
     const bridgeEnd = mapWorldPt(-182, 146, size, span);
     const coralBrStart = mapWorldPt(292, 198, size, span);
     const coralBrEnd = mapWorldPt(355, 232, size, span);
-    const neonPt = mapWorldPt(0, 0, size, span);
+    const peakPt = mapWorldPt(0, 0, size, span);
     const lakePt = mapWorldPt(-12, -88, size, span);
     const desertPt = mapWorldPt(0, 95, size, span);
     const ringRadiusPx = (154 / span) * size;
@@ -205,10 +206,25 @@ const StaticMapTerrain = React.memo(
               strokeWidth={1.1}
             />
 
-            {/* Inner Biomes */}
+            {/* Inner Biomes — Legendary PEAK Central High-Ground Plateau */}
             <ellipse cx={desertPt.cx} cy={desertPt.cy} rx={size * 0.048} ry={size * 0.036} fill="#bfa06f" />
             <circle cx={lakePt.cx} cy={lakePt.cy} r={size * 0.028} fill="#1b5e73" />
-            <circle cx={neonPt.cx} cy={neonPt.cy} r={size * 0.04} fill="#2c313a" />
+            <circle
+              cx={peakPt.cx}
+              cy={peakPt.cy}
+              r={size * 0.056}
+              fill="#4d7c0f"
+              stroke="#78350f"
+              strokeWidth={full ? 2.2 : 1.1}
+            />
+            <circle
+              cx={peakPt.cx}
+              cy={peakPt.cy}
+              r={size * 0.032}
+              fill="#c2410c"
+              stroke="#facc15"
+              strokeWidth={full ? 2.0 : 1.2}
+            />
 
             {/* Dual Ring Highways & Radial Expressways */}
             <circle
@@ -231,9 +247,9 @@ const StaticMapTerrain = React.memo(
               strokeDasharray="6 3"
               opacity={0.7}
             />
-            <line x1={neonPt.cx} y1={neonPt.cy} x2={megaCityPt.cx} y2={megaCityPt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
+            <line x1={peakPt.cx} y1={peakPt.cy} x2={megaCityPt.cx} y2={megaCityPt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
             <line x1={auroraPt.cx} y1={auroraPt.cy} x2={emeraldPt.cx} y2={emeraldPt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
-            <line x1={neonPt.cx} y1={neonPt.cy} x2={ironvalePt.cx} y2={ironvalePt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
+            <line x1={peakPt.cx} y1={peakPt.cy} x2={ironvalePt.cx} y2={ironvalePt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
             <line x1={solarisPt.cx} y1={solarisPt.cy} x2={titanPt.cx} y2={titanPt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
           </>
         )}
@@ -242,18 +258,19 @@ const StaticMapTerrain = React.memo(
           isMega &&
           ISLAND_POIS.map((poi) => {
             const p = mapWorldPt(poi.x, poi.z, size, span);
+            const isPeak = poi.name.en === 'PEAK';
             return (
               <text
                 key={poi.name.en}
                 x={p.cx}
                 y={p.cy}
                 textAnchor="middle"
-                fill="#f8fafc"
+                fill={isPeak ? '#facc15' : '#f8fafc'}
                 stroke="#090d16"
-                strokeWidth={2.5}
+                strokeWidth={isPeak ? 3.2 : 2.5}
                 paintOrder="stroke"
-                fontSize={8.5}
-                fontWeight="800"
+                fontSize={isPeak ? 10.5 : 8.5}
+                fontWeight="900"
               >
                 {poi.name[lang]}
               </text>
@@ -2136,6 +2153,33 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 </span>
               </div>
 
+              {(summary.grandmasterStarEarned ?? 0) !== 0 && (
+                <div
+                  className={`inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-xl border text-xs sm:text-sm font-black ${
+                    (summary.grandmasterStarEarned ?? 0) > 0
+                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                      : 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                  }`}
+                >
+                  <Star
+                    className={`w-4 h-4 ${
+                      (summary.grandmasterStarEarned ?? 0) > 0
+                        ? 'fill-amber-400 text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.9)]'
+                        : 'text-rose-400'
+                    }`}
+                  />
+                  <span>
+                    {(summary.grandmasterStarEarned ?? 0) > 0
+                      ? lang === 'ar'
+                        ? `+${summary.grandmasterStarEarned} نجمة جراند ماستر (الإجمالي: ${summary.totalGrandmasterStars ?? 0})`
+                        : `+${summary.grandmasterStarEarned} Grandmaster ${(summary.grandmasterStarEarned ?? 0) === 1 ? 'Star' : 'Stars'} (Total: ${summary.totalGrandmasterStars ?? 0})`
+                      : lang === 'ar'
+                        ? `${summary.grandmasterStarEarned} نجمة جراند ماستر (الإجمالي: ${summary.totalGrandmasterStars ?? 0})`
+                        : `${summary.grandmasterStarEarned} Grandmaster Star (Total: ${summary.totalGrandmasterStars ?? 0})`}
+                  </span>
+                </div>
+              )}
+
               {summary.leveledUp && (
                 <div className="text-xs sm:text-sm font-black text-emerald-300 tracking-wide">
                   {lang === 'ar' ? `ترقية أسطورية! وصلت للمستوى ${summary.newLevel}` : `LEGENDARY LEVEL UP! Level ${summary.newLevel}`}
@@ -2202,6 +2246,33 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   </span>
                 )}
               </div>
+
+              {(summary.grandmasterStarEarned ?? 0) !== 0 && (
+                <div
+                  className={`inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-black ${
+                    (summary.grandmasterStarEarned ?? 0) > 0
+                      ? 'bg-amber-400/20 border-amber-300/60 text-amber-200'
+                      : 'bg-rose-500/20 border-rose-400/60 text-rose-200'
+                  }`}
+                >
+                  <Star
+                    className={`w-4 h-4 ${
+                      (summary.grandmasterStarEarned ?? 0) > 0
+                        ? 'fill-amber-400 text-amber-300 drop-shadow-[0_0_8px_rgba(251,191,36,0.9)]'
+                        : 'text-rose-400'
+                    }`}
+                  />
+                  <span>
+                    {(summary.grandmasterStarEarned ?? 0) > 0
+                      ? lang === 'ar'
+                        ? `+${summary.grandmasterStarEarned} نجمة جراند ماستر (الإجمالي: ${summary.totalGrandmasterStars ?? 0})`
+                        : `+${summary.grandmasterStarEarned} Grandmaster ${(summary.grandmasterStarEarned ?? 0) === 1 ? 'Star' : 'Stars'} (Total: ${summary.totalGrandmasterStars ?? 0})`
+                      : lang === 'ar'
+                        ? `${summary.grandmasterStarEarned} نجمة جراند ماستر (الإجمالي: ${summary.totalGrandmasterStars ?? 0})`
+                        : `${summary.grandmasterStarEarned} Grandmaster Star (Total: ${summary.totalGrandmasterStars ?? 0})`}
+                  </span>
+                </div>
+              )}
 
               {summary.leveledUp && (
                 <div className="text-xs font-extrabold text-emerald-300">

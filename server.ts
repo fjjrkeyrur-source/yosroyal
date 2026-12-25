@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { attachSquadWebSocketServer } from './server/squadWs.ts';
 import { registerDevPanelRoutes } from './server/devPanelAuth.ts';
@@ -3318,21 +3319,114 @@ async function startServer() {
     res.status(404).json({ error: 'API_ENDPOINT_NOT_FOUND' });
   });
 
-  // ---------------- VITE DEV MIDDLEWARE / PRODUCTION STATIC ----------------
+  // ---------------- STATIC BUNDLE SERVING (SINGLE-BUNDLE, ZERO 429 RATE-LIMITING) ----------------
+  const distDir = path.resolve(process.cwd(), 'dist');
+  const distIndex = path.resolve(distDir, 'index.html');
+
+  const getLatestMtimeMs = (target: string): number => {
+    if (!fs.existsSync(target)) return 0;
+    const st = fs.statSync(target);
+    if (!st.isDirectory()) return st.mtimeMs;
+    let max = st.mtimeMs;
+    for (const entry of fs.readdirSync(target, { withFileTypes: true })) {
+      const sub = path.join(target, entry.name);
+      const t = getLatestMtimeMs(sub);
+      if (t > max) max = t;
+    }
+    return max;
+  };
+
   if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: { middlewareMode: true },
-      appType: 'spa',
-    });
-    app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
-    });
+    const distMtime = fs.existsSync(distIndex) ? fs.statSync(distIndex).mtimeMs : 0;
+    const srcMtime = Math.max(
+      getLatestMtimeMs(path.resolve(process.cwd(), 'src')),
+      getLatestMtimeMs(path.resolve(process.cwd(), 'index.html')),
+      getLatestMtimeMs(path.resolve(process.cwd(), 'vite.config.ts')),
+      getLatestMtimeMs(path.resolve(process.cwd(), 'firebase-applet-config.json')),
+    );
+    if (!distMtime || srcMtime > distMtime + 500) {
+      console.log('[YOSBROS] Building fresh client bundle into dist/ ...');
+      const { build } = await import('vite');
+      await build();
+    }
   }
+
+  const gzipCache = new Map<string, Buffer>();
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    if (req.method !== 'GET' || req.path.startsWith('/api')) {
+      next();
+      return;
+    }
+    const acceptsGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] || ''));
+    if (!acceptsGzip) {
+      next();
+      return;
+    }
+
+    const reqPath = req.path === '/' ? '/index.html' : decodeURIComponent(req.path);
+    const candidate = path.resolve(distDir, '.' + reqPath);
+    const targetFile =
+      candidate.startsWith(distDir) && fs.existsSync(candidate) && fs.statSync(candidate).isFile()
+        ? candidate
+        : !path.extname(reqPath) && fs.existsSync(distIndex)
+          ? distIndex
+          : null;
+
+    if (!targetFile) {
+      next();
+      return;
+    }
+
+    const ext = path.extname(targetFile).toLowerCase();
+    const mimeMap: Record<string, string> = {
+      '.html': 'text/html; charset=utf-8',
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.json': 'application/json; charset=utf-8',
+      '.svg': 'image/svg+xml',
+    };
+    const ct = mimeMap[ext];
+    if (!ct) {
+      next();
+      return;
+    }
+
+    const st = fs.statSync(targetFile);
+    const cacheKey = `${targetFile}:${st.mtimeMs}:${st.size}`;
+    let gz = gzipCache.get(cacheKey);
+    if (!gz) {
+      gz = zlib.gzipSync(fs.readFileSync(targetFile), { level: 6 });
+      if (gzipCache.size > 64) gzipCache.clear();
+      gzipCache.set(cacheKey, gz);
+    }
+
+    res.setHeader('Content-Type', ct);
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(gz.length));
+    if (ext === '.html') {
+      res.setHeader('Cache-Control', 'no-cache');
+    } else if (reqPath.startsWith('/assets/')) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+    }
+    res.send(gz);
+  });
+
+  app.use(
+    '/assets',
+    express.static(path.join(distDir, 'assets'), {
+      maxAge: '1y',
+      immutable: true,
+    }),
+  );
+  app.use(express.static(distDir, { maxAge: '5m' }));
+  app.get('*', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-cache');
+    res.sendFile(distIndex);
+  });
 
   const httpServer = http.createServer(app);
   attachSquadWebSocketServer(httpServer);

@@ -29,6 +29,7 @@ export type GameModeId =
   | 'duo'
   | 'trio'
   | 'squad'
+  | 'clash_squad'
   | 'classic'
   | 'zero_build'
   | 'tdm'
@@ -172,9 +173,40 @@ export interface GameModeDef {
   isTDM?: boolean;
   isLTM?: boolean;
   isArena?: boolean;
+  isClashSquad?: boolean;
   instantCombat?: boolean;
   ltmTag?: LocalizedText;
   accent: string;
+}
+
+export interface ClashSquadShopItem {
+  id: string;
+  category: 'weapon' | 'armor' | 'utility';
+  weaponId?: string;
+  shieldAmount?: number;
+  matsAmount?: number;
+  name: LocalizedText;
+  subtitle: LocalizedText;
+  price: number;
+  rarity: Rarity;
+}
+
+export interface ClashSquadHudState {
+  round: number;
+  maxRounds: number;
+  winsNeeded: number;
+  blueScore: number;
+  redScore: number;
+  csPhase: 'buy' | 'combat' | 'round_end';
+  phaseTimer: number;
+  cash: number;
+  blueAlive: number;
+  blueTotal: number;
+  redAlive: number;
+  redTotal: number;
+  lastRoundWinner: 'blue' | 'red' | null;
+  purchasedIds: string[];
+  primaryWeaponId: string;
 }
 
 export interface PlayerClassDef {
@@ -467,6 +499,8 @@ export interface PlayerSave {
   totalXp: number;
   yosCoins: number;
   rankPoints: number;
+  grandmasterStars?: number;
+  grandmasterStarsSeeded?: boolean;
   hasPremiumPass: boolean;
   claimedFreeTiers: number[];
   claimedPremiumTiers: number[];
@@ -689,6 +723,7 @@ export interface HudSnapshot {
   scannerActive?: boolean;
   chronoShieldActive?: boolean;
   creativePresetId?: CreativePresetId;
+  clashSquad?: ClashSquadHudState;
 }
 
 export interface DevPanelConfig {
@@ -772,6 +807,8 @@ export interface MatchResultSummary {
   xpEarned: number;
   coinsEarned: number;
   rankDelta: number;
+  grandmasterStarEarned?: number;
+  totalGrandmasterStars?: number;
   leveledUp: boolean;
   newLevel: number;
   buildsDestroyed?: number;

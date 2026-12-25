@@ -13,6 +13,7 @@ import {
   Newspaper,
   Play,
   Send,
+  Star,
   Trophy,
   UserPlus,
   Users,
@@ -66,9 +67,17 @@ export const RankedScreen: React.FC<{
           <div className="flex items-center gap-3">
             <Trophy className="w-6 h-6" style={{ color: currentRank.color }} />
             <div>
-              <h2 className="font-extrabold text-xl text-white">
-                {t(lang, 'navRanked')} —{' '}
-                <span style={{ color: currentRank.color }}>{currentRank.name[lang]}</span>
+              <h2 className="font-extrabold text-xl text-white flex flex-wrap items-center gap-1.5">
+                <span>{t(lang, 'navRanked')} —</span>
+                <span className="inline-flex items-center gap-1.5" style={{ color: currentRank.color }}>
+                  <span>{currentRank.name[lang]}</span>
+                  {currentRank.id === 'grandmaster' && (
+                    <span className="inline-flex items-center gap-0.5 text-amber-300 font-num font-black text-base">
+                      <Star className="w-4 h-4 fill-amber-400 text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.85)]" />
+                      <span>{save.grandmasterStars ?? 0}</span>
+                    </span>
+                  )}
+                </span>
               </h2>
               <div className="text-xs font-num text-purple-200 flex items-center gap-2">
                 <span>{save.rankPoints.toLocaleString()} RP</span>
@@ -77,8 +86,12 @@ export const RankedScreen: React.FC<{
                     · {lang === 'ar' ? `التالي: ${nextRank.name.ar} (${nextRank.minPoints} RP)` : `Next: ${nextRank.name.en} (${nextRank.minPoints} RP)`}
                   </span>
                 ) : (
-                  <span className="text-rose-300 font-bold">
-                    · {lang === 'ar' ? 'القمة القصوى: جراند ماستر' : 'Apex Tier: Grandmaster'}
+                  <span className="text-rose-300 font-bold inline-flex items-center gap-1">
+                    <span>· {lang === 'ar' ? 'القمة القصوى: جراند ماستر' : 'Apex Tier: Grandmaster'}</span>
+                    <span className="inline-flex items-center gap-0.5 text-amber-300">
+                      <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-300" />
+                      <span>{save.grandmasterStars ?? 0}</span>
+                    </span>
                   </span>
                 )}
               </div>
@@ -127,8 +140,14 @@ export const RankedScreen: React.FC<{
                         : 'bg-[#1d083b] border-white/10'
                   }`}
                 >
-                  <div className="font-extrabold text-xs" style={{ color: tier.color }}>
-                    {tier.name[lang]}
+                  <div className="font-extrabold text-xs inline-flex items-center justify-center gap-1" style={{ color: tier.color }}>
+                    <span>{tier.name[lang]}</span>
+                    {isGrandmaster && active && (
+                      <span className="inline-flex items-center gap-0.5 text-amber-300 font-num font-black">
+                        <Star className="w-3 h-3 fill-amber-400 text-amber-300" />
+                        <span>{save.grandmasterStars ?? 0}</span>
+                      </span>
+                    )}
                   </div>
                   <div className="text-[10px] font-num text-purple-200/80 mt-0.5">{tier.minPoints}+ RP</div>
                 </div>
@@ -158,6 +177,12 @@ export const RankedScreen: React.FC<{
                   {rows.map((r, i) => {
                     const tier = RANK_TIERS.find((rt) => rt.id === r.rank) ?? RANK_TIERS[0];
                     const isSelf = 'isSelf' in r && r.isSelf;
+                    const rowStars =
+                      r.rank === 'grandmaster'
+                        ? isSelf
+                          ? (save.grandmasterStars ?? 0)
+                          : ('grandmasterStars' in r ? (r.grandmasterStars ?? 0) : 0)
+                        : 0;
                     return (
                       <tr key={r.name} className={isSelf ? 'bg-cyan-500/15 font-bold' : 'hover:bg-white/5'}>
                         <td className="py-2.5 px-3 font-num">{i + 1}</td>
@@ -175,7 +200,15 @@ export const RankedScreen: React.FC<{
                           </span>
                         </td>
                         <td className="py-2.5 px-3 font-bold" style={{ color: tier.color }}>
-                          {tier.name[lang]}
+                          <span className="inline-flex items-center gap-1">
+                            <span>{tier.name[lang]}</span>
+                            {r.rank === 'grandmaster' && (
+                              <span className="inline-flex items-center gap-0.5 text-amber-300 font-num font-black">
+                                <Star className="w-3 h-3 fill-amber-400 text-amber-300" />
+                                <span>{rowStars}</span>
+                              </span>
+                            )}
+                          </span>
                         </td>
                         <td className="py-2.5 px-3 hidden sm:table-cell text-slate-300">
                           {r.style ? r.style[lang] : '—'}
@@ -399,9 +432,10 @@ export const SquadFriendsScreen: React.FC<{
                   {isHost ? (
                     <div className="space-y-2 pt-1">
                       <div className="flex flex-wrap gap-1.5">
-                        {(['squad', 'duo', 'trio', 'duel_2v2', 'tdm', 'creative'] as GameModeId[]).map((mId) => {
+                        {(['squad', 'clash_squad', 'duo', 'trio', 'duel_2v2', 'tdm', 'creative'] as GameModeId[]).map((mId) => {
                           const labels: Record<string, string> = {
                             squad: 'Squad',
+                            clash_squad: 'Clash Squad',
                             duo: 'Duo',
                             trio: 'Trio',
                             duel_2v2: '2v2',
@@ -664,6 +698,18 @@ export const TournamentsScreen: React.FC<{
   const tournaments = [
     {
       id: 'match_1',
+      title: { ar: 'بطولة كلاش سكواد الكبرى (4v4) — النهائي', en: 'Clash Squad Pro 4v4 Grand Finals' },
+      modeId: 'clash_squad' as GameModeId,
+      mode: { ar: 'كلاش سكواد (Clash Squad 4v4)', en: 'Clash Squad (4v4)' },
+      status: { ar: 'مباشر الآن 🔴', en: 'LIVE NOW 🔴' },
+      viewers: '198,400',
+      botA: 'CHRONO_SQUAD (فريق الأزرق)',
+      botB: 'OMEGA_STRIKE (فريق الأحمر)',
+      score: '3 - 2',
+      accent: '#f97316',
+    },
+    {
+      id: 'match_2',
       title: { ar: 'بطولة كأس العالم للروبوتات — النهائي الكبير', en: 'Robots World Cup Pro Grand Finals' },
       modeId: 'time_heist' as GameModeId,
       mode: { ar: 'طور الزمن الكوني (Time Heist)', en: 'Time Heist Pro Mode' },
@@ -675,7 +721,7 @@ export const TournamentsScreen: React.FC<{
       accent: '#06b6d4',
     },
     {
-      id: 'match_2',
+      id: 'match_3',
       title: { ar: '🛑 بطولة طور لا تسرع (Chrono Tactical)', en: '🛑 Chrono Slow-Mo Tactical Cup' },
       modeId: 'chrono_tactical' as GameModeId,
       mode: { ar: 'طور لا تسرع (Chrono Tactical)', en: 'Chrono Slow-Mo Tactical' },
@@ -687,7 +733,7 @@ export const TournamentsScreen: React.FC<{
       accent: '#eab308',
     },
     {
-      id: 'match_3',
+      id: 'match_4',
       title: { ar: 'دوري أساطير البناء السريع', en: 'Speed Build Masters Cup #3' },
       modeId: 'box_fights' as GameModeId,
       mode: { ar: 'بوكس فايت احترافي', en: 'Pro Box Fights Arena' },
@@ -697,18 +743,6 @@ export const TournamentsScreen: React.FC<{
       botB: 'FROZEN_TITAN (دفاع محصن)',
       score: '8 - 7',
       accent: '#f97316',
-    },
-    {
-      id: 'match_4',
-      title: { ar: '💀 بطولة طلقة الرأس فقط (Headshot Only Pro)', en: '💀 Headshot Only Pro Cup' },
-      modeId: 'headshot_only' as GameModeId,
-      mode: { ar: 'طلقة رأس فقط (بناء لا نهائي)', en: 'Headshot Only (∞ Build)' },
-      status: { ar: 'مباشر الآن 🔴', en: 'LIVE NOW 🔴' },
-      viewers: '104,900',
-      botA: 'APEX_BUILDER (رأس 100%)',
-      botB: 'VOID_SNIPER_X (قنص دقيق)',
-      score: '11 - 10',
-      accent: '#f43f5e',
     },
   ];
 
@@ -940,8 +974,17 @@ export const ProfileScreen: React.FC<{
                   </span>
                 )}
               </div>
-              <p className="text-xs text-purple-200/80">
-                {t(lang, 'level')} {save.level} · {save.xp}/{nextXp} XP · {rank.name[lang]} ({save.rankPoints} RP)
+              <p className="text-xs text-purple-200/80 flex flex-wrap items-center gap-1">
+                <span>
+                  {t(lang, 'level')} {save.level} · {save.xp}/{nextXp} XP · {rank.name[lang]}
+                </span>
+                {rank.id === 'grandmaster' && (
+                  <span className="inline-flex items-center gap-0.5 text-amber-300 font-num font-black">
+                    <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-300" />
+                    <span>{save.grandmasterStars ?? 0}</span>
+                  </span>
+                )}
+                <span>({save.rankPoints} RP)</span>
                 <span className="ms-2 font-mono text-[10px] text-slate-400">ID: {save.id}</span>
               </p>
             </div>
