@@ -1,0 +1,42 @@
+name: Build Windows EXE
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install web dependencies & build
+        run: |
+          npm install
+          npm run build
+
+      - name: Copy built web assets to desktop/web
+        shell: pwsh
+        run: |
+          if (Test-Path desktop/web) { Remove-Item -Recurse -Force desktop/web }
+          Copy-Item -Recurse dist desktop/web
+
+      - name: Build Windows EXE (Installer + Portable)
+        working-directory: desktop
+        run: |
+          npm install
+          npm run dist:win
+
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: YOSBROS-ROYALE-Windows-EXE
+          path: desktop/release/*.exe

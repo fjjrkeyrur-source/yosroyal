@@ -1,0 +1,715 @@
+import {
+  COSMETIC_MAP,
+  COSMETICS,
+  INITIAL_EVENTS,
+  INITIAL_FRIENDS,
+  INITIAL_NEWS,
+  INITIAL_QUESTS,
+  PROFANITY_FILTER,
+  xpForLevel,
+} from './data';
+
+export const OWNER_ACCOUNT_EMAIL = 'fjjrkeyrur@gmail.com';
+import {
+  AdminReportEntry,
+  GameModeId,
+  GameSettings,
+  MatchResultSummary,
+  PlayerClassId,
+  PlayerSave,
+  QuestItem,
+} from './types';
+
+const STORAGE_KEY = 'yosbros_royale_save_v1';
+
+export const DEFAULT_SETTINGS: GameSettings = {
+  language: 'ar',
+  graphicsQuality: 'high',
+  resolutionScale: 1,
+  targetFps: 60,
+  fullscreen: false,
+  cameraSensitivity: 1.0,
+  aimSensitivity: 1.0,
+  buildSensitivity: 1.1,
+  masterVolume: 0.7,
+  sfxVolume: 0.8,
+  musicVolume: 0.15,
+  muted: false,
+  leftHandedHud: false,
+  colorblindMode: 'none',
+  highContrastCrosshair: true,
+  aimAssist: true,
+  privacyMode: 'public',
+  usePointerLock: false, // GUARANTEED visible mouse cursor by default!
+  showControlsHint: true,
+  keybinds: {
+    forward: 'KeyW',
+    back: 'KeyS',
+    left: 'KeyA',
+    right: 'KeyD',
+    jump: 'Space',
+    sprint: 'ShiftLeft',
+    buildToggle: 'KeyB',
+    editToggle: 'KeyG',
+    reload: 'KeyR',
+    interact: 'KeyE',
+  },
+};
+
+export function createInitialSave(): PlayerSave {
+  return {
+    id: `yos_guest_${Math.floor(10000 + Math.random() * 89999)}`,
+    displayName: 'YOS_Player',
+    isGuest: true,
+    level: 1,
+    xp: 0,
+    totalXp: 0,
+    yosCoins: 1050,
+    rankPoints: 120,
+    hasPremiumPass: false,
+    claimedFreeTiers: [],
+    claimedPremiumTiers: [],
+    hasSeason3PremiumPass: false,
+    claimedSeason3FreeTiers: [],
+    claimedSeason3PremiumTiers: [],
+    season3EventStage: 1,
+    discoveredPortals: [],
+    timeShardsCollected: 0,
+    rankedSeason3Claimed: [],
+    season3IntroSeen: false,
+    creativePresetId: 'free_build',
+    ownedCosmetics: [
+      'skin_nova_vibe',
+      'skin_skeleton_god',
+      'skin_omega_void',
+      'pick_photon',
+      'pick_skeleton_reaper',
+      'pick_dimension_breaker',
+      'glider_comet',
+      'glider_dark_wings',
+      'glider_cosmic_wings',
+      'back_wings_mini',
+      'back_skeleton_skull',
+      'back_void_core',
+      'emote_victory_wave',
+      'emote_bone_transform',
+      'emote_universe_collapse',
+      'wrap_neon_violet',
+      'wrap_void_matrix',
+      'skin_infernus_dragon',
+      'back_infernus_wings',
+      'pick_dragon_fang',
+      'glider_infernus_wyvern',
+      'emote_dragon_roar',
+      'emote_flame_transform',
+      'wrap_dragon_magma',
+      'skin_chronovex',
+      'back_time_core',
+      'pick_chrono_destroyer',
+      'glider_eternal_gate',
+      'emote_stop_universe',
+      'emote_time_rewind',
+      'wrap_time_matrix',
+      'skin_null_x',
+      'back_cyber_core',
+      'pick_system_breaker',
+      'glider_digital_wings',
+      'emote_take_control',
+      'wrap_black_matrix',
+      'skin_bloodbyte_x',
+      'back_war_core',
+      'pick_blood_reaper',
+      'glider_apocalyptic_wings',
+      'emote_total_domination',
+      'wrap_bloodbyte_matrix',
+      'skin_phantom_elite',
+      'back_phantom_core',
+      'pick_silent_edge',
+      'glider_night_veil',
+      'emote_ghost_protocol',
+      'wrap_shadow_matrix',
+      'skin_phantom_hood',
+      'back_hacker_pack',
+      'pick_cyber_violet_blade',
+      'glider_shadow_violet',
+      'emote_cyber_arm_holo',
+      'wrap_matte_violet',
+      'skin_ban_zero',
+      'back_ban_core',
+      'pick_ban_hammer',
+      'glider_digital_reaper',
+      'emote_unbanned',
+      'wrap_zero_matrix',
+    ],
+    equipped: {
+      skinId: 'skin_nova_vibe',
+      pickaxeId: 'pick_photon',
+      gliderId: 'glider_comet',
+      backblingId: 'back_wings_mini',
+      emoteId: 'emote_victory_wave',
+      wrapId: 'wrap_neon_violet',
+      classId: 'assault',
+    },
+    presets: [
+      {
+        id: 'preset_1',
+        name: 'Nova Starter',
+        skinId: 'skin_nova_vibe',
+        pickaxeId: 'pick_photon',
+        gliderId: 'glider_comet',
+        backblingId: 'back_wings_mini',
+        emoteId: 'emote_victory_wave',
+        wrapId: 'wrap_neon_violet',
+        classId: 'assault',
+      },
+    ],
+    selectedMode: 'zero_build',
+    trainingSubMode: 'aim',
+    quests: structuredClone(INITIAL_QUESTS),
+    friends: structuredClone(INITIAL_FRIENDS),
+    partyMembers: [
+      { id: 'self', name: 'YOS_Player', skinId: 'skin_nova_vibe', isLeader: true, isBot: false, ready: true },
+    ],
+    privateRoomCode: null,
+    chatMessages: [
+      {
+        id: 'msg_welcome',
+        sender: 'SYSTEM',
+        text: 'مرحباً بك في YOSBROS ROYALE! الوضع المحلي مع Bots ذكية نشط.',
+        at: new Date().toISOString(),
+        system: true,
+      },
+    ],
+    stats: {
+      matchesPlayed: 0,
+      wins: 0,
+      eliminations: 0,
+      headshots: 0,
+      damageDealt: 0,
+      chestsOpened: 0,
+      buildsPlaced: 0,
+      editsMade: 0,
+      revives: 0,
+      trainingBestScore: 0,
+      trainingBestAccuracy: 0,
+      survivalSeconds: 0,
+      shotsFired: 0,
+      shotsHit: 0,
+    },
+    notifications: [
+      {
+        id: 'notif_1',
+        text: { ar: 'هدية الترحيب: حصلت على 1,050 عملة YOS وزي نوفا فايبر!', en: 'Welcome gift: 1,050 YOS Coins & Nova Vibe skin unlocked!' },
+        read: false,
+        at: new Date().toISOString(),
+      },
+      {
+        id: 'notif_2',
+        text: { ar: 'الموسم 3: TIME COLLAPSE — عصر الزمن و100 مستوى وبوابات الأبعاد متاحة الآن!', en: 'Season 3: TIME COLLAPSE — 100 tiers, Time Portals & 10 Time POIs live now!' },
+        read: false,
+        at: new Date().toISOString(),
+      },
+    ],
+    rewardLog: [
+      {
+        id: 'rw_init',
+        text: { ar: 'مكافأة البداية', en: 'Starter Welcome Bonus' },
+        xp: 0,
+        coins: 1050,
+        at: new Date().toISOString(),
+      },
+    ],
+    newsOverrides: structuredClone(INITIAL_NEWS),
+    eventOverrides: structuredClone(INITIAL_EVENTS),
+    reports: [
+      {
+        id: 'rep_1',
+        targetName: 'Echo_Prime',
+        reporterName: 'Sayed_Storm',
+        reason: 'سلوك غير رياضي تجريبي (عينة)',
+        status: 'open',
+        createdAt: new Date().toISOString(),
+      },
+    ],
+    auditLogs: [
+      {
+        id: 'aud_1',
+        actor: 'System',
+        action: 'BOOTSTRAP',
+        detail: 'Initialized Season 2: Reality Reborn local progression catalog.',
+        at: new Date().toISOString(),
+      },
+    ],
+    creativeStructures: [],
+    settings: structuredClone(DEFAULT_SETTINGS),
+    antiCheatFlags: 0,
+    lastSavedAt: new Date().toISOString(),
+  };
+}
+
+export function loadSave(): PlayerSave {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createInitialSave();
+    const parsed = JSON.parse(raw) as Partial<PlayerSave>;
+    const base = createInitialSave();
+    const safeNonNeg = (val: unknown, fallback: number): number => {
+      const n = Number(val);
+      return Number.isFinite(n) && n >= 0 ? n : fallback;
+    };
+    const defaultMythics = [
+      'skin_omega_void',
+      'back_void_core',
+      'pick_dimension_breaker',
+      'glider_cosmic_wings',
+      'emote_universe_collapse',
+      'wrap_void_matrix',
+      'skin_infernus_dragon',
+      'back_infernus_wings',
+      'pick_dragon_fang',
+      'glider_infernus_wyvern',
+      'emote_dragon_roar',
+      'emote_flame_transform',
+      'wrap_dragon_magma',
+      'skin_chronovex',
+      'back_time_core',
+      'pick_chrono_destroyer',
+      'glider_eternal_gate',
+      'emote_stop_universe',
+      'emote_time_rewind',
+      'wrap_time_matrix',
+      'skin_null_x',
+      'back_cyber_core',
+      'pick_system_breaker',
+      'glider_digital_wings',
+      'emote_take_control',
+      'wrap_black_matrix',
+      'skin_bloodbyte_x',
+      'back_war_core',
+      'pick_blood_reaper',
+      'glider_apocalyptic_wings',
+      'emote_total_domination',
+      'wrap_bloodbyte_matrix',
+      'skin_phantom_elite',
+      'back_phantom_core',
+      'pick_silent_edge',
+      'glider_night_veil',
+      'emote_ghost_protocol',
+      'wrap_shadow_matrix',
+      'skin_phantom_hood',
+      'back_hacker_pack',
+      'pick_cyber_violet_blade',
+      'glider_shadow_violet',
+      'emote_cyber_arm_holo',
+      'wrap_matte_violet',
+      'skin_ban_zero',
+      'back_ban_core',
+      'pick_ban_hammer',
+      'glider_digital_reaper',
+      'emote_unbanned',
+      'wrap_zero_matrix',
+    ];
+    const mergedOwned = Array.isArray(parsed.ownedCosmetics)
+      ? Array.from(
+          new Set([
+            ...parsed.ownedCosmetics.filter((id) => typeof id === 'string' && id.length > 0),
+            ...defaultMythics,
+          ]),
+        )
+      : base.ownedCosmetics;
+    const mergedFree = Array.isArray(parsed.claimedFreeTiers)
+      ? Array.from(new Set(parsed.claimedFreeTiers.map((t) => Number(t)).filter((t) => Number.isFinite(t) && t >= 1)))
+      : [];
+    const mergedPrem = Array.isArray(parsed.claimedPremiumTiers)
+      ? Array.from(new Set(parsed.claimedPremiumTiers.map((t) => Number(t)).filter((t) => Number.isFinite(t) && t >= 1)))
+      : [];
+    const mergedS3Free = Array.isArray(parsed.claimedSeason3FreeTiers)
+      ? Array.from(new Set(parsed.claimedSeason3FreeTiers.map((t) => Number(t)).filter((t) => Number.isFinite(t) && t >= 1)))
+      : [];
+    const mergedS3Prem = Array.isArray(parsed.claimedSeason3PremiumTiers)
+      ? Array.from(new Set(parsed.claimedSeason3PremiumTiers.map((t) => Number(t)).filter((t) => Number.isFinite(t) && t >= 1)))
+      : [];
+    const existingQuests = Array.isArray(parsed.quests) && parsed.quests.length > 0 ? parsed.quests : [];
+    const existingQuestIds = new Set(existingQuests.map((q) => q.id));
+    const mergedQuests = [
+      ...existingQuests,
+      ...base.quests.filter((q) => !existingQuestIds.has(q.id)),
+    ];
+    return {
+      ...base,
+      ...parsed,
+      level: Math.max(1, Math.min(500, Math.floor(safeNonNeg(parsed.level, base.level)))),
+      xp: safeNonNeg(parsed.xp, base.xp),
+      totalXp: safeNonNeg(parsed.totalXp, base.totalXp),
+      yosCoins: safeNonNeg(parsed.yosCoins, base.yosCoins),
+      rankPoints: safeNonNeg(parsed.rankPoints, base.rankPoints),
+      claimedFreeTiers: mergedFree,
+      claimedPremiumTiers: mergedPrem,
+      hasSeason3PremiumPass: Boolean(parsed.hasSeason3PremiumPass),
+      claimedSeason3FreeTiers: mergedS3Free,
+      claimedSeason3PremiumTiers: mergedS3Prem,
+      season3EventStage: ([1, 2, 3, 4, 5].includes(Number(parsed.season3EventStage)) ? Number(parsed.season3EventStage) : 1) as 1 | 2 | 3 | 4 | 5,
+      discoveredPortals: Array.isArray(parsed.discoveredPortals) ? parsed.discoveredPortals.filter((x) => typeof x === 'string') : [],
+      timeShardsCollected: safeNonNeg(parsed.timeShardsCollected, 0),
+      rankedSeason3Claimed: Array.isArray(parsed.rankedSeason3Claimed) ? parsed.rankedSeason3Claimed.filter((x) => typeof x === 'string') : [],
+      season3IntroSeen: Boolean(parsed.season3IntroSeen),
+      creativePresetId: typeof parsed.creativePresetId === 'string' ? parsed.creativePresetId : 'free_build',
+      equipped: { ...base.equipped, ...(parsed.equipped ?? {}) },
+      stats: { ...base.stats, ...(parsed.stats ?? {}) },
+      settings: {
+        ...base.settings,
+        ...(parsed.settings ?? {}),
+        keybinds: { ...base.settings.keybinds, ...(parsed.settings?.keybinds ?? {}) },
+      },
+      ownedCosmetics: mergedOwned.length > 0 ? mergedOwned : base.ownedCosmetics,
+      quests: mergedQuests.length > 0 ? mergedQuests : base.quests,
+      friends: Array.isArray(parsed.friends) ? parsed.friends : base.friends,
+      partyMembers: Array.isArray(parsed.partyMembers) && parsed.partyMembers.length > 0 ? parsed.partyMembers : base.partyMembers,
+      notifications: Array.isArray(parsed.notifications) ? parsed.notifications : base.notifications,
+      rewardLog: Array.isArray(parsed.rewardLog) ? parsed.rewardLog : base.rewardLog,
+      newsOverrides: Array.isArray(parsed.newsOverrides) && parsed.newsOverrides.length > 0 ? parsed.newsOverrides : base.newsOverrides,
+      eventOverrides: Array.isArray(parsed.eventOverrides) && parsed.eventOverrides.length > 0 ? parsed.eventOverrides : base.eventOverrides,
+      reports: Array.isArray(parsed.reports) ? parsed.reports : base.reports,
+      auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : base.auditLogs,
+      creativeStructures: Array.isArray(parsed.creativeStructures) ? parsed.creativeStructures : [],
+      presets: Array.isArray(parsed.presets) && parsed.presets.length > 0 ? parsed.presets : base.presets,
+    };
+  } catch {
+    return createInitialSave();
+  }
+}
+
+export function persistSave(save: PlayerSave): void {
+  try {
+    const updated: PlayerSave = { ...save, lastSavedAt: new Date().toISOString() };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+  } catch {
+    // storage quota ignored
+  }
+}
+
+export function applyXpAndLevel(save: PlayerSave, rawXp: number): { save: PlayerSave; leveledUp: boolean } {
+  // Server-style sanity clamp (anti-cheat guardrail, allows 100x colored-build training XP)
+  const safeXp = Math.max(0, Math.min(Math.round(rawXp), 25000));
+  let xp = save.xp + safeXp;
+  let totalXp = save.totalXp + safeXp;
+  let level = save.level;
+  let coins = save.yosCoins;
+  let leveledUp = false;
+  const newNotifications = [...save.notifications];
+
+  while (xp >= xpForLevel(level) && level < 500) {
+    xp -= xpForLevel(level);
+    level++;
+    coins += 50;
+    leveledUp = true;
+    newNotifications.unshift({
+      id: `notif_lvl_${level}_${Date.now()}`,
+      text: {
+        ar: `ترقية! وصلت إلى المستوى ${level} (+50 عملة YOS)`,
+        en: `Level Up! Reached Level ${level} (+50 YOS Coins)`,
+      },
+      read: false,
+      at: new Date().toISOString(),
+    });
+  }
+
+  return {
+    save: {
+      ...save,
+      level,
+      xp,
+      totalXp,
+      yosCoins: coins,
+      notifications: newNotifications.slice(0, 30),
+    },
+    leveledUp,
+  };
+}
+
+export function progressQuests(
+  quests: QuestItem[],
+  delta: {
+    matches?: number;
+    eliminations?: number;
+    headshots?: number;
+    builds?: number;
+    chests?: number;
+    damage?: number;
+    wins?: number;
+    training_hits?: number;
+    survival_sec?: number;
+    revives?: number;
+    edits?: number;
+    portals_used?: number;
+    time_shards?: number;
+    towers_activated?: number;
+    guardian_elims?: number;
+  },
+): QuestItem[] {
+  return quests.map((q) => {
+    const inc = delta[q.metric] ?? 0;
+    if (!inc || q.claimed) return q;
+    return { ...q, progress: Math.min(q.target, q.progress + inc) };
+  });
+}
+
+export function applyMatchOutcome(
+  save: PlayerSave,
+  input: {
+    won: boolean;
+    placement: number;
+    totalPlayers: number;
+    modeId: GameModeId;
+    eliminations: number;
+    headshots: number;
+    damageDealt: number;
+    survivalSeconds: number;
+    chestsOpened: number;
+    buildsPlaced: number;
+    editsMade: number;
+    revives: number;
+    shotsFired: number;
+    shotsHit: number;
+    isTraining?: boolean;
+    trainingScore?: number;
+    trainingHits?: number;
+    bonusXp?: number;
+    buildsDestroyed?: number;
+    xpMultiplier?: number;
+    coinMultiplier?: number;
+    portalsUsed?: number;
+    timeShardsMatch?: number;
+    towersActivated?: number;
+    guardianElims?: number;
+    discoveredPortals?: string[];
+  },
+): { nextSave: PlayerSave; summary: MatchResultSummary } {
+  const safeElims = Math.max(0, Math.min(30, Math.round(input.eliminations)));
+  const safeDamage = Math.max(0, Math.min(6000, Math.round(input.damageDealt)));
+  const safeSurvival = Math.max(0, Math.min(3600, Math.round(input.survivalSeconds)));
+  const safeBonusXp = Math.max(0, Math.min(5000, Math.round(input.bonusXp ?? 0)));
+  const xpMult = Number.isFinite(input.xpMultiplier) ? Math.max(0.5, Math.min(5, input.xpMultiplier!)) : 1;
+  const coinMult = Number.isFinite(input.coinMultiplier) ? Math.max(0.5, Math.min(5, input.coinMultiplier!)) : 1;
+
+  let xpEarned = 0;
+  let coinsEarned = 0;
+  let rankDelta = 0;
+
+  if (input.isTraining) {
+    xpEarned = Math.min(600, Math.round((40 + (input.trainingHits ?? 0) * 12 + input.editsMade * 10) * xpMult));
+    coinsEarned = Math.min(200, Math.round((15 + Math.floor((input.trainingHits ?? 0) * 3)) * coinMult));
+  } else {
+    const baseXp =
+      60 +
+      safeElims * 55 +
+      input.headshots * 25 +
+      Math.floor(safeSurvival * 1.4) +
+      input.chestsOpened * 18 +
+      (input.timeShardsMatch ?? 0) * 28 +
+      (input.towersActivated ?? 0) * 65 +
+      Math.min(120, input.buildsPlaced * 4) +
+      (input.won ? 280 : 0);
+    xpEarned = Math.round(baseXp * xpMult);
+    coinsEarned = Math.round((20 + safeElims * 18 + (input.timeShardsMatch ?? 0) * 6 + (input.won ? 120 : 0)) * coinMult);
+    if (input.modeId === 'ranked') {
+      rankDelta = input.won ? 110 + safeElims * 15 : safeElims * 12 - (input.placement > 8 ? 35 : 5);
+    } else if (input.modeId !== 'creative') {
+      rankDelta = input.won ? 45 : 10;
+    }
+  }
+  const totalXpAward = xpEarned + safeBonusXp;
+
+  const accuracy = input.shotsFired > 0 ? Math.round((input.shotsHit / input.shotsFired) * 100) : 0;
+
+  const updatedQuests = progressQuests(save.quests, {
+    matches: input.isTraining ? 0 : 1,
+    eliminations: safeElims,
+    headshots: input.headshots,
+    builds: input.buildsPlaced,
+    chests: input.chestsOpened,
+    damage: safeDamage,
+    wins: input.won && !input.isTraining ? 1 : 0,
+    training_hits: input.trainingHits ?? 0,
+    survival_sec: safeSurvival,
+    revives: input.revives,
+    edits: input.editsMade,
+    portals_used: input.portalsUsed ?? 0,
+    time_shards: input.timeShardsMatch ?? 0,
+    towers_activated: input.towersActivated ?? 0,
+    guardian_elims: input.guardianElims ?? 0,
+  });
+
+  const mergedPortals = Array.from(new Set([...(save.discoveredPortals ?? []), ...(input.discoveredPortals ?? [])]));
+
+  const withStats: PlayerSave = {
+    ...save,
+    yosCoins: save.yosCoins + coinsEarned,
+    rankPoints: Math.max(0, save.rankPoints + rankDelta),
+    timeShardsCollected: (save.timeShardsCollected ?? 0) + (input.timeShardsMatch ?? 0),
+    discoveredPortals: mergedPortals,
+    quests: updatedQuests,
+    stats: {
+      matchesPlayed: save.stats.matchesPlayed + (input.isTraining ? 0 : 1),
+      wins: save.stats.wins + (input.won && !input.isTraining ? 1 : 0),
+      eliminations: save.stats.eliminations + safeElims,
+      headshots: save.stats.headshots + input.headshots,
+      damageDealt: save.stats.damageDealt + safeDamage,
+      chestsOpened: save.stats.chestsOpened + input.chestsOpened,
+      buildsPlaced: save.stats.buildsPlaced + input.buildsPlaced,
+      editsMade: save.stats.editsMade + input.editsMade,
+      revives: save.stats.revives + input.revives,
+      trainingBestScore: Math.max(save.stats.trainingBestScore, input.trainingScore ?? 0),
+      trainingBestAccuracy: Math.max(save.stats.trainingBestAccuracy, input.isTraining ? accuracy : 0),
+      survivalSeconds: save.stats.survivalSeconds + safeSurvival,
+      shotsFired: save.stats.shotsFired + input.shotsFired,
+      shotsHit: save.stats.shotsHit + input.shotsHit,
+    },
+    rewardLog: [
+      {
+        id: `rw_${Date.now()}`,
+        text: input.isTraining
+          ? { ar: `إكمال جلسة التدريب (${input.trainingHits ?? 0} إصابة)`, en: `Training session (${input.trainingHits ?? 0} hits)` }
+          : input.won
+            ? { ar: `Victory Royale — ${safeElims} إقصاءات`, en: `Victory Royale — ${safeElims} eliminations` }
+            : { ar: `مباراة #${input.placement} — ${safeElims} إقصاءات`, en: `Match #${input.placement} — ${safeElims} eliminations` },
+        xp: totalXpAward,
+        coins: coinsEarned,
+        at: new Date().toISOString(),
+      },
+      ...save.rewardLog.slice(0, 29),
+    ],
+  };
+
+  const { save: leveledSave, leveledUp } = applyXpAndLevel(withStats, totalXpAward);
+  const summary: MatchResultSummary = {
+    won: input.won,
+    placement: input.placement,
+    totalPlayers: input.totalPlayers,
+    modeId: input.modeId,
+    eliminations: safeElims,
+    headshots: input.headshots,
+    damageDealt: safeDamage,
+    survivalSeconds: safeSurvival,
+    chestsOpened: input.chestsOpened,
+    buildsPlaced: input.buildsPlaced,
+    buildsDestroyed: input.buildsDestroyed ?? 0,
+    editsMade: input.editsMade,
+    revives: input.revives,
+    shotsFired: input.shotsFired,
+    shotsHit: input.shotsHit,
+    xpEarned: totalXpAward,
+    coinsEarned,
+    rankDelta,
+    leveledUp,
+    newLevel: leveledSave.level,
+    isTraining: input.isTraining,
+    trainingScore: input.trainingScore,
+    trainingAccuracy: accuracy,
+  };
+
+  return { nextSave: leveledSave, summary };
+}
+
+export function sanitizeChatText(input: string): string {
+  let clean = input.trim().slice(0, 140);
+  for (const word of PROFANITY_FILTER) {
+    const rx = new RegExp(word, 'gi');
+    clean = clean.replace(rx, '***');
+  }
+  return clean;
+}
+
+export function purchaseCosmetic(save: PlayerSave, itemId: string): { ok: boolean; save: PlayerSave; reason?: string } {
+  const item = COSMETIC_MAP[itemId];
+  if (!item) return { ok: false, save, reason: 'missing' };
+  if (save.ownedCosmetics.includes(itemId)) return { ok: false, save, reason: 'owned' };
+  if (save.yosCoins < item.price) return { ok: false, save, reason: 'funds' };
+
+  const nextSave: PlayerSave = {
+    ...save,
+    yosCoins: save.yosCoins - item.price,
+    ownedCosmetics: [...save.ownedCosmetics, itemId],
+    rewardLog: [
+      {
+        id: `rw_buy_${Date.now()}`,
+        text: { ar: `شراء ${item.name.ar}`, en: `Purchased ${item.name.en}` },
+        xp: 0,
+        coins: -item.price,
+        at: new Date().toISOString(),
+      },
+      ...save.rewardLog.slice(0, 29),
+    ],
+  };
+  return { ok: true, save: nextSave };
+}
+
+export function appendAudit(save: PlayerSave, actor: string, action: string, detail: string): PlayerSave {
+  return {
+    ...save,
+    auditLogs: [
+      { id: `aud_${Date.now()}`, actor, action, detail, at: new Date().toISOString() },
+      ...save.auditLogs.slice(0, 49),
+    ],
+  };
+}
+
+export function addPlayerReport(save: PlayerSave, targetName: string, reason: string): PlayerSave {
+  const entry: AdminReportEntry = {
+    id: `rep_${Date.now()}`,
+    targetName,
+    reporterName: save.displayName,
+    reason,
+    status: 'open',
+    createdAt: new Date().toISOString(),
+  };
+  return appendAudit(
+    { ...save, reports: [entry, ...save.reports] },
+    save.displayName,
+    'REPORT',
+    `Reported ${targetName}: ${reason}`,
+  );
+}
+
+export function setLoadoutClass(save: PlayerSave, classId: PlayerClassId): PlayerSave {
+  return {
+    ...save,
+    equipped: { ...save.equipped, classId },
+  };
+}
+
+export function ensureOwnerAccountCosmetics(
+  save: PlayerSave,
+  email?: string | null,
+  emailVerified?: boolean,
+): { nextSave: PlayerSave; addedCount: number } {
+  if (!emailVerified || !email || email.toLowerCase() !== OWNER_ACCOUNT_EMAIL) {
+    return { nextSave: save, addedCount: 0 };
+  }
+  const ownedSet = new Set(save.ownedCosmetics);
+  const missingIds = COSMETICS.map((c) => c.id).filter((id) => !ownedSet.has(id));
+  if (missingIds.length === 0) {
+    return { nextSave: save, addedCount: 0 };
+  }
+  const merged = [...save.ownedCosmetics, ...missingIds];
+  return {
+    addedCount: missingIds.length,
+    nextSave: {
+      ...save,
+      ownedCosmetics: merged,
+      rewardLog: [
+        {
+          id: `rw_owner_skins_${Date.now()}`,
+          text: {
+            ar: `فتح ${missingIds.length} عنصر وسكن مفقود وحصري لحساب المالك`,
+            en: `Unlocked ${missingIds.length} missing & exclusive cosmetics for owner account`,
+          },
+          xp: 0,
+          coins: 0,
+          at: new Date().toISOString(),
+        },
+        ...save.rewardLog.slice(0, 29),
+      ],
+    },
+  };
+}

@@ -1,0 +1,228 @@
+@import "tailwindcss";
+
+:root {
+  --bg-cosmic: #0b0e14;
+  --bg-surface: rgba(16, 21, 30, 0.90);
+  --bg-surface-strong: rgba(11, 15, 22, 0.96);
+  --border-subtle: rgba(148, 163, 184, 0.22);
+  --primary-yellow: #f59e0b;
+  --primary-yellow-hover: #fbbf24;
+  --accent-cyan: #38bdf8;
+  --accent-magenta: #f59e0b;
+  --accent-violet: #64748b;
+  --text-main: #f8fafc;
+  --text-muted: #94a3b8;
+}
+
+@layer base {
+  html, body, #root {
+    width: 100%;
+    height: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+    background-color: var(--bg-cosmic);
+    color: var(--text-main);
+    font-family: 'IBM Plex Sans Arabic', 'Cairo', 'Chakra Petch', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  html[dir='rtl'] body {
+    font-family: 'IBM Plex Sans Arabic', 'Cairo', 'Chakra Petch', system-ui, sans-serif;
+    line-height: 1.5;
+  }
+
+  html[dir='rtl'] h1,
+  html[dir='rtl'] h2,
+  html[dir='rtl'] h3,
+  html[dir='rtl'] h4,
+  html[dir='rtl'] button {
+    font-family: 'Cairo', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+    letter-spacing: 0;
+  }
+
+  html[dir='ltr'] body {
+    font-family: 'Chakra Petch', 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  }
+
+  button, [role="button"] {
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+}
+
+.yos-mobile-compact {
+  padding-top: max(0.25rem, env(safe-area-inset-top));
+  padding-bottom: max(0.25rem, env(safe-area-inset-bottom));
+  padding-left: max(0.25rem, env(safe-area-inset-left));
+  padding-right: max(0.25rem, env(safe-area-inset-right));
+}
+
+.yos-safe-top {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.yos-safe-bottom {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+.font-display {
+  font-family: 'Oxanium', 'Cairo', 'IBM Plex Sans Arabic', sans-serif;
+}
+
+html[dir='rtl'] .font-display {
+  font-family: 'Cairo', 'IBM Plex Sans Arabic', 'Oxanium', sans-serif;
+  letter-spacing: 0 !important;
+}
+
+.font-num {
+  font-variant-numeric: tabular-nums;
+  font-family: 'Oxanium', 'Chakra Petch', 'IBM Plex Sans Arabic', sans-serif;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* Keep Arabic cursive joins intact even if tracking utilities are present */
+html[dir='rtl'] .tracking-wide,
+html[dir='rtl'] .tracking-wider,
+html[dir='rtl'] .tracking-widest {
+  letter-spacing: 0;
+}
+
+.yos-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.yos-panel-strong {
+  background: var(--bg-surface-strong);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+
+.yos-btn-play {
+  background: linear-gradient(180deg, #fbbf24 0%, #f59e0b 65%, #d97706 100%);
+  color: #0b0e14;
+  box-shadow: 0 6px 24px rgba(245, 158, 11, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), filter 140ms ease;
+}
+
+.yos-btn-play:hover {
+  filter: brightness(1.06);
+  transform: translateY(-2px);
+}
+
+.yos-btn-play:active {
+  transform: translateY(1px) scale(0.98);
+}
+
+.yos-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.yos-scroll::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 999px;
+}
+
+.yos-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 999px;
+}
+
+.yos-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 158, 11, 0.65);
+}
+
+@keyframes yosFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+
+@keyframes yosPopIn {
+  0% { opacity: 0; transform: scale(0.94) translateY(8px); }
+  100% { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@keyframes yosHitNum {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1.25); }
+  100% { opacity: 0; transform: translate(-50%, -140%) scale(0.85); }
+}
+
+.animate-pop-in {
+  animation: yosPopIn 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.animate-hit-num {
+  animation: yosHitNum 700ms ease-out forwards;
+}
+
+.animate-yos-float {
+  animation: yosFloat 3.6s ease-in-out infinite;
+}
+
+@keyframes tourneyCrownSlam {
+  0% { opacity: 0; transform: scale(2.1) translateY(-48px) rotate(-10deg); filter: brightness(2.4); }
+  55% { opacity: 1; transform: scale(0.92) translateY(6px) rotate(2deg); filter: brightness(1.3); }
+  78% { transform: scale(1.06) translateY(-2px) rotate(-1deg); }
+  100% { opacity: 1; transform: scale(1) translateY(0) rotate(0deg); filter: brightness(1); }
+}
+
+@keyframes tourneyShimmer {
+  0% { background-position: -220% center; }
+  100% { background-position: 220% center; }
+}
+
+@keyframes tourneyRaySpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes tourneyConfettiFall {
+  0% { transform: translateY(-12vh) rotate(0deg); opacity: 0; }
+  10% { opacity: 1; }
+  88% { opacity: 1; }
+  100% { transform: translateY(112vh) rotate(760deg); opacity: 0; }
+}
+
+@keyframes tourneyGoldPulse {
+  0%, 100% { box-shadow: 0 0 28px rgba(250, 204, 21, 0.45), 0 0 70px rgba(245, 158, 11, 0.25); }
+  50% { box-shadow: 0 0 54px rgba(250, 204, 21, 0.85), 0 0 110px rgba(245, 158, 11, 0.52); }
+}
+
+.animate-tourney-slam {
+  animation: tourneyCrownSlam 680ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-tourney-rays {
+  animation: tourneyRaySpin 18s linear infinite;
+}
+
+.animate-tourney-gold-pulse {
+  animation: tourneyGoldPulse 2.2s ease-in-out infinite;
+}
+
+.tourney-shimmer-text {
+  background: linear-gradient(100deg, #f59e0b 10%, #fef08a 38%, #ffffff 50%, #fde047 62%, #d97706 90%);
+  background-size: 240% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: tourneyShimmer 3.1s linear infinite;
+}
+
+/* Custom crosshair visibility guarantee */
+.yos-cursor-visible {
+  cursor: crosshair !important;
+}

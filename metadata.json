@@ -1,0 +1,6 @@
+{
+  "name": "YOSBROS ROYALE",
+  "description": "3D futuristic Battle Royale game with cosmic lobby, smart AI bots, building & editing, training arena, 100-tier Battle Pass, Locker, Shop, Ranked progression, and full Arabic RTL / English LTR support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

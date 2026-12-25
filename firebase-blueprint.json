@@ -1,0 +1,157 @@
+{
+  "entities": {
+    "PlayerCloudSave": {
+      "title": "PlayerCloudSave",
+      "description": "Authenticated player's game progress, cosmetics, stats, and preferences (zero PII stored here).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owning player.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Player display name.",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "level": {
+          "type": "number",
+          "description": "Player level between 1 and 500."
+        },
+        "xp": {
+          "type": "number",
+          "description": "Current XP toward next level."
+        },
+        "totalXp": {
+          "type": "number",
+          "description": "Total accumulated XP."
+        },
+        "yosCoins": {
+          "type": "number",
+          "description": "Virtual YOS Coins balance."
+        },
+        "rankPoints": {
+          "type": "number",
+          "description": "Competitive Ranked Points."
+        },
+        "hasPremiumPass": {
+          "type": "boolean",
+          "description": "Whether Premium Battle Pass is unlocked."
+        },
+        "claimedFreeTiers": {
+          "type": "array",
+          "description": "Claimed free Battle Pass tier numbers (max 120)."
+        },
+        "claimedPremiumTiers": {
+          "type": "array",
+          "description": "Claimed premium Battle Pass tier numbers (max 120)."
+        },
+        "ownedCosmetics": {
+          "type": "array",
+          "description": "Owned cosmetic IDs (max 200)."
+        },
+        "equipped": {
+          "type": "object",
+          "description": "Equipped skin, pickaxe, glider, backbling, emote, wrap, and class IDs."
+        },
+        "selectedMode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trainingSubMode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "stats": {
+          "type": "object",
+          "description": "Player gameplay statistics map."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Compact player game preferences."
+        },
+        "saveVersion": {
+          "type": "number",
+          "description": "Schema version integer."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of initial cloud save."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest cloud save."
+        }
+      },
+      "required": [
+        "ownerId",
+        "displayName",
+        "level",
+        "xp",
+        "totalXp",
+        "yosCoins",
+        "rankPoints",
+        "hasPremiumPass",
+        "claimedFreeTiers",
+        "claimedPremiumTiers",
+        "ownedCosmetics",
+        "equipped",
+        "selectedMode",
+        "trainingSubMode",
+        "stats",
+        "settings",
+        "saveVersion"
+      ]
+    },
+    "PlayerPrivateInfo": {
+      "title": "PlayerPrivateInfo",
+      "description": "Isolated PII document storing the player's email and avatar URL.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "email", "photoURL"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/PlayerCloudSave" },
+      "description": "Owner-only cloud save document for player progression and preferences."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/PlayerPrivateInfo" },
+      "description": "Owner-only isolated PII document (docId must be 'info')."
+    }
+  }
+}

@@ -1,0 +1,152 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidBoundedIdList(listVal, maxLen) {
+      return listVal is list
+        && listVal.size() <= maxLen
+        && (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() <= 64));
+    }
+
+    function isValidBoundedIntList(listVal, maxLen) {
+      return listVal is list
+        && listVal.size() <= maxLen
+        && (listVal.size() == 0 || listVal[0] is number);
+    }
+
+    function isValidEquipped(eq) {
+      return eq is map
+        && isBoundedString(eq.skinId, 1, 64)
+        && isBoundedString(eq.pickaxeId, 1, 64)
+        && isBoundedString(eq.gliderId, 1, 64)
+        && isBoundedString(eq.backblingId, 1, 64)
+        && isBoundedString(eq.emoteId, 1, 64)
+        && isBoundedString(eq.wrapId, 1, 64)
+        && isBoundedString(eq.classId, 1, 32)
+        && (!('custom' in eq) || (eq.custom is map && eq.custom.keys().size() <= 10));
+    }
+
+    function isValidStats(st) {
+      return st is map
+        && st.matchesPlayed is number && st.matchesPlayed >= 0
+        && st.wins is number && st.wins >= 0
+        && st.eliminations is number && st.eliminations >= 0
+        && st.headshots is number && st.headshots >= 0
+        && st.damageDealt is number && st.damageDealt >= 0
+        && st.chestsOpened is number && st.chestsOpened >= 0
+        && st.buildsPlaced is number && st.buildsPlaced >= 0
+        && st.editsMade is number && st.editsMade >= 0
+        && st.revives is number && st.revives >= 0
+        && st.trainingBestScore is number && st.trainingBestScore >= 0
+        && st.trainingBestAccuracy is number && st.trainingBestAccuracy >= 0
+        && st.survivalSeconds is number && st.survivalSeconds >= 0
+        && st.shotsFired is number && st.shotsFired >= 0
+        && st.shotsHit is number && st.shotsHit >= 0;
+    }
+
+    function isValidSettings(cfg) {
+      return cfg is map
+        && (cfg.language == 'ar' || cfg.language == 'en')
+        && (cfg.graphicsQuality == 'low' || cfg.graphicsQuality == 'medium' || cfg.graphicsQuality == 'high' || cfg.graphicsQuality == 'ultra' || cfg.graphicsQuality == 'auto')
+        && cfg.resolutionScale is number && cfg.resolutionScale >= 0.1 && cfg.resolutionScale <= 1.0
+        && cfg.cameraSensitivity is number && cfg.cameraSensitivity >= 0.01 && cfg.cameraSensitivity <= 10.0
+        && cfg.aimSensitivity is number && cfg.aimSensitivity >= 0.01 && cfg.aimSensitivity <= 10.0
+        && cfg.buildSensitivity is number && cfg.buildSensitivity >= 0.01 && cfg.buildSensitivity <= 10.0
+        && cfg.masterVolume is number && cfg.masterVolume >= 0 && cfg.masterVolume <= 1
+        && cfg.sfxVolume is number && cfg.sfxVolume >= 0 && cfg.sfxVolume <= 1
+        && cfg.musicVolume is number && cfg.musicVolume >= 0 && cfg.musicVolume <= 1
+        && cfg.muted is bool
+        && cfg.usePointerLock is bool;
+    }
+
+    function isValidPlayerCloudSave(data, userId) {
+      return data.keys().hasAll([
+        'ownerId', 'displayName', 'level', 'xp', 'totalXp', 'yosCoins',
+        'rankPoints', 'hasPremiumPass', 'claimedFreeTiers', 'claimedPremiumTiers',
+        'ownedCosmetics', 'equipped', 'selectedMode', 'trainingSubMode',
+        'stats', 'settings', 'saveVersion'
+      ])
+      && data.ownerId == userId
+      && isValidId(data.ownerId)
+      && isBoundedString(data.displayName, 1, 24)
+      && data.level is number && data.level >= 1 && data.level <= 500
+      && data.xp is number && data.xp >= 0 && data.xp <= 100000000
+      && data.totalXp is number && data.totalXp >= 0 && data.totalXp <= 1000000000
+      && data.yosCoins is number && data.yosCoins >= 0 && data.yosCoins <= 100000000
+      && data.rankPoints is number && data.rankPoints >= 0 && data.rankPoints <= 1000000
+      && data.hasPremiumPass is bool
+      && isValidBoundedIntList(data.claimedFreeTiers, 120)
+      && isValidBoundedIntList(data.claimedPremiumTiers, 120)
+      && isValidBoundedIdList(data.ownedCosmetics, 200)
+      && isValidEquipped(data.equipped)
+      && isBoundedString(data.selectedMode, 1, 32)
+      && isBoundedString(data.trainingSubMode, 1, 32)
+      && isValidStats(data.stats)
+      && isValidSettings(data.settings)
+      && data.saveVersion == 1;
+    }
+
+    function isValidPrivateInfo(data, userId) {
+      return data.keys().hasAll(['ownerId', 'email', 'photoURL'])
+        && data.ownerId == userId
+        && isValidId(data.ownerId)
+        && isBoundedString(data.email, 0, 254)
+        && isBoundedString(data.photoURL, 0, 512);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create, update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidPlayerCloudSave(incoming(), userId)
+        && incoming().ownerId == userId;
+
+      allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && docId == 'info' && isOwner(userId);
+        allow list: if false;
+
+        allow create, update: if isValidId(userId)
+          && docId == 'info'
+          && isOwner(userId)
+          && isValidPrivateInfo(incoming(), userId)
+          && incoming().ownerId == userId;
+
+        allow delete: if false;
+      }
+    }
+  }
+}

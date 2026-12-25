@@ -1,0 +1,172 @@
+'use strict';
+
+const { app, BrowserWindow, globalShortcut, Menu } = require('electron');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+
+// Keep WebGL and 3D performance smooth on Windows GPUs
+app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('enable-webgl');
+app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
+
+const HOSTED_APP_URL =
+  process.env.YOS_APP_URL ||
+  'https://ais-pre-ji6mc3k4nsezkrjordwflo-731589647786.europe-west3.run.app';
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.glb': 'model/gltf-binary',
+  '.gltf': 'model/gltf+json',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+  '.ttf': 'font/ttf',
+};
+
+let localServer = null;
+let mainWindow = null;
+
+function resolveBundledWebDir() {
+  const candidates = [
+    path.join(__dirname, 'web'),
+    path.join(__dirname, '..', 'dist'),
+  ];
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'index.html'))) {
+      return path.resolve(dir);
+    }
+  }
+  return null;
+}
+
+function startLocalStaticServer(webDir) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      try {
+        const rawUrl = (req.url || '/').split('?')[0];
+        let decoded = decodeURIComponent(rawUrl);
+        if (decoded === '/') decoded = '/index.html';
+        const candidate = path.resolve(webDir, '.' + decoded);
+        const safePath = candidate.startsWith(webDir) ? candidate : path.join(webDir, 'index.html');
+        let fileToSend = safePath;
+        if (!fs.existsSync(fileToSend) || fs.statSync(fileToSend).isDirectory()) {
+          fileToSend = path.join(webDir, 'index.html');
+        }
+        const ext = path.extname(fileToSend).toLowerCase();
+        res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
+        fs.createReadStream(fileToSend).pipe(res);
+      } catch {
+        res.writeHead(500);
+        res.end('Internal Error');
+      }
+    });
+    server.on('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      const addr = server.address();
+      resolve({ server, url: `http://127.0.0.1:${addr.port}/` });
+    });
+  });
+}
+
+function isAllowedOrigin(targetUrl, appOrigin) {
+  try {
+    const u = new URL(targetUrl);
+    if (u.protocol === 'about:' || u.protocol === 'data:' || u.protocol === 'blob:') return true;
+    return u.origin === appOrigin;
+  } catch {
+    return false;
+  }
+}
+
+async function createWindow() {
+  Menu.setApplicationMenu(null);
+
+  const webDir = resolveBundledWebDir();
+  let startUrl = HOSTED_APP_URL;
+
+  if (process.env.YOS_USE_LOCAL === '1' && webDir) {
+    const started = await startLocalStaticServer(webDir);
+    localServer = started.server;
+    startUrl = started.url;
+  }
+
+  let allowedOrigin = new URL(startUrl).origin;
+
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 720,
+    minWidth: 960,
+    minHeight: 540,
+    title: 'YOSBROS ROYALE',
+    backgroundColor: '#090512',
+    autoHideMenuBar: true,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    mainWindow.focus();
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event, navUrl) => {
+    if (!isAllowedOrigin(navUrl, allowedOrigin)) {
+      event.preventDefault();
+    }
+  });
+
+  // Fallback to bundled offline web build if hosted server is unreachable
+  mainWindow.webContents.on('did-fail-load', async (_e, errorCode, _desc, _url, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3 || localServer || !webDir) return;
+    try {
+      const started = await startLocalStaticServer(webDir);
+      localServer = started.server;
+      allowedOrigin = new URL(started.url).origin;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.loadURL(started.url);
+      }
+    } catch {
+      // keep existing error view
+    }
+  });
+
+  await mainWindow.loadURL(startUrl);
+
+  globalShortcut.register('F11', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.setFullScreen(!mainWindow.isFullScreen());
+    }
+  });
+}
+
+app.whenReady().then(createWindow);
+
+app.on('will-quit', () => {
+  globalShortcut.unregisterAll();
+  if (localServer) {
+    localServer.close();
+    localServer = null;
+  }
+});
+
+app.on('window-all-closed', () => {
+  app.quit();
+});

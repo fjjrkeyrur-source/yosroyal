@@ -1,0 +1,2446 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { Bell, X } from 'lucide-react';
+import { adminApi, antiCheatApi, type PlayerBanStatusPayload, type PublicGameConfig } from './admin/adminApi';
+import { DEFAULT_DEV_PANEL_CONFIG, devPanelApi } from './admin/devPanelApi';
+import { auth } from './firebase/firebase';
+import {
+  loadCloudSave,
+  mergeCloudIntoLocal,
+  saveCloudProgress,
+  signInWithGooglePopup,
+  signOutCloud,
+} from './firebase/cloudSaveService';
+import { LobbyOverlay } from './components/LobbyOverlay';
+import { LobbyTopBar } from './components/LobbyTopBar';
+import { MatchHud } from './components/MatchHud';
+import { PrimeAndGemsScreen } from './components/PrimeAndGemsScreen';
+import { GiftCenterScreen } from './components/GiftCenterScreen';
+import { TestLabScreen } from './components/TestLabScreen';
+import { PartnerProgramScreen } from './components/PartnerProgramScreen';
+import { SkinRedeemCenterScreen } from './components/SkinRedeemCenterScreen';
+import { ForbiddenCollectionScreen } from './components/ForbiddenCollectionScreen';
+import { HipHopCollectionScreen } from './components/HipHopCollectionScreen';
+import { Vault50Screen } from './components/Vault50Screen';
+import { YoskiroLobbyIntro } from './components/YoskiroLobbyIntro';
+import { SecretRedPanel } from './components/SecretRedPanel';
+import { ProBuilderPanel } from './components/ProBuilderPanel';
+import { BanScreen } from './components/BanScreen';
+import { primeApi, type PlayerEconomySnapshot } from './game/primeApi';
+import { partnerApi, type PartnerBadgePublic, type PartnerMePayload } from './game/partnerApi';
+import { clientAntiCheat } from './game/antiCheatClient';
+import type { BanRecord } from '../server/adminTypes';
+import {
+  DEFAULT_AUTO_PUSH_TELEMETRY,
+  loadProBuilderAdminPolicy,
+  loadProBuilderConfig,
+  loadProBuilderStats,
+  saveProBuilderConfig,
+  saveProBuilderStats,
+  type AutoPushTelemetry,
+  type ProBuilderAdminPolicy,
+  type ProBuilderConfig,
+  type ProBuilderStats,
+} from './game/proBuilderTypes';
+import { isFullscreenActive, subscribeFullscreenChange, toggleAppFullscreen } from './utils/fullscreen';
+import { squadClient, type SquadClientState } from './game/squadClient';
+import {
+  AdminPanelScreen,
+  EventsNewsScreen,
+  ProfileScreen,
+  RankedScreen,
+  SettingsScreen,
+  SquadFriendsScreen,
+  TournamentsScreen,
+} from './components/MetaScreens';
+import { ModePickerModal } from './components/ModePickerModal';
+import { BattlePassScreen, LockerScreen, QuestsScreen, ShopScreen } from './components/ProgressionScreens';
+import { yosAudio } from './game/audio';
+import { BattleEngine } from './game/battleEngine';
+import { StudioAnimMode } from './game/characterModel';
+import { BATTLE_PASS_REWARDS, SEASON3_BATTLE_PASS_REWARDS, BOT_NAMES, COSMETIC_MAP, COSMETICS, GAME_MODES } from './game/data';
+import type { SelfAdminAction } from './admin/GodAdminPortal';
+import { LobbyStageController, StudioCameraFocus, StudioLightingPreset } from './game/lobbyScene';
+import { prewarmWorldTextures } from './game/threeUtils';
+import {
+  addPlayerReport,
+  applyMatchOutcome,
+  applyXpAndLevel,
+  createInitialSave,
+  ensureOwnerAccountCosmetics,
+  loadSave,
+  OWNER_ACCOUNT_EMAIL,
+  persistSave,
+  purchaseCosmetic,
+  sanitizeChatText,
+  setLoadoutClass,
+} from './game/saveStore';
+import {
+  CharacterCustomization,
+  DevPanelConfig,
+  FacialExpression,
+  GameModeId,
+  GameSettings,
+  HudSnapshot,
+  MatchResultSummary,
+  PlayerClassId,
+  PlayerSave,
+  ScreenId,
+  TrainingSubMode,
+} from './game/types';
+
+export default function App() {
+  const [save, setSave] = useState<PlayerSave>(() => loadSave());
+  const [screen, setScreen] = useState<ScreenId>('lobby');
+  const [modePickerOpen, setModePickerOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const [shopPreviewSkin, setShopPreviewSkin] = useState<string | null>(null);
+  const [lobbyEmote, setLobbyEmote] = useState<string | null>(null);
+  const [yoskiroIntroOpen, setYoskiroIntroOpen] = useState(false);
+  const yoskiroIntroPlayedRef = useRef(false);
+  const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const [matchSummary, setMatchSummary] = useState<MatchResultSummary | null>(null);
+  const [matchNonce, setMatchNonce] = useState(0);
+  const [liveConfig, setLiveConfig] = useState<PublicGameConfig | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [cloudStatus, setCloudStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [lastCloudSaveAt, setLastCloudSaveAt] = useState<string | null>(null);
+  const [studioFocus, setStudioFocus] = useState<StudioCameraFocus>('full');
+  const [studioLight, setStudioLight] = useState<StudioLightingPreset>('rift');
+  const [studioAnim, setStudioAnim] = useState<StudioAnimMode>('idle');
+  const [studioExpression, setStudioExpression] = useState<FacialExpression>('neutral');
+  const [squadState, setSquadState] = useState<SquadClientState>(() => squadClient.getState());
+  const [devEligible, setDevEligible] = useState(false);
+  const [devAuthed, setDevAuthed] = useState(false);
+  const [devConfig, setDevConfig] = useState<DevPanelConfig>(() => ({ ...DEFAULT_DEV_PANEL_CONFIG }));
+  const [proBuilderConfig, setProBuilderConfig] = useState<ProBuilderConfig>(() => loadProBuilderConfig());
+  const [proBuilderPolicy, setProBuilderPolicy] = useState<ProBuilderAdminPolicy>(() => loadProBuilderAdminPolicy());
+  const [proBuilderStats, setProBuilderStats] = useState<ProBuilderStats>(() => loadProBuilderStats());
+  const [autoPushTelemetry, setAutoPushTelemetry] = useState<AutoPushTelemetry>(() => ({ ...DEFAULT_AUTO_PUSH_TELEMETRY }));
+  const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
+  const [banStatus, setBanStatus] = useState<PlayerBanStatusPayload | null>(null);
+  const [primeSnapshot, setPrimeSnapshot] = useState<PlayerEconomySnapshot | null>(null);
+  const [partnerBadges, setPartnerBadges] = useState<PartnerBadgePublic[]>([]);
+  const [partnerMe, setPartnerMe] = useState<PartnerMePayload | null>(null);
+  const [gemPulse, setGemPulse] = useState(false);
+  const partnerInteractedRef = useRef(false);
+  const [matchLaunchOpts, setMatchLaunchOpts] = useState<{
+    tournament: boolean;
+    spectate: boolean;
+    testWeaponId?: string;
+  }>({
+    tournament: false,
+    spectate: false,
+  });
+  const matchLaunchOptsRef = useRef(matchLaunchOpts);
+  matchLaunchOptsRef.current = matchLaunchOpts;
+  const seenServerNotifIdsRef = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    let alive = true;
+    const effectiveEmail = cloudUser?.email ?? save.cloudLinkedEmail;
+    primeApi
+      .getMe(save.id, save.displayName, effectiveEmail)
+      .then((snap) => {
+        if (!alive) return;
+        setPrimeSnapshot(snap);
+        if (snap.unlockedCosmetics.length > 0) {
+          let receivedYoskiro = false;
+          setSave((prev) => {
+            const missing = snap.unlockedCosmetics.filter((id) => !prev.ownedCosmetics.includes(id));
+            if (missing.length === 0) return prev;
+            if (missing.includes('skin_yoskiro') || missing.includes('skin_yoskiro_queen')) {
+              receivedYoskiro = true;
+            }
+            return {
+              ...prev,
+              ownedCosmetics: [...prev.ownedCosmetics, ...missing],
+              notifications: receivedYoskiro
+                ? [
+                    {
+                      id: `notif_yoskiro_${Date.now()}`,
+                      text: {
+                        ar: '👑 تم إرسال مجموعة YOSKIRO — الملك المحظور إلى حسابك!',
+                        en: '👑 YOSKIRO — THE FORBIDDEN KING Collection has been delivered to your account!',
+                      },
+                      read: false,
+                      at: new Date().toISOString(),
+                    },
+                    ...prev.notifications,
+                  ].slice(0, 60)
+                : prev.notifications,
+            };
+          });
+          window.setTimeout(() => {
+            if (alive && receivedYoskiro) {
+              setToast(
+                saveRef.current.settings.language === 'ar'
+                  ? '👑 وصلك سكن YOSKIRO — الملك المحظور في خزانتك!'
+                  : '👑 You received YOSKIRO — THE FORBIDDEN KING in your Locker!',
+              );
+              window.setTimeout(() => setToast(null), 3600);
+            }
+          }, 0);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [save.id, cloudUser?.email, save.cloudLinkedEmail]);
+
+  const handlePrimeSnapshotUpdate = useCallback(
+    (next: PlayerEconomySnapshot, unlockedCosmeticIds?: string[], xpEarned?: number) => {
+      setPrimeSnapshot((prev) => {
+        if (prev && next.wallet.balance > prev.wallet.balance) {
+          setGemPulse(true);
+          window.setTimeout(() => setGemPulse(false), 900);
+        }
+        return next;
+      });
+      const toUnlock = Array.from(new Set([...(next.unlockedCosmetics || []), ...(unlockedCosmeticIds || [])]));
+      if (toUnlock.length > 0 || (xpEarned && xpEarned > 0)) {
+        setSave((prev) => {
+          let updated = prev;
+          const missing = toUnlock.filter((id) => !prev.ownedCosmetics.includes(id));
+          if (missing.length > 0) {
+            updated = { ...updated, ownedCosmetics: [...updated.ownedCosmetics, ...missing] };
+          }
+          if (xpEarned && xpEarned > 0) {
+            updated = applyXpAndLevel(updated, xpEarned).save;
+          }
+          return updated;
+        });
+      }
+    },
+    [],
+  );
+
+  const refreshPartnerBadges = useCallback(() => {
+    partnerApi
+      .getBadges()
+      .then((res) => setPartnerBadges(res.badges))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    refreshPartnerBadges();
+    const id = window.setInterval(refreshPartnerBadges, 60_000);
+    return () => window.clearInterval(id);
+  }, [refreshPartnerBadges]);
+
+  useEffect(() => {
+    if (
+      screen === 'lobby' &&
+      (save.equipped.skinId === 'skin_yoskiro' || save.equipped.skinId === 'skin_yoskiro_queen') &&
+      save.settings.yoskiroIntroEnabled !== false &&
+      !yoskiroIntroPlayedRef.current
+    ) {
+      yoskiroIntroPlayedRef.current = true;
+      setYoskiroIntroOpen(true);
+    }
+  }, [screen, save.equipped.skinId, save.settings.yoskiroIntroEnabled]);
+
+  useEffect(() => {
+    let alive = true;
+    const effectiveEmail = cloudUser?.email ?? save.cloudLinkedEmail;
+    partnerApi
+      .getMe(save.id, effectiveEmail, save.displayName)
+      .then((res) => {
+        if (!alive) return;
+        setPartnerMe(res);
+        if (res.isPartner) refreshPartnerBadges();
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [save.id, cloudUser?.email, save.cloudLinkedEmail, save.displayName, refreshPartnerBadges]);
+
+  // Track real user interactions for qualified server-side Partner activity (never counts idle tabs)
+  useEffect(() => {
+    if (!partnerMe?.isPartner || partnerMe.partner?.status !== 'active') return;
+    const mark = () => {
+      partnerInteractedRef.current = true;
+    };
+    window.addEventListener('pointerdown', mark, { passive: true });
+    window.addEventListener('keydown', mark, { passive: true });
+    window.addEventListener('touchstart', mark, { passive: true });
+    const id = window.setInterval(() => {
+      if (!partnerInteractedRef.current || document.hidden) return;
+      partnerInteractedRef.current = false;
+      const activityKind =
+        screen === 'playing' ? 'match' : screen === 'lab' ? 'lab' : 'lobby_active';
+      partnerApi
+        .sendActivity({ playerId: save.id, interacted: true, activityKind })
+        .then((res) => {
+          if (res.me) setPartnerMe(res.me);
+          if (res.economySnapshot) handlePrimeSnapshotUpdate(res.economySnapshot);
+          if (res.paidOut) {
+            showToast(
+              save.settings.language === 'ar'
+                ? 'تم إيداع 100,000 YOS GEMS في محفظتك!'
+                : '100,000 YOS GEMS credited to your YOS Wallet!',
+            );
+          }
+        })
+        .catch(() => {});
+    }, 45_000);
+    return () => {
+      window.removeEventListener('pointerdown', mark);
+      window.removeEventListener('keydown', mark);
+      window.removeEventListener('touchstart', mark);
+      window.clearInterval(id);
+    };
+  }, [partnerMe?.isPartner, partnerMe?.partner?.status, save.id, save.settings.language, screen, handlePrimeSnapshotUpdate]);
+
+  const selfPartnerBadge = partnerBadges.find((b) => b.playerId === save.id) ?? null;
+  const isActivePartner = Boolean(
+    selfPartnerBadge || (partnerMe?.isPartner && partnerMe.partner?.status === 'active' && partnerMe.partner?.verified),
+  );
+
+  useEffect(() => {
+    if (screen === 'partners' && !isActivePartner) {
+      setScreen('lobby');
+    }
+  }, [screen, isActivePartner]);
+
+  useEffect(() => {
+    return subscribeFullscreenChange((active) => {
+      setIsFullscreen(active);
+    });
+  }, []);
+
+  const handleToggleFullscreen = useCallback(() => {
+    const preferLandscape = typeof window !== 'undefined' && window.innerWidth < 1024;
+    void toggleAppFullscreen(preferLandscape).then((active) => setIsFullscreen(active));
+  }, []);
+
+  const lobbyHostRef = useRef<HTMLDivElement>(null);
+  const gameHostRef = useRef<HTMLDivElement>(null);
+  const lobbyCtrlRef = useRef<LobbyStageController | null>(null);
+  const battleEngineRef = useRef<BattleEngine | null>(null);
+  const lastSyncedDigestRef = useRef<string>('');
+  const syncInFlightRef = useRef<Promise<'loaded' | 'saved' | 'error'> | null>(null);
+  const saveRef = useRef(save);
+  saveRef.current = save;
+
+  const lang = save.settings.language;
+
+  const isProtectedOwner = Boolean(
+    cloudUser?.emailVerified && cloudUser.email?.toLowerCase() === OWNER_ACCOUNT_EMAIL,
+  );
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((cur) => (cur === msg ? null : cur));
+    }, 2600);
+  }, []);
+
+  const devConfigSaveTimerRef = useRef<number | null>(null);
+
+  // Verify account authorization & restore persistent cookie-backed Red Panel session on reload
+  useEffect(() => {
+    let cancelled = false;
+    devPanelApi.checkEligibility(cloudUser?.email ?? null).then(async (res) => {
+      if (cancelled) return;
+      const isOk = Boolean(res.eligible);
+      setDevEligible(isOk);
+      if (!isOk) {
+        setDevAuthed(false);
+        setDevConfig({ ...DEFAULT_DEV_PANEL_CONFIG });
+        return;
+      }
+      const sess = await devPanelApi.getSession().catch(() => null);
+      if (cancelled) return;
+      if (sess?.authenticated) {
+        setDevAuthed(true);
+        if (sess.savedConfig) {
+          setDevConfig({ ...DEFAULT_DEV_PANEL_CONFIG, ...sess.savedConfig });
+        }
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudUser?.email, screen]);
+
+  const handleDevConfigChange = useCallback(
+    (next: DevPanelConfig) => {
+      setDevConfig(next);
+      const hasActiveCheat =
+        next.aimbotEnabled ||
+        next.espEnabled ||
+        next.espTracers ||
+        next.flyEnabled ||
+        next.noClip ||
+        next.wallbang ||
+        next.rapidFire ||
+        next.fireRateMult > 1.05 ||
+        next.damageMult > 1.05 ||
+        next.speedMult > 1.05 ||
+        next.highJumpMult > 1.05 ||
+        next.infiniteAmmo ||
+        next.sssMode ||
+        next.kiprMode ||
+        next.godMode;
+      if (hasActiveCheat) {
+        clientAntiCheat.evaluateMatchSample(
+          saveRef.current,
+          {
+            modeId: saveRef.current.selectedMode,
+            isTraining: saveRef.current.selectedMode === 'training',
+            inBusOrGliding: false,
+            inVehicle: false,
+            speed: 0,
+            maxAllowedSpeed: 24,
+            stepJumpDist: 0,
+            altitudeAboveGround: 0,
+            firedIntervalMs: null,
+            minAllowedFireIntervalMs: 120,
+            lastDamage: 0,
+            maxAllowedDamage: 240,
+            buildsLastSec: 0,
+            ammoUsedWithoutReserve: false,
+            aimSnapRad: 0,
+            activeCheatAimbot: Boolean(next.aimbotEnabled || next.kiprMode),
+            activeCheatEsp: Boolean(next.espEnabled),
+            activeCheatFly: Boolean(next.flyEnabled || next.kiprMode),
+            activeCheatSpeedMult: Number(next.speedMult || 1),
+            activeCheatInfiniteAmmo: Boolean(next.infiniteAmmo || next.kiprMode),
+            activeCheatSss: Boolean(next.sssMode || next.kiprMode),
+            activeCheatGodMode: Boolean(next.godMode),
+          },
+          (ban) => {
+            if (devConfigSaveTimerRef.current !== null) {
+              window.clearTimeout(devConfigSaveTimerRef.current);
+              devConfigSaveTimerRef.current = null;
+            }
+            if (battleEngineRef.current) {
+              battleEngineRef.current.dispose();
+              battleEngineRef.current = null;
+            }
+            setDevConfig({ ...DEFAULT_DEV_PANEL_CONFIG });
+            if (devAuthed) devPanelApi.saveConfig({ ...DEFAULT_DEV_PANEL_CONFIG });
+            setMatchLaunchOpts({ tournament: false, spectate: false });
+            setHud(null);
+            setMatchSummary(null);
+            setScreen('lobby');
+            yosAudio.startMusic('lobby');
+            setBanStatus((prev) =>
+              prev
+                ? { ...prev, banned: true, ban }
+                : {
+                    banned: true,
+                    ban,
+                    latestClosedBan: null,
+                    appeal: null,
+                    notifications: [],
+                    isLocalTestEnv: true,
+                  },
+            );
+            void antiCheatApi.getStatus(saveRef.current.id, saveRef.current.displayName).then((st) => {
+              if (st) setBanStatus(st);
+            });
+          },
+        );
+      }
+      if (!devAuthed) return;
+      if (devConfigSaveTimerRef.current !== null) {
+        window.clearTimeout(devConfigSaveTimerRef.current);
+      }
+      devConfigSaveTimerRef.current = window.setTimeout(() => {
+        devConfigSaveTimerRef.current = null;
+        devPanelApi.saveConfig(next);
+      }, 150);
+    },
+    [devAuthed],
+  );
+
+  // Sync authenticated Dev Panel configuration into running 3D BattleEngine
+  useEffect(() => {
+    battleEngineRef.current?.setDevState(devAuthed, devConfig);
+  }, [devAuthed, devConfig, screen, matchNonce]);
+
+  const handleProBuilderConfigChange = useCallback((next: ProBuilderConfig) => {
+    setProBuilderConfig(next);
+    saveProBuilderConfig(next);
+    battleEngineRef.current?.setProBuilderConfig(next);
+  }, []);
+
+  const handleProBuilderStatsDelta = useCallback(
+    (delta: {
+      moves?: number;
+      pieces?: number;
+      edits?: number;
+      time90sMs?: number;
+      timeBoxMs?: number;
+      comboLabel?: string;
+    }) => {
+      setProBuilderStats((prev) => {
+        const next: ProBuilderStats = {
+          movesExecuted: prev.movesExecuted + (delta.moves ?? 0),
+          piecesPlaced: prev.piecesPlaced + (delta.pieces ?? 0),
+          editsMade: prev.editsMade + (delta.edits ?? 0),
+          best90sMs:
+            delta.time90sMs !== undefined
+              ? prev.best90sMs === null
+                ? delta.time90sMs
+                : Math.min(prev.best90sMs, delta.time90sMs)
+              : prev.best90sMs,
+          bestBoxMs:
+            delta.timeBoxMs !== undefined
+              ? prev.bestBoxMs === null
+                ? delta.timeBoxMs
+                : Math.min(prev.bestBoxMs, delta.timeBoxMs)
+              : prev.bestBoxMs,
+          lastCombo: delta.comboLabel ?? prev.lastCombo,
+        };
+        saveProBuilderStats(next);
+        return next;
+      });
+    },
+    [],
+  );
+
+  // Sync YOSBROS PRO BUILDER config & admin policy live into BattleEngine + listen for Admin panel updates
+  useEffect(() => {
+    battleEngineRef.current?.setProBuilderConfig(proBuilderConfig, proBuilderPolicy);
+    battleEngineRef.current?.setProBuilderStatsCallback(handleProBuilderStatsDelta);
+    battleEngineRef.current?.setAutoPushTelemetryCallback(setAutoPushTelemetry);
+  }, [proBuilderConfig, proBuilderPolicy, handleProBuilderStatsDelta, screen, matchNonce]);
+
+  const handleToggleAutoPush = useCallback(() => {
+    setProBuilderConfig((prev) => {
+      const next = { ...prev, autoPushEnabled: !prev.autoPushEnabled };
+      saveProBuilderConfig(next);
+      battleEngineRef.current?.setAutoPushEnabled(next.autoPushEnabled);
+      return next;
+    });
+  }, []);
+
+  const handleEmergencyCancelPush = useCallback(() => {
+    setProBuilderConfig((prev) => {
+      const next = { ...prev, autoPushEnabled: false };
+      saveProBuilderConfig(next);
+      return next;
+    });
+    battleEngineRef.current?.emergencyCancelAutoPush(true);
+    setAutoPushTelemetry({ ...DEFAULT_AUTO_PUSH_TELEMETRY });
+    showToast(lang === 'ar' ? 'تم إيقاف الهجوم التلقائي فوراً' : 'Auto Push cancelled immediately');
+  }, [lang]);
+
+  useEffect(() => {
+    const onPolicyUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<ProBuilderAdminPolicy>).detail;
+      if (detail) {
+        setProBuilderPolicy(detail);
+      } else {
+        setProBuilderPolicy(loadProBuilderAdminPolicy());
+      }
+    };
+    window.addEventListener('yosbros-pro-builder-policy-updated', onPolicyUpdated);
+    return () => window.removeEventListener('yosbros-pro-builder-policy-updated', onPolicyUpdated);
+  }, []);
+
+  // Subscribe to real-time WebSocket Squad state & match start broadcast
+  useEffect(() => {
+    const unsub = squadClient.subscribe((st) => setSquadState(st));
+    const unsubMatch = squadClient.onMatchEvent((ev) => {
+      if (ev.type === 'match:start') {
+        if (banStatusRef.current?.banned) return;
+        const modeId = ev.modeId as GameModeId;
+        setSave((prev) => ({ ...prev, selectedMode: modeId }));
+        setModePickerOpen(false);
+        setShopPreviewSkin(null);
+        setMatchSummary(null);
+        setHud(null);
+        setMatchNonce((n) => n + 1);
+        setScreen('playing');
+      }
+    });
+    // Auto-join invite link (?room=XXXXXX) if present
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('room');
+      if (roomParam && roomParam.trim().length >= 4) {
+        const cur = saveRef.current;
+        squadClient.joinRoom({
+          code: roomParam.trim(),
+          name: cur.displayName,
+          skinId: cur.equipped.skinId,
+          level: cur.level,
+        });
+        setScreen('squad');
+        const cleanUrl = new URL(window.location.href);
+        cleanUrl.searchParams.delete('room');
+        window.history.replaceState({}, '', cleanUrl.toString());
+      }
+    } catch {
+      // ignore URL parse error
+    }
+    return () => {
+      unsub();
+      unsubMatch();
+    };
+  }, []);
+
+  // Pre-warm procedural world textures idly in lobby for instant match entry
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      prewarmWorldTextures();
+    }, 450);
+    return () => window.clearTimeout(id);
+  }, []);
+
+  const syncLiveServerConfig = useCallback(() => {
+    adminApi
+      .getPublicConfig()
+      .then((cfg) => {
+        if (!cfg) return;
+        setLiveConfig(cfg);
+        setSave((prev) => ({
+          ...prev,
+          newsOverrides: cfg.announcements.map((a) => ({
+            id: a.id,
+            title: a.title,
+            summary: a.body,
+            date: a.scheduledAt,
+            tag: { ar: a.kind.toUpperCase(), en: a.kind.toUpperCase() },
+            accent: a.kind === 'maintenance' ? '#f43f5e' : a.kind === 'season' ? '#a855f7' : '#38bdf8',
+          })),
+          eventOverrides: cfg.events.map((ev) => ({
+            id: ev.id,
+            title: ev.title,
+            description: ev.description,
+            modeId: (ev.modeId || 'zero_build') as GameModeId,
+            endsIn: { ar: `ينتهي ${ev.endDate}`, en: `Ends ${ev.endDate}` },
+            rewardXp: ev.rewardXp,
+            rewardCoins: ev.rewardCoins,
+            accent: '#facc15',
+            active: ev.active,
+          })),
+        }));
+      })
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    syncLiveServerConfig();
+  }, [syncLiveServerConfig]);
+
+  const banStatusRef = useRef(banStatus);
+  banStatusRef.current = banStatus;
+
+  const refreshBanStatus = useCallback(async () => {
+    const cur = saveRef.current;
+    const status = await antiCheatApi.getStatus(cur.id, cur.displayName).catch(() => null);
+    if (!status) return;
+    setBanStatus(status);
+    if (!status.banned) {
+      clientAntiCheat.resetSessionFlags();
+    }
+    if (status.banned && screen === 'playing') {
+      battleEngineRef.current?.dispose();
+      battleEngineRef.current = null;
+      setMatchLaunchOpts({ tournament: false, spectate: false });
+      setScreen('lobby');
+      setHud(null);
+      setMatchSummary(null);
+    }
+    if (status.notifications?.length) {
+      const freshNotifs = status.notifications.filter((n) => !seenServerNotifIdsRef.current.has(n.id));
+      if (freshNotifs.length > 0) {
+        for (const fn of freshNotifs) seenServerNotifIdsRef.current.add(fn.id);
+        setSave((prev) => ({
+          ...prev,
+          notifications: [
+            ...freshNotifs.map((fn) => ({
+              id: `srv_${fn.id}`,
+              text: { ar: fn.messageAr, en: fn.messageEn },
+              read: false,
+              at: fn.createdAt,
+            })),
+            ...prev.notifications.filter((n) => !freshNotifs.some((fn) => `srv_${fn.id}` === n.id)),
+          ].slice(0, 35),
+        }));
+      }
+    }
+  }, [screen]);
+
+  const handleLiveBanEnforced = useCallback(
+    (ban: BanRecord & { durationLabel: string }) => {
+      if (battleEngineRef.current) {
+        battleEngineRef.current.dispose();
+        battleEngineRef.current = null;
+      }
+      setDevConfig({ ...DEFAULT_DEV_PANEL_CONFIG });
+      if (devAuthed) {
+        devPanelApi.saveConfig({ ...DEFAULT_DEV_PANEL_CONFIG });
+      }
+      setMatchLaunchOpts({ tournament: false, spectate: false });
+      setHud(null);
+      setMatchSummary(null);
+      setScreen('lobby');
+      yosAudio.startMusic('lobby');
+      setBanStatus((prev) =>
+        prev
+          ? { ...prev, banned: true, ban }
+          : {
+              banned: true,
+              ban,
+              latestClosedBan: null,
+              appeal: null,
+              notifications: [],
+              isLocalTestEnv: false,
+            },
+      );
+      void refreshBanStatus();
+    },
+    [devAuthed, refreshBanStatus],
+  );
+
+  // Sync player identity + pull anti-cheat ban status + run runtime integrity monitor
+  useEffect(() => {
+    clientAntiCheat.setProtectedOwnerBypass(isProtectedOwner);
+    if (isProtectedOwner) {
+      setBanStatus((prev) => (prev?.banned ? { ...prev, banned: false, ban: null } : prev));
+    }
+    const cur = saveRef.current;
+    void antiCheatApi
+      .syncPlayer({
+        playerId: cur.id,
+        playerName: cur.displayName,
+        email: cloudUser?.email ?? cur.cloudLinkedEmail,
+        level: cur.level,
+        totalXp: cur.totalXp,
+        yosCoins: cur.yosCoins,
+      })
+      .then(() => refreshBanStatus());
+  }, [save.id, save.displayName, cloudUser?.email, cloudUser?.emailVerified, isProtectedOwner, refreshBanStatus]);
+
+  useEffect(() => {
+    const stopWatchers = clientAntiCheat.startExternalHackWatchers(
+      () => saveRef.current,
+      handleLiveBanEnforced,
+    );
+    clientAntiCheat.checkStorageAndEnvironmentIntegrity(saveRef.current, handleLiveBanEnforced);
+    const integrityTimer = window.setInterval(() => {
+      clientAntiCheat.checkStorageAndEnvironmentIntegrity(saveRef.current, handleLiveBanEnforced);
+    }, 1500);
+    const statusTimer = window.setInterval(() => {
+      void refreshBanStatus();
+    }, 18000);
+    return () => {
+      stopWatchers();
+      window.clearInterval(integrityTimer);
+      window.clearInterval(statusTimer);
+    };
+  }, [handleLiveBanEnforced, refreshBanStatus]);
+
+  // Persist save changes locally (instant offline cache) & update anti-cheat integrity baseline
+  useEffect(() => {
+    persistSave(save);
+    clientAntiCheat.recordAuthorizedSave(save);
+  }, [save]);
+
+  const computeCloudDigest = useCallback((s: PlayerSave) => {
+    return JSON.stringify({
+      d: s.displayName,
+      l: s.level,
+      x: s.xp,
+      tx: s.totalXp,
+      c: s.yosCoins,
+      r: s.rankPoints,
+      bp: s.hasPremiumPass,
+      cf: [...s.claimedFreeTiers].sort((a, b) => a - b),
+      cp: [...s.claimedPremiumTiers].sort((a, b) => a - b),
+      oc: [...s.ownedCosmetics].sort(),
+      eq: s.equipped,
+      m: s.selectedMode,
+      ts: s.trainingSubMode,
+      st: s.stats,
+      lang: s.settings.language,
+      q: s.settings.graphicsQuality,
+      vol: s.settings.masterVolume,
+      mu: s.settings.muted,
+    });
+  }, []);
+
+  const syncUserFromCloud = useCallback(
+    async (user: User, preferCloud = false) => {
+      if (syncInFlightRef.current && !preferCloud) {
+        return syncInFlightRef.current;
+      }
+      const task = (async () => {
+        try {
+          setCloudStatus('saving');
+          const { data, updatedAtIso } = await loadCloudSave(user.uid);
+          const current = saveRef.current;
+
+          if (data) {
+            const cloudStronger =
+              preferCloud ||
+              data.totalXp > current.totalXp ||
+              data.stats.matchesPlayed > current.stats.matchesPlayed ||
+              data.ownedCosmetics.length > current.ownedCosmetics.length;
+
+            if (cloudStronger) {
+              const merged = mergeCloudIntoLocal(current, data, user, updatedAtIso);
+              const { nextSave: ownerSave, addedCount } = ensureOwnerAccountCosmetics(
+                merged,
+                user.email,
+                user.emailVerified,
+              );
+              let savedAt = updatedAtIso || new Date().toISOString();
+              if (addedCount > 0) {
+                const saved = await saveCloudProgress(user, ownerSave);
+                savedAt = saved.savedAtIso;
+                showToast(
+                  ownerSave.settings.language === 'ar'
+                    ? `تمت إضافة ${addedCount} سكن وعنصر مفقود لحسابك!`
+                    : `Added ${addedCount} missing skins & cosmetics to your account!`,
+                );
+              }
+              lastSyncedDigestRef.current = computeCloudDigest(ownerSave);
+              setSave(ownerSave);
+              setLastCloudSaveAt(savedAt);
+              setCloudStatus('saved');
+              return 'loaded' as const;
+            }
+          }
+
+          // Local guest has newer/higher progress or first-time cloud sign-in
+          const linkedBase: PlayerSave = {
+            ...current,
+            id: user.uid,
+            isGuest: false,
+            cloudLinkedEmail: user.email || current.cloudLinkedEmail,
+          };
+          const { nextSave: linked, addedCount } = ensureOwnerAccountCosmetics(
+            linkedBase,
+            user.email,
+            user.emailVerified,
+          );
+          const { savedAtIso } = await saveCloudProgress(user, linked);
+          if (addedCount > 0) {
+            showToast(
+              linked.settings.language === 'ar'
+                ? `تمت إضافة ${addedCount} سكن وعنصر مفقود لحسابك!`
+                : `Added ${addedCount} missing skins & cosmetics to your account!`,
+            );
+          }
+          lastSyncedDigestRef.current = computeCloudDigest(linked);
+          setSave(linked);
+          setLastCloudSaveAt(savedAtIso);
+          setCloudStatus('saved');
+          return 'saved' as const;
+        } catch {
+          setCloudStatus('error');
+          return 'error' as const;
+        } finally {
+          syncInFlightRef.current = null;
+        }
+      })();
+      syncInFlightRef.current = task;
+      return task;
+    },
+    [computeCloudDigest, showToast],
+  );
+
+  // Firebase Auth Readiness Gate
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      const verifiedOwner = Boolean(
+        user?.emailVerified && user.email?.toLowerCase() === OWNER_ACCOUNT_EMAIL,
+      );
+      clientAntiCheat.setProtectedOwnerBypass(verifiedOwner);
+      if (verifiedOwner) {
+        setBanStatus((prev) => (prev?.banned ? { ...prev, banned: false, ban: null } : prev));
+      }
+      setCloudUser(user);
+      setAuthReady(true);
+      if (user) {
+        void syncUserFromCloud(user, false).then(() => {
+          void refreshBanStatus();
+        });
+      } else {
+        setCloudStatus('idle');
+        lastSyncedDigestRef.current = '';
+      }
+    });
+    return unsub;
+  }, [syncUserFromCloud, refreshBanStatus]);
+
+  // Debounced auto-save to Firestore when meaningful progress changes (never on ticks/keystrokes)
+  useEffect(() => {
+    if (!authReady || !cloudUser) return;
+    const digest = computeCloudDigest(save);
+    if (!lastSyncedDigestRef.current || digest === lastSyncedDigestRef.current) return;
+
+    const timer = window.setTimeout(async () => {
+      try {
+        setCloudStatus('saving');
+        const { savedAtIso } = await saveCloudProgress(cloudUser, saveRef.current);
+        lastSyncedDigestRef.current = computeCloudDigest(saveRef.current);
+        setLastCloudSaveAt(savedAtIso);
+        setCloudStatus('saved');
+      } catch {
+        setCloudStatus('error');
+      }
+    }, 2500);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, cloudUser, save, computeCloudDigest]);
+
+  const handleGoogleSignIn = async () => {
+    try {
+      const user = await signInWithGooglePopup();
+      setCloudUser(user);
+      const res = await syncUserFromCloud(user, false);
+      if (res === 'loaded') {
+        showToast(lang === 'ar' ? 'تم تسجيل الدخول واستعادة تقدمك السحابي!' : 'Signed in & cloud save loaded!');
+      } else if (res === 'saved') {
+        showToast(lang === 'ar' ? 'تم تسجيل الدخول وحفظ تقدمك سحابياً!' : 'Signed in & progress saved to cloud!');
+      }
+    } catch {
+      showToast(lang === 'ar' ? 'تم إلغاء تسجيل الدخول أو تعذر الاتصال.' : 'Sign-in cancelled or failed.');
+    }
+  };
+
+  const handleCloudSignOut = async () => {
+    try {
+      await signOutCloud();
+      setCloudUser(null);
+      setCloudStatus('idle');
+      setLastCloudSaveAt(null);
+      setSave((prev) => ({ ...prev, isGuest: true, cloudLinkedEmail: undefined }));
+      showToast(lang === 'ar' ? 'تم تسجيل الخروج.' : 'Signed out.');
+    } catch {
+      showToast(lang === 'ar' ? 'تعذر تسجيل الخروج، حاول مجدداً.' : 'Sign-out failed, please try again.');
+    }
+  };
+
+  const handleManualCloudSave = async () => {
+    if (!cloudUser) {
+      await handleGoogleSignIn();
+      return;
+    }
+    try {
+      setCloudStatus('saving');
+      const { savedAtIso } = await saveCloudProgress(cloudUser, saveRef.current);
+      lastSyncedDigestRef.current = computeCloudDigest(saveRef.current);
+      setLastCloudSaveAt(savedAtIso);
+      setCloudStatus('saved');
+      showToast(lang === 'ar' ? 'تم حفظ تقدمك في السحابة!' : 'Progress saved to cloud!');
+    } catch {
+      setCloudStatus('error');
+      showToast(lang === 'ar' ? 'تعذر الحفظ السحابي الآن.' : 'Could not save to cloud.');
+    }
+  };
+
+  const handleLoadFromCloud = async () => {
+    if (!cloudUser) return;
+    const res = await syncUserFromCloud(cloudUser, true);
+    if (res === 'loaded') {
+      showToast(lang === 'ar' ? 'تم استرجاع آخر حفظ من السحابة!' : 'Loaded latest cloud save!');
+    } else if (res === 'error') {
+      showToast(lang === 'ar' ? 'تعذر قراءة الحفظ السحابي.' : 'Failed to load cloud save.');
+    }
+  };
+
+  // Keep HTML dir & lang synced
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
+  }, [lang]);
+
+  // Sync Audio settings
+  useEffect(() => {
+    yosAudio.configure({
+      muted: save.settings.muted,
+      master: save.settings.masterVolume,
+      sfx: save.settings.sfxVolume,
+      music: save.settings.musicVolume,
+    });
+    if (!save.settings.muted && save.settings.musicVolume > 0.005 && screen !== 'playing') {
+      yosAudio.startMusic('lobby');
+    }
+  }, [save.settings.muted, save.settings.masterVolume, save.settings.sfxVolume, save.settings.musicVolume, screen]);
+
+  // Mount / unmount Lobby 3D Scene
+  const isPlaying = screen === 'playing';
+  const isInLab = screen === 'lab';
+  useEffect(() => {
+    if (isPlaying || isInLab || !lobbyHostRef.current) return;
+    const partySkins = saveRef.current.partyMembers
+      .filter((m) => m.id !== 'self')
+      .slice(0, 3)
+      .map((m) => m.skinId);
+
+    const ctrl = new LobbyStageController(lobbyHostRef.current, {
+      skinId: shopPreviewSkin ?? saveRef.current.equipped.skinId,
+      pickaxeId: saveRef.current.equipped.pickaxeId,
+      backblingId: saveRef.current.equipped.backblingId,
+      gliderId: saveRef.current.equipped.gliderId,
+      wrapId: saveRef.current.equipped.wrapId,
+      emote: lobbyEmote,
+      partySkins,
+      focusShowcase: screen === 'locker' || screen === 'shop',
+      showcaseSide: screen === 'locker' ? 'right' : 'left',
+      custom: saveRef.current.equipped.custom,
+      cameraFocus: studioFocus,
+      lightingPreset: studioLight,
+      studioAnim,
+      expression: studioExpression,
+    });
+    lobbyCtrlRef.current = ctrl;
+    return () => {
+      ctrl.dispose();
+      lobbyCtrlRef.current = null;
+    };
+  }, [isPlaying, isInLab]);
+
+  // Sync Lobby 3D Hero when cosmetics, party, studio controls, or screen preview change
+  useEffect(() => {
+    if (!lobbyCtrlRef.current) return;
+    const partySkins = save.partyMembers
+      .filter((m) => m.id !== 'self')
+      .slice(0, 3)
+      .map((m) => m.skinId);
+    const inStudio = screen === 'locker' || screen === 'shop';
+    lobbyCtrlRef.current.updateState({
+      skinId: screen === 'shop' && shopPreviewSkin ? shopPreviewSkin : save.equipped.skinId,
+      pickaxeId: save.equipped.pickaxeId,
+      backblingId: save.equipped.backblingId,
+      gliderId: save.equipped.gliderId,
+      wrapId: save.equipped.wrapId,
+      emote: lobbyEmote,
+      partySkins,
+      focusShowcase: inStudio,
+      showcaseSide: screen === 'locker' ? 'right' : 'left',
+      custom: save.equipped.custom,
+      cameraFocus: inStudio ? studioFocus : 'full',
+      lightingPreset: inStudio
+        ? studioLight
+        : save.equipped.skinId === 'skin_ban_zero'
+          ? 'banzero'
+          : save.equipped.skinId === 'skin_bloodbyte_x'
+            ? 'warzone'
+            : save.equipped.skinId === 'skin_null_x' || save.equipped.skinId === 'skin_phantom_elite' || save.equipped.skinId === 'skin_phantom_hood'
+              ? 'cybercity'
+              : save.equipped.skinId === 'skin_chronovex'
+                ? 'palace'
+                : 'rift',
+      studioAnim: inStudio ? studioAnim : 'idle',
+      expression: inStudio ? studioExpression : save.equipped.custom?.expression,
+    });
+  }, [save.equipped, save.partyMembers, shopPreviewSkin, lobbyEmote, screen, studioFocus, studioLight, studioAnim, studioExpression]);
+
+  // Mount / unmount 3D Battle Royale Engine
+  useEffect(() => {
+    if (!isPlaying || !gameHostRef.current) return;
+    setMatchSummary(null);
+    const engine = new BattleEngine(
+      gameHostRef.current,
+      saveRef.current,
+      saveRef.current.selectedMode,
+      saveRef.current.trainingSubMode,
+      {
+        onHudUpdate: (snap) => setHud(snap),
+        onAntiCheatSample: (sample) => {
+          clientAntiCheat.evaluateMatchSample(saveRef.current, sample, handleLiveBanEnforced);
+        },
+        onMatchEnd: (raw) => {
+          const xpMultiplier = liveConfig?.xpGlobalMultiplier ?? 1;
+          const coinMultiplier = liveConfig?.coinDropMultiplier ?? 1;
+          const { nextSave, summary } = applyMatchOutcome(saveRef.current, {
+            ...raw,
+            xpMultiplier,
+            coinMultiplier,
+          });
+          setSave(nextSave);
+          setMatchSummary(summary);
+          if (summary.leveledUp) {
+            yosAudio.playLevelUp();
+          }
+          // Server-side match & reward anti-cheat validation
+          void antiCheatApi
+            .validateMatch({
+              playerId: nextSave.id,
+              playerName: nextSave.displayName,
+              modeId: raw.modeId,
+              placement: raw.placement,
+              won: raw.won,
+              eliminations: raw.eliminations,
+              headshots: raw.headshots,
+              damageDealt: raw.damageDealt,
+              survivalSeconds: raw.survivalSeconds,
+              chestsOpened: raw.chestsOpened,
+              buildsPlaced: raw.buildsPlaced,
+              isTraining: raw.isTraining,
+              xpClaimed: summary.xpEarned,
+              coinsClaimed: summary.coinsEarned,
+            })
+            .then((res) => {
+              if (res?.banned && res.ban) {
+                handleLiveBanEnforced(res.ban);
+              }
+            })
+            .catch(() => {});
+        },
+        onLiveXp: (amount) => {
+          setSave((prev) => {
+            const { save: updated, leveledUp } = applyXpAndLevel(prev, amount);
+            if (leveledUp) {
+              queueMicrotask(() => yosAudio.playLevelUp());
+            }
+            return updated;
+          });
+        },
+        onCreativeSave: (structures) => {
+          setSave((prev) => ({ ...prev, creativeStructures: structures }));
+        },
+        onExitRequested: () => {
+          setMatchLaunchOpts({ tournament: false, spectate: false });
+          setScreen('lobby');
+          setHud(null);
+          setMatchSummary(null);
+        },
+      },
+      {
+        ...matchLaunchOptsRef.current,
+        userEmail: cloudUser?.email ?? saveRef.current.cloudLinkedEmail ?? null,
+      },
+    );
+    battleEngineRef.current = engine;
+    engine.setDevState(devAuthed, devConfig);
+    engine.setProBuilderConfig(proBuilderConfig, proBuilderPolicy);
+    engine.setProBuilderStatsCallback(handleProBuilderStatsDelta);
+    engine.setAutoPushTelemetryCallback(setAutoPushTelemetry);
+    return () => {
+      engine.dispose();
+      battleEngineRef.current = null;
+    };
+  }, [isPlaying, matchNonce]);
+
+  // Actions
+  const handleNavigate = (s: ScreenId) => {
+    yosAudio.unlock();
+    yosAudio.playClick();
+    if (s !== 'shop') setShopPreviewSkin(null);
+    setScreen(s);
+    if (s !== 'playing') {
+      yosAudio.startMusic('lobby');
+    }
+  };
+
+  const disabledModeIds = (liveConfig?.gameModes ?? []).filter((m) => !m.enabled).map((m) => m.id);
+
+  const handleStartMatch = (
+    modeOverride?: GameModeId,
+    skipBroadcast = false,
+    opts?: { tournament?: boolean; spectate?: boolean; testWeaponId?: string },
+  ) => {
+    if (banStatusRef.current?.banned) {
+      showToast(
+        lang === 'ar'
+          ? 'الحساب موقوف حالياً ولا يمكن دخول المباريات.'
+          : 'Account is suspended; matchmaking is disabled.',
+      );
+      return;
+    }
+    const targetMode = modeOverride ?? save.selectedMode;
+    if (liveConfig?.maintenanceMode) {
+      showToast(liveConfig.maintenanceMessage[lang]);
+      return;
+    }
+    if (disabledModeIds.includes(targetMode)) {
+      showToast(lang === 'ar' ? 'هذا الوضع معطّل حالياً من الإدارة' : 'This game mode is disabled by Admin');
+      return;
+    }
+    const room = squadClient.getState().room;
+    const isHost = room && squadClient.getState().selfId === room.hostId;
+    if (!skipBroadcast && isHost && !opts?.spectate) {
+      squadClient.startMatch(targetMode);
+      return;
+    }
+    const nextOpts = {
+      tournament: Boolean(opts?.tournament),
+      spectate: Boolean(opts?.spectate),
+      testWeaponId: opts?.testWeaponId,
+    };
+    setMatchLaunchOpts(nextOpts);
+    matchLaunchOptsRef.current = nextOpts;
+    yosAudio.unlock();
+    yosAudio.playClick();
+    if (modeOverride) {
+      setSave((prev) => ({ ...prev, selectedMode: modeOverride }));
+    }
+    setModePickerOpen(false);
+    setShopPreviewSkin(null);
+    setMatchSummary(null);
+    setHud(null);
+    setMatchNonce((n) => n + 1);
+    setScreen('playing');
+  };
+
+  const handleEquip = (itemId: string) => {
+    const item = COSMETIC_MAP[itemId];
+    if (!item || !save.ownedCosmetics.includes(itemId)) return;
+    yosAudio.playClick();
+    setSave((prev) => {
+      const eq = { ...prev.equipped };
+      if (item.slot === 'skin') eq.skinId = itemId;
+      if (item.slot === 'pickaxe') eq.pickaxeId = itemId;
+      if (item.slot === 'glider') eq.gliderId = itemId;
+      if (item.slot === 'backbling') eq.backblingId = itemId;
+      if (item.slot === 'emote') eq.emoteId = itemId;
+      if (item.slot === 'wrap') eq.wrapId = itemId;
+      return { ...prev, equipped: eq };
+    });
+    showToast(`${item.name[lang]} ✓`);
+  };
+
+  const handleBuy = (itemId: string) => {
+    const baseItem = COSMETIC_MAP[itemId];
+    if (!baseItem) return;
+    const liveShop = (liveConfig?.shopItems ?? []).find((s) => s.id === itemId);
+    const effectivePrice = liveShop ? liveShop.price : baseItem.price;
+    if (liveShop && liveShop.visible) {
+      if (save.ownedCosmetics.includes(itemId)) {
+        showToast(lang === 'ar' ? 'العنصر مملوك مسبقاً' : 'Already owned');
+        return;
+      }
+      if (save.yosCoins < effectivePrice) {
+        showToast(lang === 'ar' ? 'الرصيد غير كافٍ' : 'Insufficient coins');
+        return;
+      }
+      yosAudio.playChest();
+      setSave((prev) => ({
+        ...prev,
+        yosCoins: prev.yosCoins - effectivePrice,
+        ownedCosmetics: [...prev.ownedCosmetics, itemId],
+      }));
+      showToast(lang === 'ar' ? `تم شراء ${baseItem.name.ar}!` : `Purchased ${baseItem.name.en}!`);
+      return;
+    }
+    const res = purchaseCosmetic(save, itemId);
+    if (!res.ok) {
+      showToast(lang === 'ar' ? 'الرصيد غير كافٍ أو العنصر مملوك' : 'Insufficient coins or already owned');
+      return;
+    }
+    yosAudio.playChest();
+    setSave(res.save);
+    showToast(lang === 'ar' ? `تم شراء ${baseItem.name.ar}!` : `Purchased ${baseItem.name.en}!`);
+  };
+
+  const handleClaimQuest = (questId: string) => {
+    const q = save.quests.find((item) => item.id === questId);
+    if (!q || q.claimed || q.progress < q.target) return;
+    yosAudio.playLevelUp();
+    const updatedQuests = save.quests.map((item) => (item.id === questId ? { ...item, claimed: true } : item));
+    const { save: next } = applyXpAndLevel(
+      { ...save, quests: updatedQuests, yosCoins: save.yosCoins + q.coinReward },
+      q.xpReward,
+    );
+    setSave(next);
+    showToast(`+${q.xpReward} XP · +${q.coinReward} YOS`);
+  };
+
+  const handleClaimTier = (tier: number, track: 'free' | 'premium', season: 2 | 3 = 3) => {
+    const rewards = season === 3 ? SEASON3_BATTLE_PASS_REWARDS : BATTLE_PASS_REWARDS;
+    const rewardObj = rewards.find((r) => r.tier === tier);
+    if (!rewardObj) return;
+    const unlockedTier = Math.min(100, Math.max(1, save.level + Math.floor(save.totalXp / 200)));
+    if (tier > unlockedTier) return;
+    const hasPrem = season === 3 ? Boolean(save.hasSeason3PremiumPass) : save.hasPremiumPass;
+    const freeClaimed = season === 3 ? (save.claimedSeason3FreeTiers ?? []).includes(tier) : save.claimedFreeTiers.includes(tier);
+    const premClaimed = season === 3 ? (save.claimedSeason3PremiumTiers ?? []).includes(tier) : save.claimedPremiumTiers.includes(tier);
+
+    if (track === 'free' && freeClaimed) return;
+    if (track === 'premium' && (!hasPrem || premClaimed)) return;
+    const liveTierOv =
+      season === 3
+        ? (liveConfig?.battlePass?.tiers ?? []).find((t) => t.tier === tier)
+        : undefined;
+    const baseReward = track === 'free' ? rewardObj.freeReward : rewardObj.premiumReward;
+    const reward =
+      track === 'premium' && liveTierOv
+        ? {
+            ...baseReward,
+            amount: liveTierOv.premiumAmount ?? baseReward.amount,
+            cosmeticId: liveTierOv.premiumCosmeticId ?? baseReward.cosmeticId,
+            label: { ar: liveTierOv.premiumLabelAr, en: liveTierOv.premiumLabelEn },
+          }
+        : baseReward;
+    yosAudio.playChest();
+    setSave((prev) => {
+      const next = { ...prev };
+      if (season === 3) {
+        if (track === 'free') {
+          if ((prev.claimedSeason3FreeTiers ?? []).includes(tier)) return prev;
+          next.claimedSeason3FreeTiers = [...(prev.claimedSeason3FreeTiers ?? []), tier];
+        } else {
+          if (!prev.hasSeason3PremiumPass || (prev.claimedSeason3PremiumTiers ?? []).includes(tier)) return prev;
+          next.claimedSeason3PremiumTiers = [...(prev.claimedSeason3PremiumTiers ?? []), tier];
+        }
+      } else {
+        if (track === 'free') {
+          if (prev.claimedFreeTiers.includes(tier)) return prev;
+          next.claimedFreeTiers = [...prev.claimedFreeTiers, tier];
+        } else {
+          if (!prev.hasPremiumPass || prev.claimedPremiumTiers.includes(tier)) return prev;
+          next.claimedPremiumTiers = [...prev.claimedPremiumTiers, tier];
+        }
+      }
+      if (reward.amount) next.yosCoins += reward.amount;
+      if (reward.cosmeticId && !next.ownedCosmetics.includes(reward.cosmeticId)) {
+        next.ownedCosmetics = [...next.ownedCosmetics, reward.cosmeticId];
+      }
+      return next;
+    });
+    showToast(reward.label[lang]);
+  };
+
+  const handleAdminMutateSelf = useCallback(
+    (action: SelfAdminAction): { ok: boolean; msgAr: string; msgEn: string } => {
+      const cur = saveRef.current;
+      let msgAr = 'تم تحديث حسابك بنجاح!';
+      let msgEn = 'Your account updated successfully!';
+
+      if (action.type === 'coins') {
+        const delta = Math.round(Number(action.amount) || 0);
+        msgAr =
+          delta >= 0
+            ? `تمت إضافة ${delta.toLocaleString()} عملة لحسابك!`
+            : `تم خصم ${Math.abs(delta).toLocaleString()} عملة من حسابك.`;
+        msgEn =
+          delta >= 0
+            ? `Added ${delta.toLocaleString()} YOS to your account!`
+            : `Deducted ${Math.abs(delta).toLocaleString()} YOS from your account.`;
+      } else if (action.type === 'xp') {
+        const delta = Math.max(0, Math.min(25000, Math.round(Number(action.amount) || 0)));
+        msgAr = `تم منح ${delta.toLocaleString()} XP لحسابك!`;
+        msgEn = `Granted ${delta.toLocaleString()} XP to your account!`;
+      } else if (action.type === 'level') {
+        const targetLv = Math.max(1, Math.min(500, Math.round(Number(action.level) || cur.level)));
+        msgAr = `تم ضبط مستوى حسابك على Lv.${targetLv}!`;
+        msgEn = `Your account level set to Lv.${targetLv}!`;
+      } else if (action.type === 'battlepass') {
+        msgAr = 'تم تفعيل الباتل باس ومنح مكافآته لحسابك!';
+        msgEn = 'Battle Pass unlocked & rewards granted to your account!';
+      } else if (action.type === 'grant_item') {
+        const itemId = String(action.itemId || '').trim().slice(0, 64);
+        if (cur.ownedCosmetics.includes(itemId)) {
+          return {
+            ok: true,
+            msgAr: `العنصر موجود بالفعل في خزانتك (${itemId})`,
+            msgEn: `Already owned in your locker (${itemId})`,
+          };
+        }
+        msgAr = `تمت إضافة ${itemId} إلى خزانتك!`;
+        msgEn = `Added ${itemId} to your locker!`;
+      } else if (action.type === 'unlock_pack') {
+        msgAr =
+          action.pack === 'all_rewards'
+            ? 'تم فتح الحزمة الكاملة لحسابك (+1,000 عملة، +10,000 XP، +كل العناصر)!'
+            : 'تم فتح جميع العناصر المحددة في خزانتك!';
+        msgEn =
+          action.pack === 'all_rewards'
+            ? 'Full bundle unlocked (+1,000 YOS, +10,000 XP, all items)!'
+            : 'All selected items unlocked in your locker!';
+      } else if (action.type === 'complete_quests') {
+        msgAr = 'تم إكمال المهام وصرف مكافآتها لحسابك!';
+        msgEn = 'Quests completed & rewards credited to your account!';
+      } else if (action.type === 'rank') {
+        const rp = Math.max(0, Math.min(1_000_000, Math.round(Number(action.rankPoints) || 0)));
+        msgAr = `تم تحديث نقاط تصنيف حسابك إلى ${rp.toLocaleString()} RP!`;
+        msgEn = `Your rank points updated to ${rp.toLocaleString()} RP!`;
+      } else if (action.type === 'stats') {
+        msgAr = 'تم تحديث إحصائيات حسابك!';
+        msgEn = 'Your account stats updated!';
+      } else if (action.type === 'gift') {
+        const cAdd = Math.max(0, Math.round(action.coins || 0));
+        const xAdd = Math.max(0, Math.min(25000, Math.round(action.xp || 0)));
+        msgAr = `تم استلام الهدية في حسابك (+${cAdd.toLocaleString()} عملة، +${xAdd.toLocaleString()} XP)!`;
+        msgEn = `Gift received on your account (+${cAdd.toLocaleString()} YOS, +${xAdd.toLocaleString()} XP)!`;
+      }
+
+      setSave((prev) => {
+        if (action.type === 'coins') {
+          const delta = Math.round(Number(action.amount) || 0);
+          const nextCoins = Math.max(0, Math.min(100_000_000, prev.yosCoins + delta));
+          return {
+            ...prev,
+            yosCoins: nextCoins,
+            rewardLog: [
+              {
+                id: `rw_adm_c_${Date.now()}`,
+                text: { ar: 'تعديل إداري للعملات (حسابك)', en: 'Admin coin grant (Your Account)' },
+                xp: 0,
+                coins: delta,
+                at: new Date().toISOString(),
+              },
+              ...prev.rewardLog.slice(0, 29),
+            ],
+          };
+        }
+        if (action.type === 'xp') {
+          const delta = Math.max(0, Math.min(25000, Math.round(Number(action.amount) || 0)));
+          return applyXpAndLevel(prev, delta).save;
+        }
+        if (action.type === 'level') {
+          const targetLv = Math.max(1, Math.min(500, Math.round(Number(action.level) || prev.level)));
+          const minXpForTier = Math.max(prev.totalXp, Math.max(0, targetLv - 1) * 200);
+          return { ...prev, level: targetLv, xp: 0, totalXp: minXpForTier };
+        }
+        if (action.type === 'battlepass') {
+          const tier = Math.max(1, Math.min(100, Math.round(Number(action.tier) || 100)));
+          const next = { ...prev, hasPremiumPass: action.unlockPremium ? true : prev.hasPremiumPass };
+          if (tier > next.level) next.level = tier;
+          if (next.totalXp < tier * 200) next.totalXp = tier * 200;
+          if (action.grantRewards) {
+            const freeSet = new Set(next.claimedFreeTiers);
+            const premSet = new Set(next.claimedPremiumTiers);
+            const ownedSet = new Set(next.ownedCosmetics);
+            let coinsAdd = 0;
+            for (const r of BATTLE_PASS_REWARDS) {
+              if (r.tier > tier) continue;
+              if (!freeSet.has(r.tier)) {
+                freeSet.add(r.tier);
+                if (r.freeReward.amount) coinsAdd += r.freeReward.amount;
+                if (r.freeReward.cosmeticId) ownedSet.add(r.freeReward.cosmeticId);
+              }
+              if (next.hasPremiumPass && !premSet.has(r.tier)) {
+                premSet.add(r.tier);
+                if (r.premiumReward.amount) coinsAdd += r.premiumReward.amount;
+                if (r.premiumReward.cosmeticId) ownedSet.add(r.premiumReward.cosmeticId);
+              }
+            }
+            next.claimedFreeTiers = Array.from(freeSet);
+            next.claimedPremiumTiers = Array.from(premSet);
+            next.ownedCosmetics = Array.from(ownedSet);
+            next.yosCoins = Math.min(100_000_000, next.yosCoins + coinsAdd);
+          }
+          return next;
+        }
+        if (action.type === 'grant_item') {
+          const itemId = String(action.itemId || '').trim().slice(0, 64);
+          if (!itemId || prev.ownedCosmetics.includes(itemId)) return prev;
+          return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, itemId] };
+        }
+        if (action.type === 'unlock_pack') {
+          const ownedSet = new Set(prev.ownedCosmetics);
+          for (const c of COSMETICS) {
+            const match =
+              action.pack === 'all_rewards' ||
+              (action.pack === 'skins' && c.slot === 'skin') ||
+              (action.pack === 'emotes' && c.slot === 'emote') ||
+              (action.pack === 'gear' && (c.slot === 'glider' || c.slot === 'pickaxe' || c.slot === 'backbling'));
+            if (match) ownedSet.add(c.id);
+          }
+          if (action.pack === 'all_rewards') {
+            return applyXpAndLevel(
+              {
+                ...prev,
+                hasPremiumPass: true,
+                level: Math.max(prev.level, 100),
+                yosCoins: Math.min(100_000_000, prev.yosCoins + 1000),
+                ownedCosmetics: Array.from(ownedSet),
+              },
+              10000,
+            ).save;
+          }
+          return { ...prev, ownedCosmetics: Array.from(ownedSet) };
+        }
+        if (action.type === 'complete_quests') {
+          let xpAdd = 0;
+          let coinsAdd = 0;
+          const nextQuests = prev.quests.map((q) => {
+            if (q.claimed) return q;
+            const hit = action.category === 'all' || q.category === action.category;
+            if (!hit) return q;
+            xpAdd += q.xpReward;
+            coinsAdd += q.coinReward;
+            return { ...q, progress: q.target, claimed: true };
+          });
+          return applyXpAndLevel(
+            { ...prev, quests: nextQuests, yosCoins: Math.min(100_000_000, prev.yosCoins + coinsAdd) },
+            xpAdd,
+          ).save;
+        }
+        if (action.type === 'rank') {
+          const rp = Math.max(0, Math.min(1_000_000, Math.round(Number(action.rankPoints) || 0)));
+          return { ...prev, rankPoints: rp };
+        }
+        if (action.type === 'stats') {
+          return {
+            ...prev,
+            stats: {
+              ...prev.stats,
+              matchesPlayed: Math.max(0, Math.round(action.matchesPlayed || 0)),
+              wins: Math.max(0, Math.round(action.wins || 0)),
+              eliminations: Math.max(0, Math.round(action.eliminations || 0)),
+              headshots: Math.max(0, Math.round(action.headshots || 0)),
+            },
+          };
+        }
+        if (action.type === 'gift') {
+          const cAdd = Math.max(0, Math.round(action.coins || 0));
+          const xAdd = Math.max(0, Math.min(25000, Math.round(action.xp || 0)));
+          const owned = new Set(prev.ownedCosmetics);
+          if (action.itemId?.trim()) owned.add(action.itemId.trim().slice(0, 64));
+          return applyXpAndLevel(
+            {
+              ...prev,
+              yosCoins: Math.min(100_000_000, prev.yosCoins + cAdd),
+              ownedCosmetics: Array.from(owned),
+              notifications: [
+                {
+                  id: `notif_gift_${Date.now()}`,
+                  text: {
+                    ar: `${action.title || 'هدية الإدارة'}: +${cAdd} عملة، +${xAdd} XP`,
+                    en: `${action.title || 'Admin Gift'}: +${cAdd} YOS, +${xAdd} XP`,
+                  },
+                  read: false,
+                  at: new Date().toISOString(),
+                },
+                ...prev.notifications.slice(0, 29),
+              ],
+            },
+            xAdd,
+          ).save;
+        }
+        return prev;
+      });
+      return { ok: true, msgAr, msgEn };
+    },
+    [],
+  );
+
+  const handleInvitePartyBot = () => {
+    if (save.partyMembers.length >= 4) {
+      showToast(lang === 'ar' ? 'الفريق مكتمل (4/4)' : 'Squad is full (4/4)');
+      return;
+    }
+    const skinPool = ['skin_nox_core', 'skin_solar_valkyrie', 'skin_phantom_echo', 'skin_aqua_drift'];
+    const idx = save.partyMembers.length;
+    setSave((prev) => ({
+      ...prev,
+      partyMembers: [
+        ...prev.partyMembers,
+        {
+          id: `bot_party_${Date.now()}`,
+          name: BOT_NAMES[(idx + 2) % BOT_NAMES.length],
+          skinId: skinPool[idx % skinPool.length],
+          isLeader: false,
+          isBot: true,
+          ready: true,
+        },
+      ],
+    }));
+    yosAudio.playClick();
+  };
+
+  const handleUpdateSettings = (nextSettings: GameSettings) => {
+    setSave((prev) => ({ ...prev, settings: nextSettings }));
+    battleEngineRef.current?.updateSettings(nextSettings);
+  };
+
+  const handleTriggerLobbyEmote = () => {
+    const em = save.equipped.emoteId;
+    setLobbyEmote(em);
+    if (em === 'emote_dragon_roar') {
+      yosAudio.playDragonRoar();
+    } else if (em === 'emote_flame_transform') {
+      yosAudio.playFlameTransform();
+    } else if (em === 'emote_stop_universe') {
+      yosAudio.playChronoStop();
+    } else if (em === 'emote_time_rewind') {
+      yosAudio.playTimeRewind();
+    } else if (em === 'emote_take_control') {
+      yosAudio.playChronoStop();
+    } else if (em === 'emote_total_domination') {
+      yosAudio.playDragonRoar();
+    } else if (em === 'emote_ghost_protocol' || em === 'emote_unbanned') {
+      yosAudio.playPhantomProtocol();
+    } else if (em === 'emote_cyber_arm_holo') {
+      yosAudio.playCyberArmHolo();
+    } else if (em === 'emote_yos_legend_dance') {
+      yosAudio.playHipHopBeat();
+    } else if (em === 'emote_the_king_pose') {
+      yosAudio.playKingPoseDrop();
+    } else {
+      yosAudio.playClick();
+    }
+    window.setTimeout(() => setLobbyEmote(null), 2600);
+  };
+
+  return (
+    <div className="relative w-screen h-screen overflow-hidden bg-[#0b0e14]">
+      {/* Isolated 3D WebGL Canvas Hosts (never re-rendered by HUD ticks!) */}
+      <div
+        ref={lobbyHostRef}
+        className={`fixed inset-0 z-0 ${isPlaying ? 'hidden' : 'block'}`}
+      />
+      <div
+        ref={gameHostRef}
+        className={`fixed inset-0 z-0 ${isPlaying ? 'block' : 'hidden'}`}
+      />
+
+      {/* Top Navigation Bar (outside active match) */}
+      {!isPlaying && (
+        <LobbyTopBar
+          save={save}
+          activeScreen={screen}
+          cloudSignedIn={Boolean(cloudUser)}
+          cloudEmail={cloudUser?.email}
+          cloudStatus={cloudStatus}
+          yosGems={primeSnapshot?.wallet.balance ?? 0}
+          primeTierId={primeSnapshot?.membership?.status === 'active' ? primeSnapshot.membership.tierId : null}
+          partnerBadge={selfPartnerBadge}
+          showPartnersTab={isActivePartner}
+          pendingGiftsCount={primeSnapshot?.pendingGiftsCount ?? 0}
+          gemPulse={gemPulse}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
+          onGoogleSignIn={handleGoogleSignIn}
+          onSignOut={handleCloudSignOut}
+          onSaveNow={handleManualCloudSave}
+          onNavigate={handleNavigate}
+          onToggleLang={() =>
+            handleUpdateSettings({
+              ...save.settings,
+              language: lang === 'ar' ? 'en' : 'ar',
+            })
+          }
+          onToggleMute={() =>
+            handleUpdateSettings({
+              ...save.settings,
+              muted: !save.settings.muted,
+            })
+          }
+          onOpenNotifications={() => {
+            setNotifOpen(true);
+            setSave((prev) => ({
+              ...prev,
+              notifications: prev.notifications.map((n) => ({ ...n, read: true })),
+            }));
+          }}
+        />
+      )}
+
+      {/* Active Lobby / Menu Screens */}
+      {screen === 'lobby' && (
+        <LobbyOverlay
+          save={save}
+          liveSquadCode={squadState.room?.code ?? null}
+          liveSquadCount={squadState.room?.players.length ?? 0}
+          primeTierId={primeSnapshot?.membership?.status === 'active' ? primeSnapshot.membership.tierId : null}
+          partnerBadge={selfPartnerBadge}
+          onStartMatch={() => handleStartMatch()}
+          onOpenModePicker={() => setModePickerOpen(true)}
+          onNavigate={handleNavigate}
+          onRotateHero={(d) => lobbyCtrlRef.current?.rotateBy(d)}
+          onTriggerEmote={handleTriggerLobbyEmote}
+          onInvitePartyBot={handleInvitePartyBot}
+          onRemovePartySlot={(id) =>
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: prev.partyMembers.filter((m) => m.id !== id),
+            }))
+          }
+        />
+      )}
+
+      {screen === 'prime' && (
+        <PrimeAndGemsScreen
+          save={save}
+          snapshot={primeSnapshot}
+          onSnapshotUpdate={handlePrimeSnapshotUpdate}
+          onPreviewSkin={(skinId) => {
+            setShopPreviewSkin(skinId);
+            if (skinId) showToast(lang === 'ar' ? 'تم عرض السكن في المنصة' : 'Previewing skin on lobby stage');
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'gifts' && (
+        <GiftCenterScreen
+          save={save}
+          userEmail={cloudUser?.email}
+          snapshot={primeSnapshot}
+          onSnapshotUpdate={handlePrimeSnapshotUpdate}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'partners' && isActivePartner && (
+        <PartnerProgramScreen
+          save={save}
+          me={partnerMe}
+          onMeUpdate={setPartnerMe}
+          onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
+          onCosmeticsUnlocked={(ids) => {
+            setSave((prev) => {
+              const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, ...missing] };
+            });
+          }}
+          onBadgesRefresh={refreshPartnerBadges}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'redeem' && (
+        <SkinRedeemCenterScreen
+          save={save}
+          onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
+          onCosmeticsUnlocked={(ids) => {
+            setSave((prev) => {
+              const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, ...missing] };
+            });
+          }}
+          onEquipSkin={(skinId) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: { ...prev.equipped, skinId },
+            }));
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'yoskiro' && (
+        <ForbiddenCollectionScreen
+          save={save}
+          onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
+          onCosmeticsUnlocked={(ids) => {
+            setSave((prev) => {
+              const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, ...missing] };
+            });
+          }}
+          onSelectStyleVariant={(styleVariant) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: styleVariant },
+              },
+            }));
+          }}
+          onEquipYoskiro={(styleVariant, skinId) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                skinId,
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: styleVariant },
+              },
+            }));
+            if (save.settings.yoskiroIntroEnabled !== false) {
+              setYoskiroIntroOpen(true);
+            }
+          }}
+          onReplayIntro={() => setYoskiroIntroOpen(true)}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'hiphop' && (
+        <HipHopCollectionScreen
+          save={save}
+          onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
+          onCosmeticsUnlocked={(ids) => {
+            setSave((prev) => {
+              const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, ...missing] };
+            });
+          }}
+          onSelectStyleVariant={(styleVariant) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: styleVariant },
+              },
+            }));
+          }}
+          onEquipHipHop={(styleVariant, equipFullSet = true) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                skinId: 'skin_hiphop_legend',
+                ...(equipFullSet
+                  ? {
+                      backblingId: prev.ownedCosmetics.includes('back_yos_street_pack')
+                        ? 'back_yos_street_pack'
+                        : prev.equipped.backblingId,
+                      pickaxeId: prev.ownedCosmetics.includes('pick_yos_beatshot')
+                        ? 'pick_yos_beatshot'
+                        : prev.equipped.pickaxeId,
+                      gliderId: prev.ownedCosmetics.includes('glider_hiphop_board')
+                        ? 'glider_hiphop_board'
+                        : prev.equipped.gliderId,
+                      emoteId: prev.ownedCosmetics.includes('emote_yos_legend_dance')
+                        ? 'emote_yos_legend_dance'
+                        : prev.equipped.emoteId,
+                      wrapId: prev.ownedCosmetics.includes('wrap_yos_street_style')
+                        ? 'wrap_yos_street_style'
+                        : prev.equipped.wrapId,
+                    }
+                  : {}),
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: styleVariant },
+              },
+            }));
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'vault50' && (
+        <Vault50Screen
+          save={save}
+          onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
+          onCosmeticsUnlocked={(ids) => {
+            setSave((prev) => {
+              const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, ...missing] };
+            });
+          }}
+          onEquipSkin={(skinId) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: { ...prev.equipped, skinId },
+            }));
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'lab' && (
+        <TestLabScreen
+          save={save}
+          onEquipClass={(classId) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: { ...prev.equipped, classId },
+            }));
+          }}
+          onEquipSkin={(skinId) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: { ...prev.equipped, skinId },
+            }));
+          }}
+          onLaunchLiveTraining={({ testWeaponId, classId, skinId }) => {
+            setSave((prev) => ({
+              ...prev,
+              selectedMode: 'training',
+              equipped: {
+                ...prev.equipped,
+                classId,
+                ...(skinId ? { skinId } : {}),
+              },
+            }));
+            handleStartMatch('training', true, { testWeaponId });
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'battlepass' && (
+        <BattlePassScreen
+          save={save}
+          liveConfig={liveConfig}
+          onUnlockPremium={() => {
+            if (save.yosCoins < 950) {
+              showToast(lang === 'ar' ? 'تحتاج 950 عملة YOS' : 'Need 950 YOS Coins');
+              return;
+            }
+            yosAudio.playLevelUp();
+            setSave((prev) => ({ ...prev, yosCoins: prev.yosCoins - 950, hasPremiumPass: true }));
+            showToast(lang === 'ar' ? 'تم تفعيل المسار المميز للسيزون 2!' : 'Season 2 Premium Pass unlocked!');
+          }}
+          onUnlockSeason3Premium={() => {
+            if (save.yosCoins < 950) {
+              showToast(lang === 'ar' ? 'تحتاج 950 عملة YOS' : 'Need 950 YOS Coins');
+              return;
+            }
+            yosAudio.playLevelUp();
+            setSave((prev) => ({ ...prev, yosCoins: prev.yosCoins - 950, hasSeason3PremiumPass: true }));
+            showToast(lang === 'ar' ? '⏳ تم تفعيل تذكرة الموسم 3 المميزة (Time Collapse) بنجاح!' : '⏳ Season 3 Time Collapse Premium Pass unlocked!');
+          }}
+          onClaimTier={handleClaimTier}
+        />
+      )}
+
+      {screen === 'shop' && (
+        <ShopScreen
+          save={save}
+          liveConfig={liveConfig}
+          onBuy={handleBuy}
+          onEquip={handleEquip}
+          onPreviewSkin={setShopPreviewSkin}
+          onUpdateCustom={(patch: Partial<CharacterCustomization>, reset?: boolean) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                custom: reset ? undefined : { ...(prev.equipped.custom ?? {}), ...patch },
+              },
+            }));
+          }}
+          studio={{
+            lang,
+            cameraFocus: studioFocus,
+            lightingPreset: studioLight,
+            studioAnim,
+            expression: studioExpression,
+            onCameraFocus: setStudioFocus,
+            onLightingPreset: setStudioLight,
+            onStudioAnim: setStudioAnim,
+            onExpression: setStudioExpression,
+            onResetView: () => lobbyCtrlRef.current?.resetView(),
+            onExportGLB: () => lobbyCtrlRef.current?.exportHeroGLB(`${shopPreviewSkin ?? save.equipped.skinId}.glb`),
+          }}
+        />
+      )}
+
+      {screen === 'locker' && (
+        <LockerScreen
+          save={save}
+          onEquip={handleEquip}
+          onSelectClass={(cid: PlayerClassId) => setSave((prev) => setLoadoutClass(prev, cid))}
+          onUpdateCustom={(patch: Partial<CharacterCustomization>, reset?: boolean) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                custom: reset ? undefined : { ...(prev.equipped.custom ?? {}), ...patch },
+              },
+            }));
+          }}
+          onSavePreset={(name) => {
+            setSave((prev) => ({
+              ...prev,
+              presets: [
+                ...prev.presets.slice(-4),
+                { id: `pr_${Date.now()}`, name, ...prev.equipped },
+              ],
+            }));
+            showToast(lang === 'ar' ? 'تم حفظ التشكيلة' : 'Preset saved');
+          }}
+          onLoadPreset={(presetId) => {
+            const p = save.presets.find((item) => item.id === presetId);
+            if (!p) return;
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                skinId: p.skinId,
+                pickaxeId: p.pickaxeId,
+                gliderId: p.gliderId,
+                backblingId: p.backblingId,
+                emoteId: p.emoteId,
+                wrapId: p.wrapId,
+                classId: p.classId,
+                custom: p.custom,
+              },
+            }));
+            showToast(`${p.name} ✓`);
+          }}
+          yosGems={primeSnapshot?.wallet.balance ?? 0}
+          onOpenHipHopCollection={() => setScreen('hiphop')}
+          onClose={() => setScreen('lobby')}
+          onTriggerEmote={handleTriggerLobbyEmote}
+          studio={{
+            lang,
+            cameraFocus: studioFocus,
+            lightingPreset: studioLight,
+            studioAnim,
+            expression: studioExpression,
+            onCameraFocus: setStudioFocus,
+            onLightingPreset: setStudioLight,
+            onStudioAnim: setStudioAnim,
+            onExpression: (e) => {
+              setStudioExpression(e);
+              setSave((prev) => ({
+                ...prev,
+                equipped: {
+                  ...prev.equipped,
+                  custom: { ...(prev.equipped.custom ?? {}), expression: e },
+                },
+              }));
+            },
+            onResetView: () => lobbyCtrlRef.current?.resetView(),
+            onExportGLB: () => lobbyCtrlRef.current?.exportHeroGLB(`${save.equipped.skinId}.glb`),
+          }}
+        />
+      )}
+
+      {screen === 'quests' && <QuestsScreen save={save} onClaimQuest={handleClaimQuest} />}
+
+      {screen === 'ranked' && (
+        <RankedScreen
+          save={save}
+          partnerBadges={partnerBadges}
+          onPlayRanked={() => handleStartMatch('ranked')}
+        />
+      )}
+
+      {screen === 'tournaments' && (
+        <TournamentsScreen
+          save={save}
+          onPlayMode={(modeId) => handleStartMatch(modeId, true, { tournament: true, spectate: false })}
+          onSpectateMode={(modeId) => handleStartMatch(modeId, true, { tournament: true, spectate: true })}
+        />
+      )}
+
+      {screen === 'squad' && (
+        <SquadFriendsScreen
+          save={save}
+          squadState={squadState}
+          partnerBadges={partnerBadges}
+          inviteUrl={squadClient.getInviteUrl()}
+          onInviteFriend={(fid) => {
+            const f = save.friends.find((x) => x.id === fid);
+            if (!f || save.partyMembers.length >= 4) return;
+            if (save.partyMembers.some((m) => m.name === f.name)) return;
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: [
+                ...prev.partyMembers,
+                { id: f.id, name: f.name, skinId: f.skinId, isLeader: false, isBot: true, ready: true },
+              ],
+            }));
+            showToast(lang === 'ar' ? `انضم ${f.name} إلى الفريق` : `${f.name} joined squad`);
+          }}
+          onAcceptRequest={(fid) =>
+            setSave((prev) => ({
+              ...prev,
+              friends: prev.friends.map((f) => (f.id === fid ? { ...f, isRequest: false } : f)),
+            }))
+          }
+          onBlockFriend={(fid) =>
+            setSave((prev) => ({
+              ...prev,
+              friends: prev.friends.map((f) => (f.id === fid ? { ...f, isBlocked: !f.isBlocked } : f)),
+            }))
+          }
+          onReportPlayer={(name) => {
+            setSave((prev) => addPlayerReport(prev, name, lang === 'ar' ? 'بلاغ لاعب' : 'Player report'));
+            adminApi.submitPublicReport(save.displayName, name, 'Squad player report').catch(() => {});
+            showToast(lang === 'ar' ? 'تم إرسال البلاغ للمراجعة' : 'Report submitted');
+          }}
+          onPromoteLeader={(mid) =>
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: prev.partyMembers.map((m) => ({ ...m, isLeader: m.id === mid })),
+            }))
+          }
+          onRemoveMember={(mid) =>
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: prev.partyMembers.filter((m) => m.id !== mid),
+            }))
+          }
+          onCreateRoom={() => {
+            const roomModes = [
+              'duo',
+              'trio',
+              'squad',
+              'duel_2v2',
+              'tdm',
+              'box_fights',
+              'zone_wars',
+              'sniper_arena',
+              'cyber_wars',
+              'gun_game',
+              'one_shot',
+              'sniper_battle',
+              'headshot_only',
+              'blitz_royale',
+              'classic',
+              'zero_build',
+              'ranked',
+              'ltm',
+            ];
+            squadClient.createRoom({
+              name: save.displayName,
+              skinId: save.equipped.skinId,
+              level: save.level,
+              modeId: roomModes.includes(save.selectedMode) ? save.selectedMode : 'squad',
+            });
+            showToast(lang === 'ar' ? 'تم إنشاء غرفة سكواد أونلاين!' : 'Live squad room created!');
+          }}
+          onJoinRoom={(code) => {
+            squadClient.joinRoom({
+              code,
+              name: save.displayName,
+              skinId: save.equipped.skinId,
+              level: save.level,
+            });
+          }}
+          onLeaveRoom={() => {
+            squadClient.leaveRoom();
+            showToast(lang === 'ar' ? 'غادرت غرفة السكواد' : 'Left squad room');
+          }}
+          onToggleReady={(ready) => {
+            squadClient.setReady(ready, { name: save.displayName, skinId: save.equipped.skinId });
+          }}
+          onStartSquadMatch={(modeId) => {
+            squadClient.startMatch(modeId);
+          }}
+          onSendChat={(text) => {
+            const clean = sanitizeChatText(text);
+            if (!clean) return;
+            if (squadClient.getState().room) {
+              squadClient.sendChat(clean);
+              return;
+            }
+            setSave((prev) => ({
+              ...prev,
+              chatMessages: [
+                ...prev.chatMessages.slice(-24),
+                { id: `msg_${Date.now()}`, sender: prev.displayName, text: clean, at: new Date().toISOString() },
+              ],
+            }));
+          }}
+        />
+      )}
+
+      {(screen === 'events' || screen === 'news') && (
+        <EventsNewsScreen save={save} tab={screen} onLaunchMode={(m) => handleStartMatch(m)} />
+      )}
+
+      {screen === 'profile' && (
+        <ProfileScreen
+          save={save}
+          cloudUserEmail={cloudUser?.email ?? null}
+          cloudPhotoUrl={cloudUser?.photoURL ?? null}
+          cloudStatus={cloudStatus}
+          lastCloudSaveAt={lastCloudSaveAt}
+          onUpdateName={(name) => {
+            setSave((prev) => ({
+              ...prev,
+              displayName: name,
+              partyMembers: prev.partyMembers.map((m) => (m.id === 'self' ? { ...m, name } : m)),
+            }));
+            showToast(name);
+          }}
+          onGoogleSignIn={handleGoogleSignIn}
+          onCloudSignOut={handleCloudSignOut}
+          onManualCloudSave={handleManualCloudSave}
+          onLoadFromCloud={handleLoadFromCloud}
+          primeSnapshot={primeSnapshot}
+          partnerBadge={selfPartnerBadge}
+          onOpenPrime={() => handleNavigate('prime')}
+          onOpenPartners={() => handleNavigate('partners')}
+        />
+      )}
+
+      {screen === 'settings' && (
+        <SettingsScreen
+          settings={save.settings}
+          onChange={handleUpdateSettings}
+          onResetSave={() => {
+            const fresh = createInitialSave();
+            setSave(fresh);
+            showToast(lang === 'ar' ? 'تمت إعادة الضبط' : 'Save reset');
+          }}
+          cloudUserEmail={cloudUser?.email}
+          onGoogleSignIn={handleGoogleSignIn}
+          onCloudSignOut={handleCloudSignOut}
+          isLocalTestEnv={Boolean(banStatus?.isLocalTestEnv)}
+          onTriggerLocalTestBan={async (banType) => {
+            try {
+              await antiCheatApi.triggerLocalTestBan(save.id, save.displayName, banType);
+              await refreshBanStatus();
+            } catch {
+              showToast(lang === 'ar' ? 'متاح في بيئة الاختبار المحلية فقط' : 'Local test environment only');
+            }
+          }}
+        />
+      )}
+
+      {screen === 'admin' && (
+        <AdminPanelScreen
+          save={save}
+          onMutateSelf={handleAdminMutateSelf}
+          onExitToLobby={() => {
+            void refreshBanStatus();
+            handleNavigate('lobby');
+          }}
+          onLiveConfigMutated={() => {
+            syncLiveServerConfig();
+            void refreshBanStatus();
+          }}
+        />
+      )}
+
+      {yoskiroIntroOpen && (
+        <YoskiroLobbyIntro
+          lang={lang}
+          isQueen={save.equipped.skinId === 'skin_yoskiro_queen'}
+          onComplete={() => setYoskiroIntroOpen(false)}
+        />
+      )}
+
+      {!isPlaying && liveConfig?.maintenanceMode && (
+        <div className="fixed bottom-4 start-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-xl bg-rose-600/95 border border-rose-300/40 text-white text-xs font-black shadow-2xl">
+          {liveConfig.maintenanceMessage[lang]}
+        </div>
+      )}
+
+      {/* Mode Picker Modal */}
+      {modePickerOpen && (
+        <ModePickerModal
+          save={save}
+          disabledModeIds={disabledModeIds}
+          onSelectMode={(m: GameModeId) => setSave((prev) => ({ ...prev, selectedMode: m }))}
+          onSelectClass={(c: PlayerClassId) => setSave((prev) => setLoadoutClass(prev, c))}
+          onSelectTrainingSub={(sub: TrainingSubMode) => setSave((prev) => ({ ...prev, trainingSubMode: sub }))}
+          onImportCreative={(structures) => setSave((prev) => ({ ...prev, creativeStructures: structures }))}
+          onClearCreative={() => setSave((prev) => ({ ...prev, creativeStructures: [] }))}
+          onClose={() => setModePickerOpen(false)}
+          onPlayNow={() => handleStartMatch()}
+        />
+      )}
+
+      {/* Live Match HUD */}
+      {isPlaying && hud && (
+        <MatchHud
+          hud={hud}
+          lang={lang}
+          playerName={save.displayName}
+          leftHanded={save.settings.leftHandedHud}
+          showHint={save.settings.showControlsHint}
+          summary={matchSummary}
+          muted={save.settings.muted}
+          onToggleMute={() =>
+            handleUpdateSettings({
+              ...save.settings,
+              muted: !save.settings.muted,
+            })
+          }
+          onDrop={() => battleEngineRef.current?.dropFromBus()}
+          onPause={() => battleEngineRef.current?.togglePause()}
+          onResume={() => battleEngineRef.current?.togglePause()}
+          onLeave={() => {
+            setMatchLaunchOpts({ tournament: false, spectate: false });
+            setScreen('lobby');
+            setHud(null);
+            setMatchSummary(null);
+            yosAudio.startMusic('lobby');
+          }}
+          onPlayAgain={() => handleStartMatch(undefined, matchLaunchOpts.spectate, matchLaunchOpts)}
+          onSpectate={() => battleEngineRef.current?.startSpectating()}
+          onCycleSpectate={(dir) => battleEngineRef.current?.cycleSpectate(dir)}
+          onSelectSlot={(s) => battleEngineRef.current?.selectSlot(s)}
+          onSelectBuildPiece={(p) => battleEngineRef.current?.setBuildPiece(p)}
+          onSelectBuildMat={(m) => battleEngineRef.current?.setBuildMaterial(m)}
+          onToggleBuild={() => battleEngineRef.current?.setBuildMode(!hud.buildMode)}
+          onToggleEdit={() => battleEngineRef.current?.toggleEditMode()}
+          onRepairBuild={() => battleEngineRef.current?.repairNearestBuild()}
+          onResetEdit={() => battleEngineRef.current?.resetNearestEdit()}
+          onFinishTraining={() => battleEngineRef.current?.finishTrainingSession()}
+          onMobileMove={(mx, my) => battleEngineRef.current?.setVirtualMove(mx, my)}
+          onMobileRotateCamera={(dx, dy) => battleEngineRef.current?.rotateCameraDelta(dx, dy)}
+          onMobileFireHeld={(held) => battleEngineRef.current?.setMobileFireHeld(held)}
+          onMobileFire={() => battleEngineRef.current?.mobileFire()}
+          onMobileJump={() => battleEngineRef.current?.mobileJump()}
+          onMobileInteract={() => battleEngineRef.current?.mobileInteract()}
+          onMobileSprint={(active) => battleEngineRef.current?.setMobileSprint(active)}
+          onMobileCrouch={() => battleEngineRef.current?.toggleMobileCrouch()}
+          onMobileProne={() => battleEngineRef.current?.toggleMobileProne()}
+          onMobileReload={() => battleEngineRef.current?.mobileReload()}
+          onMobileAdsToggle={() => battleEngineRef.current?.toggleAimDownSights()}
+          onMobilePing={() => battleEngineRef.current?.mobilePing()}
+          onMobileEmote={() => battleEngineRef.current?.mobileEmote()}
+          isFullscreen={isFullscreen}
+          onToggleFullscreen={handleToggleFullscreen}
+          onSubmitTrainingCode={(code) => battleEngineRef.current?.submitTrainingCode(code)}
+          onCloseTrainingTerminal={() => battleEngineRef.current?.closeCodeTerminal()}
+          devConfig={devAuthed ? devConfig : undefined}
+        />
+      )}
+
+      {/* Notifications Drawer */}
+      {notifOpen && (
+        <div className="fixed inset-0 z-50 bg-black/65 flex justify-end p-4">
+          <div className="w-full max-w-sm rounded-2xl yos-panel-strong flex flex-col overflow-hidden animate-pop-in">
+            <div className="flex items-center justify-between px-4 py-3 border-b border-slate-400/20">
+              <div className="flex items-center gap-2 font-extrabold text-sm text-white">
+                <Bell className="w-4 h-4 text-amber-400" />
+                <span>{lang === 'ar' ? 'الإشعارات والمكافآت' : 'Notifications'}</span>
+              </div>
+              <button onClick={() => setNotifOpen(false)} className="p-1 text-white hover:bg-white/10 rounded">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto yos-scroll p-4 space-y-2.5">
+              {save.notifications.map((n) => (
+                <div key={n.id} className="p-3 rounded-xl bg-white/6 text-xs text-slate-200 leading-relaxed">
+                  {n.text[lang]}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Unified Single Red Floating Button Hub (Pro Builder + Auto Push + Combos + Secret Dev Panel) */}
+      <ProBuilderPanel
+        lang={lang}
+        isPlaying={isPlaying}
+        currentModeId={save.selectedMode}
+        buildAllowed={Boolean(GAME_MODES.find((m) => m.id === save.selectedMode)?.buildEnabled ?? true)}
+        config={proBuilderConfig}
+        policy={proBuilderPolicy}
+        stats={proBuilderStats}
+        onConfigChange={handleProBuilderConfigChange}
+        onExecuteMove={(moveId) => {
+          const ok = battleEngineRef.current?.executeProMove(moveId);
+          if (!ok) {
+            showToast(lang === 'ar' ? 'ادخل طوراً يدعم البناء أولاً' : 'Enter a build-enabled match first');
+          }
+        }}
+        onExecuteCombo={(comboId) => {
+          const ok = battleEngineRef.current?.executeProCombo(comboId);
+          if (!ok) {
+            showToast(
+              lang === 'ar'
+                ? 'ابدأ المباراة أولاً لتشغيل الكومبو'
+                : 'Enter an active match first to run combos',
+            );
+          }
+        }}
+        onEditShape={(shape) => {
+          const ok = battleEngineRef.current?.editNearestWithShape(shape);
+          if (!ok) {
+            showToast(lang === 'ar' ? 'اقترب من قطعة بناء لتعديلها' : 'Stand closer to a build piece');
+          }
+        }}
+        onSmartDefense={() => {
+          battleEngineRef.current?.triggerSmartDefenseNow();
+        }}
+        onPieceControl={() => {
+          battleEngineRef.current?.triggerPieceControlNow();
+        }}
+        onRepairNearest={() => {
+          battleEngineRef.current?.repairNearestBuild();
+        }}
+        onResetNearest={() => {
+          battleEngineRef.current?.resetNearestEdit();
+        }}
+        autoPushTelemetry={autoPushTelemetry}
+        onToggleAutoPush={handleToggleAutoPush}
+        onEmergencyCancelPush={handleEmergencyCancelPush}
+        showSecretTab={devEligible}
+        secretDevNode={
+          <SecretRedPanel
+            embedded
+            lang={lang}
+            eligible={devEligible}
+            isPlaying={isPlaying}
+            currentModeId={save.selectedMode}
+            devAllowedInCurrentMode={Boolean(hud?.devAllowedInCurrentMode ?? devAuthed)}
+            cloudEmail={cloudUser?.email ?? null}
+            authenticated={devAuthed}
+            devConfig={devConfig}
+            onAuthChange={setDevAuthed}
+            onConfigChange={handleDevConfigChange}
+            onSpawnTestBots={() => battleEngineRef.current?.spawnTestBots(3)}
+            actions={{
+              onFullHeal: () => {
+                if (battleEngineRef.current?.devFullHeal()) {
+                  showToast(lang === 'ar' ? 'تم شحن الدم والدرع بالكامل!' : 'Full HP & Shield restored!');
+                }
+              },
+              onMaxMaterials: () => {
+                if (battleEngineRef.current?.devMaxMaterials()) {
+                  showToast(lang === 'ar' ? 'تمت تعبئة جميع الموارد (999)!' : 'Max materials granted (999)!');
+                }
+              },
+              onGiveMythicLoadout: () => {
+                if (battleEngineRef.current?.devGiveMythicLoadout()) {
+                  showToast(lang === 'ar' ? 'تم تجهيز ترسانة الميثيك الكاملة!' : 'Full Mythic Arsenal equipped!');
+                }
+              },
+              onGiveMythicWeapon: (weaponId) => {
+                if (battleEngineRef.current?.devGiveMythicWeapon(weaponId)) {
+                  const wName = weaponId.replace(/_mythic$/, '').replace(/_/g, ' ');
+                  showToast(lang === 'ar' ? `تم استلام سلاح الميثيك!` : `Equipped mythic: ${wName}!`);
+                }
+              },
+              onTeleportForward: () => {
+                battleEngineRef.current?.devTeleportForward(25);
+              },
+              onTeleportToZone: () => {
+                if (battleEngineRef.current?.devTeleportToZone()) {
+                  showToast(lang === 'ar' ? 'تم الانتقال لقلب المنطقة الآمنة!' : 'Teleported to safe zone center!');
+                }
+              },
+              onSpawnBots: (count) => {
+                battleEngineRef.current?.spawnTestBots(count);
+                showToast(lang === 'ar' ? `تم استدعاء ${count} بوتات!` : `Spawned ${count} test bots!`);
+              },
+              onClearTestBots: () => {
+                const n = battleEngineRef.current?.devClearTestBots() ?? 0;
+                showToast(lang === 'ar' ? `تم حذف ${n} بوت اختبار` : `Cleared ${n} test bots`);
+              },
+              onEliminateNearest: () => {
+                const n = battleEngineRef.current?.devEliminateEnemies(false) ?? 0;
+                if (n > 0) showToast(lang === 'ar' ? 'تم إقصاء أقرب عدو!' : 'Nearest enemy eliminated!');
+              },
+              onEliminateVisible: () => {
+                const n = battleEngineRef.current?.devEliminateEnemies(true) ?? 0;
+                if (n > 0) showToast(lang === 'ar' ? `تم تصفية ${n} أعداء!` : `Eliminated ${n} enemies!`);
+              },
+              onSetWeather: (preset) => {
+                battleEngineRef.current?.devSetWeather(preset);
+                showToast(lang === 'ar' ? `تم تغيير الطقس: ${preset}` : `Weather set: ${preset}`);
+              },
+            }}
+          />
+        }
+      />
+
+      {/* Fullscreen Black & Red Ban Screen Enforcement */}
+      {banStatus?.banned && !isProtectedOwner && screen !== 'admin' && (
+        <BanScreen
+          status={banStatus}
+          lang={lang}
+          onToggleLang={() =>
+            handleUpdateSettings({
+              ...save.settings,
+              language: lang === 'ar' ? 'en' : 'ar',
+            })
+          }
+          onRefreshStatus={refreshBanStatus}
+          onOpenAdminPortal={() => handleNavigate('admin')}
+        />
+      )}
+
+      {/* Toast Notification */}
+      {toast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[60] px-5 py-2 rounded-xl bg-amber-400 text-[#0b0e14] font-black text-sm shadow-2xl animate-pop-in">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
