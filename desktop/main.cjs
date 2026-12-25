@@ -5,14 +5,10 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 
-// Keep WebGL and 3D performance smooth on Windows GPUs
+// Smooth WebGL/3D performance on Windows GPUs
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-webgl');
 app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
-
-const HOSTED_APP_URL =
-  process.env.YOS_APP_URL ||
-  'https://ais-pre-ji6mc3k4nsezkrjordwflo-731589647786.europe-west3.run.app';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -57,6 +53,11 @@ function startLocalStaticServer(webDir) {
     const server = http.createServer((req, res) => {
       try {
         const rawUrl = (req.url || '/').split('?')[0];
+        if (rawUrl.startsWith('/api/')) {
+          res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
+          res.end(JSON.stringify({ ok: false, error: 'Offline desktop mode' }));
+          return;
+        }
         let decoded = decodeURIComponent(rawUrl);
         if (decoded === '/') decoded = '/index.html';
         const candidate = path.resolve(webDir, '.' + decoded);
@@ -95,12 +96,15 @@ async function createWindow() {
   Menu.setApplicationMenu(null);
 
   const webDir = resolveBundledWebDir();
-  let startUrl = HOSTED_APP_URL;
+  let startUrl = process.env.YOS_APP_URL || '';
 
-  if (process.env.YOS_USE_LOCAL === '1' && webDir) {
+  if (!startUrl && webDir) {
     const started = await startLocalStaticServer(webDir);
     localServer = started.server;
     startUrl = started.url;
+  }
+  if (!startUrl) {
+    startUrl = 'https://ais-pre-ji6mc3k4nsezkrjordwflo-731589647786.europe-west3.run.app';
   }
 
   let allowedOrigin = new URL(startUrl).origin;
@@ -113,7 +117,7 @@ async function createWindow() {
     title: 'YOSBROS ROYALE',
     backgroundColor: '#090512',
     autoHideMenuBar: true,
-    show: false,
+    show: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -121,10 +125,8 @@ async function createWindow() {
     },
   });
 
-  mainWindow.once('ready-to-show', () => {
-    mainWindow.show();
-    mainWindow.focus();
-  });
+  mainWindow.show();
+  mainWindow.focus();
 
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWindow.webContents.on('will-navigate', (event, navUrl) => {
@@ -133,18 +135,29 @@ async function createWindow() {
     }
   });
 
-  // Fallback to bundled offline web build if hosted server is unreachable
-  mainWindow.webContents.on('did-fail-load', async (_e, errorCode, _desc, _url, isMainFrame) => {
-    if (!isMainFrame || errorCode === -3 || localServer || !webDir) return;
-    try {
-      const started = await startLocalStaticServer(webDir);
-      localServer = started.server;
-      allowedOrigin = new URL(started.url).origin;
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.loadURL(started.url);
+  mainWindow.webContents.on('did-fail-load', async (_e, errorCode, desc, _url, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    if (!localServer && webDir) {
+      try {
+        const started = await startLocalStaticServer(webDir);
+        localServer = started.server;
+        allowedOrigin = new URL(started.url).origin;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(started.url);
+        }
+        return;
+      } catch {
+        // fall through to message
       }
-    } catch {
-      // keep existing error view
+    }
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      const safeDesc = String(desc || errorCode).replace(/[<>&]/g, '');
+      mainWindow.loadURL(
+        `data:text/html;charset=utf-8,` +
+          encodeURIComponent(
+            `<body style="background:#090512;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center"><div><h1>YOSBROS ROYALE</h1><p>Failed to load: ${safeDesc}</p></div></body>`,
+          ),
+      );
     }
   });
 

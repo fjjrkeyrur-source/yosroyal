@@ -53,6 +53,7 @@ import {
   SquadFriendsScreen,
   TournamentsScreen,
 } from './components/MetaScreens';
+import { FpsCounter } from './components/FpsCounter';
 import { ModePickerModal } from './components/ModePickerModal';
 import { BattlePassScreen, LockerScreen, QuestsScreen, ShopScreen } from './components/ProgressionScreens';
 import { yosAudio } from './game/audio';
@@ -2441,6 +2442,8 @@ export default function App() {
           {toast}
         </div>
       )}
+      {/* Real Bottom-Right FPS Counter */}
+      <FpsCounter />
     </div>
   );
 }
