@@ -2,13 +2,18 @@
 
 const { app, BrowserWindow, globalShortcut, Menu } = require('electron');
 const http = require('http');
+const https = require('https');
 const fs = require('fs');
 const path = require('path');
 
-// Smooth WebGL/3D performance on Windows GPUs
+// Hardware acceleration for 3D/WebGL in Electron
 app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('enable-webgl');
 app.commandLine.appendSwitch('enable-accelerated-2d-canvas');
+
+const HOSTED_APP_URL =
+  process.env.YOS_APP_URL ||
+  'https://ais-pre-ji6mc3k4nsezkrjordwflo-731589647786.europe-west3.run.app';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -53,11 +58,32 @@ function startLocalStaticServer(webDir) {
     const server = http.createServer((req, res) => {
       try {
         const rawUrl = (req.url || '/').split('?')[0];
+
+        // Proxy /api requests to hosted backend so game endpoints work even in local mode
         if (rawUrl.startsWith('/api/')) {
-          res.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8' });
-          res.end(JSON.stringify({ ok: false, error: 'Offline desktop mode' }));
+          const target = new URL(req.url, HOSTED_APP_URL);
+          const proxyReq = https.request(
+            target,
+            {
+              method: req.method,
+              headers: {
+                ...req.headers,
+                host: target.host,
+              },
+            },
+            (proxyRes) => {
+              res.writeHead(proxyRes.statusCode || 200, proxyRes.headers);
+              proxyRes.pipe(res);
+            },
+          );
+          proxyReq.on('error', () => {
+            res.writeHead(502, { 'Content-Type': 'application/json; charset=utf-8' });
+            res.end(JSON.stringify({ ok: false, error: 'Remote backend unavailable' }));
+          });
+          req.pipe(proxyReq);
           return;
         }
+
         let decoded = decodeURIComponent(rawUrl);
         if (decoded === '/') decoded = '/index.html';
         const candidate = path.resolve(webDir, '.' + decoded);
@@ -71,7 +97,7 @@ function startLocalStaticServer(webDir) {
         fs.createReadStream(fileToSend).pipe(res);
       } catch {
         res.writeHead(500);
-        res.end('Internal Error');
+        res.end('Internal Server Error');
       }
     });
     server.on('error', reject);
@@ -82,11 +108,13 @@ function startLocalStaticServer(webDir) {
   });
 }
 
-function isAllowedOrigin(targetUrl, appOrigin) {
+function isAllowedNav(targetUrl, allowedOrigin) {
   try {
     const u = new URL(targetUrl);
     if (u.protocol === 'about:' || u.protocol === 'data:' || u.protocol === 'blob:') return true;
-    return u.origin === appOrigin;
+    if (u.origin === allowedOrigin) return true;
+    if (u.hostname.endsWith('google.com') || u.hostname.endsWith('firebaseapp.com')) return true;
+    return false;
   } catch {
     return false;
   }
@@ -96,17 +124,10 @@ async function createWindow() {
   Menu.setApplicationMenu(null);
 
   const webDir = resolveBundledWebDir();
-  let startUrl = process.env.YOS_APP_URL || '';
 
-  if (!startUrl && webDir) {
-    const started = await startLocalStaticServer(webDir);
-    localServer = started.server;
-    startUrl = started.url;
-  }
-  if (!startUrl) {
-    startUrl = 'https://ais-pre-ji6mc3k4nsezkrjordwflo-731589647786.europe-west3.run.app';
-  }
-
+  // Prefer hosted server for full online synchronization and live account save;
+  // Fall back to bundled offline static server if offline or unreachable
+  let startUrl = HOSTED_APP_URL;
   let allowedOrigin = new URL(startUrl).origin;
 
   mainWindow = new BrowserWindow({
@@ -125,17 +146,46 @@ async function createWindow() {
     },
   });
 
-  mainWindow.show();
-  mainWindow.focus();
+  // Strip 'Electron' and app name from User-Agent so Google OAuth doesn't block login with disallowed_useragent
+  const originalUa = mainWindow.webContents.getUserAgent();
+  const cleanUa = originalUa
+    .replace(/Electron\/[0-9\.]+\s?/g, '')
+    .replace(/yosbros[^\s]+\s?/gi, '');
+  mainWindow.webContents.setUserAgent(cleanUa);
 
-  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  // Allow Google Auth and Firebase popup windows
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (
+      url.includes('accounts.google.com') ||
+      url.includes('.firebaseapp.com') ||
+      url.includes('google.com')
+    ) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 520,
+          height: 680,
+          title: 'Google Sign In',
+          autoHideMenuBar: true,
+          webPreferences: {
+            contextIsolation: true,
+            nodeIntegration: false,
+            sandbox: true,
+          },
+        },
+      };
+    }
+    return { action: 'deny' };
+  });
+
   mainWindow.webContents.on('will-navigate', (event, navUrl) => {
-    if (!isAllowedOrigin(navUrl, allowedOrigin)) {
+    if (!isAllowedNav(navUrl, allowedOrigin)) {
       event.preventDefault();
     }
   });
 
-  mainWindow.webContents.on('did-fail-load', async (_e, errorCode, desc, _url, isMainFrame) => {
+  // If hosted server fails to load (e.g. offline), start and load local bundled game
+  mainWindow.webContents.on('did-fail-load', async (_e, errorCode, _desc, _url, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return;
     if (!localServer && webDir) {
       try {
@@ -145,23 +195,22 @@ async function createWindow() {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.loadURL(started.url);
         }
-        return;
       } catch {
-        // fall through to message
+        // keep existing error view
       }
-    }
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      const safeDesc = String(desc || errorCode).replace(/[<>&]/g, '');
-      mainWindow.loadURL(
-        `data:text/html;charset=utf-8,` +
-          encodeURIComponent(
-            `<body style="background:#090512;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center"><div><h1>YOSBROS ROYALE</h1><p>Failed to load: ${safeDesc}</p></div></body>`,
-          ),
-      );
     }
   });
 
-  await mainWindow.loadURL(startUrl);
+  try {
+    await mainWindow.loadURL(startUrl);
+  } catch {
+    if (webDir) {
+      const started = await startLocalStaticServer(webDir);
+      localServer = started.server;
+      allowedOrigin = new URL(started.url).origin;
+      await mainWindow.loadURL(started.url);
+    }
+  }
 
   globalShortcut.register('F11', () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
@@ -169,6 +218,15 @@ async function createWindow() {
     }
   });
 }
+
+// Clean User-Agent on all created windows (including Google OAuth popups)
+app.on('web-contents-created', (_event, contents) => {
+  const current = contents.getUserAgent();
+  const clean = current
+    .replace(/Electron\/[0-9\.]+\s?/g, '')
+    .replace(/yosbros[^\s]+\s?/gi, '');
+  contents.setUserAgent(clean);
+});
 
 app.whenReady().then(createWindow);
 

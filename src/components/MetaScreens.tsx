@@ -25,6 +25,7 @@ import { PRIME_TIER_STYLE, type PlayerEconomySnapshot } from '../game/primeApi';
 import { squadClient, SquadClientState } from '../game/squadClient';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
+import { exportSaveToCode, importSaveFromCode } from '../game/saveStore';
 import { GameModeId, GameSettings, PlayerSave } from '../game/types';
 
 export const RankedScreen: React.FC<{
@@ -1154,6 +1155,9 @@ export const SettingsScreen: React.FC<{
   onCloudSignOut?: () => void;
   isLocalTestEnv?: boolean;
   onTriggerLocalTestBan?: (banType: 'temporary' | 'permanent') => void;
+  save?: PlayerSave;
+  onImportSave?: (imported: PlayerSave) => void;
+  onToast?: (msg: string) => void;
 }> = ({
   settings,
   onChange,
@@ -1163,9 +1167,15 @@ export const SettingsScreen: React.FC<{
   onCloudSignOut,
   isLocalTestEnv,
   onTriggerLocalTestBan,
+  save,
+  onImportSave,
+  onToast,
 }) => {
   const lang = settings.language;
   const set = <K extends keyof GameSettings>(k: K, v: GameSettings[K]) => onChange({ ...settings, [k]: v });
+  const [importCodeInput, setImportCodeInput] = useState('');
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   return (
     <div className="fixed inset-0 z-20 pt-12 sm:pt-16 pb-2 sm:pb-6 px-2 sm:px-4 md:px-8 flex flex-col pointer-events-none">
@@ -1212,6 +1222,107 @@ export const SettingsScreen: React.FC<{
               )
             )}
           </div>
+
+          {/* Cross-Device / Desktop Account Sync Card */}
+          {save && (
+            <div className="md:col-span-2 p-4 rounded-xl bg-gradient-to-r from-amber-500/15 via-purple-500/15 to-sky-500/15 border border-amber-400/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-extrabold text-sm text-amber-300 flex items-center gap-1.5">
+                    <Link2 className="w-4 h-4 text-amber-300" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'مزامنة ونقل الحساب بين المتصفح وتطبيق الكمبيوتر (EXE)'
+                        : 'Sync Account between Web and Desktop App (EXE)'}
+                    </span>
+                  </div>
+                  <div className="text-purple-200/90 text-[11px] mt-0.5">
+                    {lang === 'ar'
+                      ? 'انسخ كود حسابك من المتصفح والصقه في تطبيق الكمبيوتر لنقل كامل سكناتك وعملاتك ومستواك فوراً وبدون أي تسجيل دخول.'
+                      : 'Copy account code from web and paste into desktop app to instantly restore your skins, coins, and progress.'}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const code = exportSaveToCode(save);
+                      if (code) {
+                        void navigator.clipboard?.writeText(code);
+                        setCopiedCode(true);
+                        onToast?.(
+                          lang === 'ar'
+                            ? 'تم نسخ كود الحساب للحافظة! الصقه في التطبيق'
+                            : 'Account code copied to clipboard!',
+                        );
+                        window.setTimeout(() => setCopiedCode(false), 2500);
+                      }
+                    }}
+                    className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-amber-400 text-[#090710] font-black hover:bg-amber-300 transition-colors"
+                  >
+                    {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>
+                      {copiedCode
+                        ? lang === 'ar'
+                          ? 'تم النسخ!'
+                          : 'Copied!'
+                        : lang === 'ar'
+                          ? 'نسخ كود حسابي'
+                          : 'Copy My Code'}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowImportBox((v) => !v)}
+                    className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/20 text-white font-bold transition-colors"
+                  >
+                    {showImportBox
+                      ? lang === 'ar'
+                        ? 'إغلاق'
+                        : 'Close'
+                      : lang === 'ar'
+                        ? 'استيراد حساب من كود'
+                        : 'Import Account'}
+                  </button>
+                </div>
+              </div>
+
+              {showImportBox && (
+                <div className="pt-2 border-t border-white/10 flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="text"
+                    value={importCodeInput}
+                    onChange={(e) => setImportCodeInput(e.target.value)}
+                    placeholder="YOS-SAVE-..."
+                    className="flex-1 px-3 py-2 rounded-lg bg-[#140529] border border-amber-400/40 text-white font-mono text-[11px] outline-none focus:border-amber-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!importCodeInput.trim()) return;
+                      const parsed = importSaveFromCode(importCodeInput.trim());
+                      if (parsed && onImportSave) {
+                        onImportSave(parsed);
+                        setImportCodeInput('');
+                        setShowImportBox(false);
+                      } else {
+                        onToast?.(
+                          lang === 'ar'
+                            ? 'الكود غير صحيح أو تالف.'
+                            : 'Invalid or corrupt account code.',
+                        );
+                      }
+                    }}
+                    className="px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#07130b] font-black shrink-0 transition-colors"
+                  >
+                    {lang === 'ar' ? 'تطبيق واستعادة الحساب' : 'Apply & Restore'}
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Mouse Cursor Visibility Guarantee */}
           <div className="md:col-span-2 p-4 rounded-xl bg-cyan-500/12 border border-cyan-400/40 flex flex-wrap items-center justify-between gap-3">

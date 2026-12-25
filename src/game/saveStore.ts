@@ -713,3 +713,44 @@ export function ensureOwnerAccountCosmetics(
     },
   };
 }
+
+export function exportSaveToCode(save: PlayerSave): string {
+  try {
+    const json = JSON.stringify(save);
+    return 'YOS-SAVE-' + btoa(encodeURIComponent(json));
+  } catch {
+    return '';
+  }
+}
+
+export function importSaveFromCode(code: string): PlayerSave | null {
+  try {
+    const trimmed = code.trim();
+    const payload = trimmed.startsWith('YOS-SAVE-') ? trimmed.slice('YOS-SAVE-'.length) : trimmed;
+    const json = decodeURIComponent(atob(payload));
+    const parsed = JSON.parse(json) as Partial<PlayerSave>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.id || !parsed.displayName) {
+      return null;
+    }
+    const base = createInitialSave();
+    return {
+      ...base,
+      ...parsed,
+      settings: {
+        ...base.settings,
+        ...(parsed.settings || {}),
+      },
+      stats: {
+        ...base.stats,
+        ...(parsed.stats || {}),
+      },
+      equipped: {
+        ...base.equipped,
+        ...(parsed.equipped || {}),
+      },
+      ownedCosmetics: Array.isArray(parsed.ownedCosmetics) ? parsed.ownedCosmetics : base.ownedCosmetics,
+    };
+  } catch {
+    return null;
+  }
+}

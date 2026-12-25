@@ -2174,6 +2174,13 @@ export default function App() {
               showToast(lang === 'ar' ? 'متاح في بيئة الاختبار المحلية فقط' : 'Local test environment only');
             }
           }}
+          save={save}
+          onImportSave={(imported) => {
+            setSave(imported);
+            persistSave(imported);
+            showToast(lang === 'ar' ? 'تم استيراد الحساب والبيانات بنجاح!' : 'Account imported successfully!');
+          }}
+          onToast={showToast}
         />
       )}
 
