@@ -27,7 +27,8 @@ xcopy /E /I /Y /Q "dist" "desktop\web" >nul
 
 cd /d "%~dp0"
 echo [3/4] Installing desktop builder dependencies...
-call npm install
+set CSC_IDENTITY_AUTO_DISCOVERY=false
+call npm install --legacy-peer-deps --no-audit --no-fund
 if errorlevel 1 (
   echo [ERROR] Failed to install Electron dependencies.
   pause

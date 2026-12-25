@@ -2,11 +2,12 @@
   "name": "yosbros-royale-desktop",
   "productName": "YOSBROS ROYALE",
   "version": "1.0.0",
+  "author": "YOSBROS",
   "description": "YOSBROS ROYALE — Windows Desktop Edition",
   "main": "main.cjs",
   "scripts": {
     "start": "electron .",
-    "dist:win": "electron-builder --win nsis portable"
+    "dist:win": "electron-builder --win nsis portable --x64 --publish never"
   },
   "devDependencies": {
     "electron": "^33.2.0",
@@ -15,6 +16,7 @@
   "build": {
     "appId": "com.yosbros.royale",
     "productName": "YOSBROS ROYALE",
+    "asar": true,
     "directories": {
       "output": "release"
     },
@@ -23,6 +25,7 @@
       "web/**"
     ],
     "win": {
+      "signAndEditExecutable": false,
       "target": [
         {
           "target": "nsis",
@@ -32,14 +35,17 @@
           "target": "portable",
           "arch": ["x64"]
         }
-      ],
-      "artifactName": "${productName}-${version}-${target}.${ext}"
+      ]
     },
     "nsis": {
+      "artifactName": "YOSBROS-ROYALE-Setup.exe",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
+    },
+    "portable": {
+      "artifactName": "YOSBROS-ROYALE-Portable.exe"
     }
   }
 }

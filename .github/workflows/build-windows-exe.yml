@@ -9,18 +9,21 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
 
       - name: Install web dependencies & build
+        shell: pwsh
         run: |
-          npm install
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm run build
 
       - name: Copy built web assets to desktop/web
@@ -29,10 +32,11 @@ jobs:
           if (Test-Path desktop/web) { Remove-Item -Recurse -Force desktop/web }
           Copy-Item -Recurse dist desktop/web
 
-      - name: Build Windows EXE (Installer + Portable)
+      - name: Install desktop dependencies & build Windows EXE
         working-directory: desktop
+        shell: pwsh
         run: |
-          npm install
+          npm install --legacy-peer-deps --no-audit --no-fund
           npm run dist:win
 
       - name: Upload Windows EXE Artifacts
@@ -40,3 +44,4 @@ jobs:
         with:
           name: YOSBROS-ROYALE-Windows-EXE
           path: desktop/release/*.exe
+          if-no-files-found: error
