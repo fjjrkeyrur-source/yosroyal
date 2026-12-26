@@ -10,6 +10,16 @@ import {
   WeaponCategory,
 } from './types';
 import { VAULT_50_MAP } from './vault50Catalog';
+import {
+  animateItachiRig,
+  buildItachiHeroRig,
+  type ItachiRigRefs,
+} from './itachiModel';
+import {
+  animateNarutoRig,
+  buildNarutoHeroRig,
+  type NarutoRigRefs,
+} from './narutoModel';
 
 export type CharacterStance = 'stand' | 'crouch' | 'prone' | 'slide' | 'swim' | 'mantle';
 
@@ -58,7 +68,24 @@ export type StudioAnimMode =
   | 'yos_dance'
   | 'king_victory'
   | 'god_mode_transform'
-  | 'five_style_showcase';
+  | 'five_style_showcase'
+  | 'itachi_idle'
+  | 'itachi_crow_walk'
+  | 'itachi_shadow_run'
+  | 'itachi_sharingan'
+  | 'itachi_crows'
+  | 'itachi_genjutsu'
+  | 'itachi_susanoo'
+  | 'itachi_victory'
+  | 'itachi_transform'
+  | 'naruto_idle'
+  | 'naruto_walk'
+  | 'naruto_run'
+  | 'naruto_rasengan'
+  | 'naruto_sage'
+  | 'naruto_kurama'
+  | 'naruto_baryon'
+  | 'naruto_victory';
 
 export interface FaceRig {
   leftBrow: THREE.Mesh;
@@ -81,6 +108,7 @@ export interface HeroRig {
   leftLeg: THREE.Group;
   rightLeg: THREE.Group;
   weaponMount: THREE.Group;
+  weaponCategory?: WeaponCategory | 'melee';
   gliderMesh: THREE.Group;
   backblingMount: THREE.Group;
   hitMaterials: THREE.MeshStandardMaterial[];
@@ -218,6 +246,12 @@ export interface HeroRig {
   hoodEyeMat?: THREE.MeshBasicMaterial | null;
   // BAN ZERO — THE UNBANNED LEGEND Exclusive handles
   isBanZero?: boolean;
+  // ITACHI UCHIHA — THE SHARINGAN GOD (ULTRA SECRET MYTHIC) handles
+  isItachi?: boolean;
+  itachiRefs?: ItachiRigRefs | null;
+  // NARUTO UZUMAKI — NINE-TAILS LEGEND (3 TRANSFORMATIONS) handles
+  isNaruto?: boolean;
+  narutoRefs?: NarutoRigRefs | null;
   banZeroVariant?: 'banzero_original' | 'banzero_godmode' | 'banzero_shadow';
   banZeroCoreMesh?: THREE.Mesh | null;
   banZeroCoreRing?: THREE.Mesh | null;
@@ -3687,6 +3721,28 @@ function getCharacterBlueprint(
         jacketRough: p.rough,
       };
     }
+    case 'skin_crimson_fang':
+      return {
+        skin: '#9d6245',
+        hair: '#141319',
+        iris: '#a855f7',
+        jacket: '#eef2f6',
+        pants: '#edf1f5',
+        vest: '#b91c2b',
+        gear: '#12151c',
+        accent: '#4dff3d',
+        helmetColor: '#101218',
+        headgear: 'cap',
+        shoulderStyle: 'heavy',
+        maskDefault: 'none',
+        hairDefault: 'short',
+        capeColor: null,
+        hasChestCore: false,
+        hasGlowingTrim: false,
+        defaultExpression: 'focused',
+        jacketMetal: 0.24,
+        jacketRough: 0.42,
+      };
     default:
       return {
         skin: '#d49d7e',
@@ -4825,6 +4881,134 @@ function addShoulderArmor(
   }
 }
 
+let cachedCrimsonFangTex: {
+  hexKneeTex: THREE.CanvasTexture;
+  skullMaskTex: THREE.CanvasTexture;
+  goldYBuckleTex: THREE.CanvasTexture;
+} | null = null;
+
+function getCrimsonFangTextures() {
+  if (cachedCrimsonFangTex) return cachedCrimsonFangTex;
+
+  // 1. Hexagonal tactical carbon-pearl weave for knee pads
+  const kneeCanvas = document.createElement('canvas');
+  kneeCanvas.width = 256;
+  kneeCanvas.height = 256;
+  const kctx = kneeCanvas.getContext('2d')!;
+  kctx.fillStyle = '#dde3ea';
+  kctx.fillRect(0, 0, 256, 256);
+  kctx.strokeStyle = '#9aa6b5';
+  kctx.lineWidth = 3;
+  const r = 16;
+  const h = Math.sin(Math.PI / 3) * r;
+  for (let row = -1; row < 20; row++) {
+    for (let col = -1; col < 14; col++) {
+      const cx = col * r * 3 + (row % 2 ? r * 1.5 : 0);
+      const cy = row * h;
+      kctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const a = (Math.PI / 3) * i;
+        const px = cx + Math.cos(a) * (r - 2);
+        const py = cy + Math.sin(a) * (r - 2);
+        if (i === 0) kctx.moveTo(px, py);
+        else kctx.lineTo(px, py);
+      }
+      kctx.closePath();
+      kctx.fillStyle = (row + col) % 2 === 0 ? '#e8edf2' : '#cfd7e2';
+      kctx.fill();
+      kctx.stroke();
+    }
+  }
+  const hexKneeTex = new THREE.CanvasTexture(kneeCanvas);
+  hexKneeTex.colorSpace = THREE.SRGBColorSpace;
+  hexKneeTex.wrapS = THREE.RepeatWrapping;
+  hexKneeTex.wrapT = THREE.RepeatWrapping;
+
+  // 2. Crisp cyber skull mask with neon-lime grinning teeth & side fangs
+  const maskCanvas = document.createElement('canvas');
+  maskCanvas.width = 256;
+  maskCanvas.height = 192;
+  const mctx = maskCanvas.getContext('2d')!;
+  mctx.fillStyle = '#0d1014';
+  mctx.fillRect(0, 0, 256, 192);
+  // Dark emerald sculpted skull cheek zone
+  const grad = mctx.createRadialGradient(128, 72, 16, 128, 86, 118);
+  grad.addColorStop(0, '#1f5e2c');
+  grad.addColorStop(0.65, '#12331b');
+  grad.addColorStop(1, '#0b0e12');
+  mctx.fillStyle = grad;
+  mctx.beginPath();
+  mctx.ellipse(128, 78, 96, 62, 0, 0, Math.PI * 2);
+  mctx.fill();
+  // Skull nasal cavity
+  mctx.fillStyle = '#050806';
+  mctx.beginPath();
+  mctx.moveTo(128, 36);
+  mctx.lineTo(148, 78);
+  mctx.lineTo(132, 74);
+  mctx.lineTo(128, 84);
+  mctx.lineTo(124, 74);
+  mctx.lineTo(108, 78);
+  mctx.closePath();
+  mctx.fill();
+  // Neon-lime jaw grin plate
+  mctx.fillStyle = '#4dff3d';
+  mctx.shadowColor = '#3dff2b';
+  mctx.shadowBlur = 14;
+  mctx.beginPath();
+  mctx.roundRect(62, 116, 132, 42, 10);
+  mctx.fill();
+  mctx.shadowBlur = 0;
+  // Dark teeth slits
+  mctx.fillStyle = '#0b190d';
+  for (let i = 0; i < 6; i++) {
+    mctx.fillRect(78 + i * 18, 120, 4, 34);
+  }
+  mctx.fillRect(68, 136, 120, 4);
+  // Flaring toxic side fangs
+  mctx.strokeStyle = '#6dff57';
+  mctx.lineWidth = 9;
+  mctx.lineCap = 'round';
+  mctx.beginPath();
+  mctx.moveTo(64, 124);
+  mctx.lineTo(28, 86);
+  mctx.moveTo(192, 124);
+  mctx.lineTo(228, 86);
+  mctx.stroke();
+  const skullMaskTex = new THREE.CanvasTexture(maskCanvas);
+  skullMaskTex.colorSpace = THREE.SRGBColorSpace;
+
+  // 3. Brushed gold square belt buckle with crisp black Y emblem
+  const buckleCanvas = document.createElement('canvas');
+  buckleCanvas.width = 128;
+  buckleCanvas.height = 128;
+  const bctx = buckleCanvas.getContext('2d')!;
+  const bg = bctx.createLinearGradient(0, 0, 128, 128);
+  bg.addColorStop(0, '#facc15');
+  bg.addColorStop(0.5, '#d49a24');
+  bg.addColorStop(1, '#fde047');
+  bctx.fillStyle = bg;
+  bctx.fillRect(0, 0, 128, 128);
+  bctx.strokeStyle = '#63430c';
+  bctx.lineWidth = 10;
+  bctx.strokeRect(8, 8, 112, 112);
+  bctx.strokeStyle = '#111319';
+  bctx.lineWidth = 14;
+  bctx.lineCap = 'square';
+  bctx.beginPath();
+  bctx.moveTo(36, 30);
+  bctx.lineTo(64, 68);
+  bctx.lineTo(92, 30);
+  bctx.moveTo(64, 68);
+  bctx.lineTo(64, 102);
+  bctx.stroke();
+  const goldYBuckleTex = new THREE.CanvasTexture(buckleCanvas);
+  goldYBuckleTex.colorSpace = THREE.SRGBColorSpace;
+
+  cachedCrimsonFangTex = { hexKneeTex, skullMaskTex, goldYBuckleTex };
+  return cachedCrimsonFangTex;
+}
+
 export function createHeroRig(opts: {
   skinId: string;
   pickaxeId?: string;
@@ -4834,11 +5018,36 @@ export function createHeroRig(opts: {
   showShadow?: boolean;
   isBot?: boolean;
   custom?: CharacterCustomization;
+  _skipMix?: boolean;
 }): HeroRig {
+  const custom = opts.custom ?? {};
+  if (!opts._skipMix) {
+    const baseTopId =
+      custom.mixTopSkinId && COSMETIC_MAP[custom.mixTopSkinId] ? custom.mixTopSkinId : opts.skinId;
+    const headId =
+      custom.mixHeadSkinId && COSMETIC_MAP[custom.mixHeadSkinId] ? custom.mixHeadSkinId : opts.skinId;
+    const pantsId =
+      custom.mixPantsSkinId && COSMETIC_MAP[custom.mixPantsSkinId] ? custom.mixPantsSkinId : opts.skinId;
+    const shoesId =
+      custom.mixShoesSkinId && COSMETIC_MAP[custom.mixShoesSkinId] ? custom.mixShoesSkinId : opts.skinId;
+    const needsMix =
+      baseTopId !== opts.skinId ||
+      headId !== baseTopId ||
+      pantsId !== baseTopId ||
+      shoesId !== baseTopId;
+    if (needsMix) {
+      return createMixedHeroRig(opts, baseTopId, headId, pantsId, shoesId);
+    }
+  }
+  if (opts.skinId === 'skin_itachi') {
+    return buildItachiHeroRig(opts);
+  }
+  if (opts.skinId === 'skin_naruto') {
+    return buildNarutoHeroRig(opts);
+  }
   const skin = COSMETIC_MAP[opts.skinId] ?? COSMETIC_MAP.skin_nova_vibe;
   const back = COSMETIC_MAP[opts.backblingId ?? 'back_wings_mini'] ?? COSMETIC_MAP.back_wings_mini;
   const glider = COSMETIC_MAP[opts.gliderId ?? 'glider_comet'] ?? COSMETIC_MAP.glider_comet;
-  const custom = opts.custom ?? {};
   const bp = getCharacterBlueprint(opts.skinId, skin.primaryColor, skin.accentColor, custom);
 
   const vaultDef = VAULT_50_MAP[opts.skinId];
@@ -4896,6 +5105,8 @@ export function createHeroRig(opts: {
   const isYoskiroQueen = opts.skinId === 'skin_yoskiro_queen';
   const isYoskiro = isYoskiroMale || isYoskiroQueen;
   const isHipHop = opts.skinId === 'skin_hiphop_legend';
+  const isCrimsonFang = opts.skinId === 'skin_crimson_fang';
+  const cfTex = isCrimsonFang ? getCrimsonFangTextures() : null;
   const hhPbr = isHipHop ? getHipHopPbr() : null;
   const rawHhVar = custom.skinStyleVariant;
   const hiphopVariant: HipHopVariantId =
@@ -5784,7 +5995,7 @@ export function createHeroRig(opts: {
     thigh.castShadow = true;
     leg.add(thigh);
 
-    if (!isYoskiroQueen && !isHipHop) {
+    if (!isYoskiroQueen && !isHipHop && !isCrimsonFang) {
       const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.16, 0.13), isSkeletonGod ? pouchMat : vestMat);
       pocket.position.set(side * 0.1, -0.28, 0);
       leg.add(pocket);
@@ -5802,7 +6013,7 @@ export function createHeroRig(opts: {
       leg.add(hipRing, thighPlate, pocketFlap);
     }
 
-    if (!isHipHop) {
+    if (!isHipHop && !isCrimsonFang) {
       const knee = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.145, 0.145), isSkeletonGod ? helmetMat : gearMat);
       knee.position.set(0, -0.46, 0.052);
       leg.add(knee);
@@ -5842,7 +6053,7 @@ export function createHeroRig(opts: {
     }
 
     const bootScale = bootStyle === 'armored' ? 1.16 : bootStyle === 'stealth' ? 0.92 : 1.0;
-    if (!isHipHop) {
+    if (!isHipHop && !isCrimsonFang) {
       const bootShaft = new THREE.Mesh(
         new THREE.CylinderGeometry(0.088 * bootScale, 0.09 * bootScale, bootStyle === 'armored' ? 0.24 : 0.19, 12),
         isSkeletonGod ? helmetMat : bootStyle === 'stealth' ? vestMat : gearMat,
@@ -6225,6 +6436,126 @@ export function createHeroRig(opts: {
       leg.add(vThighPlate, vKneeShield, vShinGreave, vShinGlow, vBootRim);
     }
 
+    if (isCrimsonFang && cfTex) {
+      const cfWhiteCeramic = new THREE.MeshPhysicalMaterial({
+        color: '#f1f5f9',
+        roughness: 0.34,
+        metalness: 0.18,
+        clearcoat: 0.45,
+        clearcoatRoughness: 0.25,
+      });
+      const cfCrimsonMat = new THREE.MeshPhysicalMaterial({
+        color: '#c81e2f',
+        roughness: 0.36,
+        metalness: 0.32,
+        clearcoat: 0.35,
+      });
+      const cfCrimsonGlow = new THREE.MeshStandardMaterial({
+        color: '#ef4444',
+        emissive: new THREE.Color('#dc2626'),
+        emissiveIntensity: 0.75,
+        roughness: 0.25,
+        metalness: 0.4,
+      });
+      const cfSlateMetal = new THREE.MeshStandardMaterial({
+        color: '#94a3b8',
+        roughness: 0.32,
+        metalness: 0.72,
+      });
+      const cfSoleBlack = new THREE.MeshStandardMaterial({
+        color: '#101319',
+        roughness: 0.85,
+        metalness: 0.08,
+      });
+      const cfGoldMat = new THREE.MeshStandardMaterial({
+        color: '#f5b921',
+        roughness: 0.22,
+        metalness: 0.94,
+      });
+      const cfHexKneeMat = new THREE.MeshStandardMaterial({
+        map: cfTex.hexKneeTex,
+        roughness: 0.55,
+        metalness: 0.18,
+      });
+
+      // Fitted Crimson Thigh Straps
+      const thighStrap = new THREE.Mesh(new THREE.TorusGeometry(0.111, 0.015, 8, 22), cfCrimsonMat);
+      thighStrap.rotation.x = Math.PI / 2;
+      thighStrap.position.set(0, -0.34, 0);
+      thighStrap.scale.set(1.03, 1.0, 1.0);
+
+      // Sleek Outer-Thigh Stabilizer Armor Holster + Crimson LED + Tucked Conduit Ribbon
+      const holsterPlate = new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.155, 0.058), cfWhiteCeramic);
+      holsterPlate.position.set(side * 0.086, -0.25, 0.072);
+      holsterPlate.rotation.y = side * 0.26;
+      const holsterCap = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.036, 0.064), cfSlateMetal);
+      holsterCap.position.set(side * 0.086, -0.175, 0.072);
+      holsterCap.rotation.y = side * 0.26;
+      const holsterLed = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, 0.012), cfCrimsonGlow);
+      holsterLed.position.set(side * 0.086, -0.215, 0.104);
+      // Clean tucked hydraulic accent conduit along outer leg
+      const cableCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.118, -0.31, 0.052),
+        new THREE.Vector3(side * 0.132, -0.46, 0.032),
+        new THREE.Vector3(side * 0.106, -0.62, 0.04),
+      ]);
+      const legConduit = new THREE.Mesh(new THREE.TubeGeometry(cableCurve, 12, 0.01, 6, false), cfCrimsonMat);
+      const conduitPin = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.028, 0.026), cfSlateMetal);
+      conduitPin.position.set(side * 0.106, -0.62, 0.04);
+
+      // Sculpted Hex-Weave Pearl-Grey Padded Knee Armor + Titanium Rim
+      const kneeOuterRim = new THREE.Mesh(new THREE.TorusGeometry(0.084, 0.013, 8, 18), cfSlateMetal);
+      kneeOuterRim.position.set(0, -0.465, 0.088);
+      kneeOuterRim.scale.set(0.95, 1.05, 0.6);
+      const kneeHexPad = new THREE.Mesh(new THREE.SphereGeometry(0.082, 16, 14), cfHexKneeMat);
+      kneeHexPad.scale.set(0.92, 1.06, 0.56);
+      kneeHexPad.position.set(0, -0.465, 0.09);
+
+      // Slim lower shin crimson rib trim
+      const shinStrip = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.21, 0.02), cfCrimsonMat);
+      shinStrip.position.set(side * 0.072, -0.67, 0.045);
+
+      // Metallic Grey Ankle Collar
+      const ankleCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.096, 0.102, 0.078, 18), cfSlateMetal);
+      ankleCollar.position.set(0, -0.79, 0.004);
+
+      // Upgraded High-Top Futuristic Pearl-White Tactical Boots + Black Chunky Sole + Gold Heel Clip
+      const bootGroup = new THREE.Group();
+      bootGroup.position.set(0, -0.84, 0.01);
+      const bootUpper = new THREE.Mesh(new THREE.BoxGeometry(0.162, 0.125, 0.285), cfWhiteCeramic);
+      bootUpper.position.set(0, -0.07, 0.022);
+      bootUpper.castShadow = true;
+      const bootToe = new THREE.Mesh(new THREE.SphereGeometry(0.086, 16, 12), cfWhiteCeramic);
+      bootToe.scale.set(0.96, 0.72, 1.18);
+      bootToe.position.set(0, -0.082, 0.132);
+      const bootMidStripe = new THREE.Mesh(new THREE.BoxGeometry(0.168, 0.022, 0.305), cfSlateMetal);
+      bootMidStripe.position.set(0, -0.122, 0.036);
+      const bootSole = new THREE.Mesh(new THREE.BoxGeometry(0.174, 0.044, 0.328), cfSoleBlack);
+      bootSole.position.set(0, -0.15, 0.042);
+      const bootToeSole = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.088, 0.044, 16), cfSoleBlack);
+      bootToeSole.position.set(0, -0.15, 0.145);
+      // Brushed Gold Heel Emblem Tab
+      const heelTab = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.042, 0.032), cfGoldMat);
+      heelTab.position.set(side * 0.068, -0.062, -0.085);
+      const heelRearClip = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.028, 0.032), cfCrimsonMat);
+      heelRearClip.position.set(0, -0.105, -0.122);
+      bootGroup.add(bootUpper, bootToe, bootMidStripe, bootSole, bootToeSole, heelTab, heelRearClip);
+
+      leg.add(
+        thighStrap,
+        holsterPlate,
+        holsterCap,
+        holsterLed,
+        legConduit,
+        conduitPin,
+        kneeOuterRim,
+        kneeHexPad,
+        shinStrip,
+        ankleCollar,
+        bootGroup,
+      );
+    }
+
     return leg;
   };
 
@@ -6236,6 +6567,7 @@ export function createHeroRig(opts: {
   const pelvis = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.2, 0.265), pantsMat);
   pelvis.position.y = 0.04;
   pelvis.castShadow = true;
+  pelvis.userData.isPelvis = true;
   body.add(pelvis);
 
   const dutyBelt = new THREE.Mesh(new THREE.BoxGeometry(0.455, 0.078, 0.29), isSkeletonGod ? helmetMat : gearMat);
@@ -6349,6 +6681,23 @@ export function createHeroRig(opts: {
     const vBuckleCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.032, 0), emissiveMat);
     vBuckleCore.position.set(0, 0.12, 0.184);
     body.add(vBelt, vBeltTrim, vBuckle, vBuckleCore);
+  } else if (isCrimsonFang && cfTex) {
+    // Sleek dark utility belt + Brushed Metallic Gold Square Buckle with Black 'Y' Emblem
+    const cfBelt = new THREE.Mesh(
+      new THREE.BoxGeometry(0.47, 0.072, 0.305),
+      new THREE.MeshStandardMaterial({ color: '#141720', roughness: 0.65, metalness: 0.2 }),
+    );
+    cfBelt.position.y = 0.122;
+    const cfBucklePlate = new THREE.Mesh(
+      new THREE.BoxGeometry(0.112, 0.096, 0.036),
+      new THREE.MeshStandardMaterial({
+        map: cfTex.goldYBuckleTex,
+        roughness: 0.22,
+        metalness: 0.88,
+      }),
+    );
+    cfBucklePlate.position.set(0, 0.122, 0.165);
+    body.add(cfBelt, cfBucklePlate);
   }
   let hiphopWaistChain: THREE.Group | null = null;
   let hiphopStrapL: THREE.Mesh | null = null;
@@ -6448,11 +6797,120 @@ export function createHeroRig(opts: {
   torso.castShadow = true;
   body.add(torso);
 
-  if (!isYoskiroQueen) {
+  if (!isYoskiroQueen && !isCrimsonFang) {
     const plateCarrier = new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.42, 0.302), vestMat);
     plateCarrier.position.y = 0.44;
     plateCarrier.castShadow = true;
     body.add(plateCarrier);
+  }
+
+  if (isCrimsonFang) {
+    // UPGRADED CRIMSON BALLISTIC VEST + WHITE V-COLLAR + VIOLET CHEST OPTIC + SLING + DUAL SMG MAGS
+    const cfVestMat = new THREE.MeshPhysicalMaterial({
+      color: '#b91c2b',
+      roughness: 0.36,
+      metalness: 0.28,
+      clearcoat: 0.32,
+    });
+    const cfWhiteTrim = new THREE.MeshPhysicalMaterial({
+      color: '#f1f5f9',
+      roughness: 0.34,
+      metalness: 0.18,
+      clearcoat: 0.45,
+    });
+    const cfDarkGear = new THREE.MeshStandardMaterial({
+      color: '#11141b',
+      roughness: 0.68,
+      metalness: 0.22,
+    });
+    const cfPurpleCore = new THREE.MeshStandardMaterial({
+      color: '#a855f7',
+      emissive: new THREE.Color('#7c3aed'),
+      emissiveIntensity: 1.9,
+      roughness: 0.14,
+      metalness: 0.35,
+    });
+
+    // Main sculpted athletic ballistic vest
+    const vestCore = new THREE.Mesh(new THREE.BoxGeometry(0.445, 0.445, 0.308), cfVestMat);
+    vestCore.position.set(0, 0.445, 0);
+    vestCore.castShadow = true;
+    const chestPlateFront = new THREE.Mesh(new THREE.BoxGeometry(0.39, 0.24, 0.036), cfVestMat);
+    chestPlateFront.position.set(0, 0.515, 0.156);
+    const sideCarbonL = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.36, 0.26), cfDarkGear);
+    sideCarbonL.position.set(-0.222, 0.425, 0);
+    const sideCarbonR = sideCarbonL.clone();
+    sideCarbonR.position.x = 0.222;
+    const hemTrim = new THREE.Mesh(new THREE.BoxGeometry(0.452, 0.034, 0.314), cfWhiteTrim);
+    hemTrim.position.set(0, 0.225, 0);
+
+    // Crisp pearl-white V-collar framing neckline
+    const vCollarL = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.185, 0.04), cfWhiteTrim);
+    vCollarL.position.set(-0.068, 0.625, 0.158);
+    vCollarL.rotation.z = 0.56;
+    const vCollarR = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.185, 0.04), cfWhiteTrim);
+    vCollarR.position.set(0.068, 0.625, 0.158);
+    vCollarR.rotation.z = -0.56;
+
+    // Upper-right Violet Optical Chest Sensor Core
+    const opticRing = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.048, 0.032, 20), cfDarkGear);
+    opticRing.rotation.x = Math.PI / 2;
+    opticRing.position.set(-0.095, 0.525, 0.175);
+    const opticLens = new THREE.Mesh(new THREE.SphereGeometry(0.034, 16, 12), cfPurpleCore);
+    opticLens.scale.set(1, 1, 0.55);
+    opticLens.position.set(-0.095, 0.525, 0.186);
+
+    // White Chevron Patch on Upper Right Rib
+    const patchBg = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.068, 0.018), cfWhiteTrim);
+    patchBg.position.set(-0.155, 0.44, 0.172);
+    const chevL = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.032, 0.022), cfVestMat);
+    chevL.position.set(-0.163, 0.438, 0.175);
+    chevL.rotation.z = 0.58;
+    const chevR = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.032, 0.022), cfVestMat);
+    chevR.position.set(-0.147, 0.438, 0.175);
+    chevR.rotation.z = -0.58;
+
+    // Diagonal Black Tactical Sling Strap
+    const sling = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.52, 0.026), cfDarkGear);
+    sling.position.set(-0.01, 0.49, 0.176);
+    sling.rotation.z = 0.92;
+
+    // Twin Matte-Black Tactical SMG Magazines slotted cleanly on front belly pouches
+    for (const mx of [-0.075, 0.005]) {
+      const mag = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.135, 0.044), cfDarkGear);
+      mag.position.set(mx, 0.27, 0.174);
+      mag.rotation.z = mx < 0 ? 0.08 : -0.04;
+      const magTip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.016, 0.048), cfWhiteTrim);
+      magTip.position.set(mx, 0.335, 0.174);
+      body.add(mag, magTip);
+    }
+
+    // Sleek 360° Rear Tactical Spine Pack
+    const backPack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.32, 0.056), cfWhiteTrim);
+    backPack.position.set(0, 0.47, -0.172);
+    const backSpine = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.28, 0.068), cfDarkGear);
+    backSpine.position.set(0, 0.47, -0.176);
+    const backGlow = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.018), cfPurpleCore);
+    backGlow.position.set(0, 0.49, -0.208);
+
+    body.add(
+      vestCore,
+      chestPlateFront,
+      sideCarbonL,
+      sideCarbonR,
+      hemTrim,
+      vCollarL,
+      vCollarR,
+      opticRing,
+      opticLens,
+      patchBg,
+      chevL,
+      chevR,
+      sling,
+      backPack,
+      backSpine,
+      backGlow,
+    );
   }
 
   if (isSkeletonGod) {
@@ -8803,6 +9261,101 @@ export function createHeroRig(opts: {
       }
       head.add(crownHalo);
       group.userData.hiphopCrownHalo = crownHalo;
+    } else if (isCrimsonFang && cfTex) {
+      // UPGRADED CRIMSON FANG HEAD: Backward Matte-Black Tactical Cap + 5-LED Visor Rail + Glowing Violet Eyes + Neon-Lime Skull Fang Mask
+      const cfCapMat = new THREE.MeshStandardMaterial({
+        color: '#11141b',
+        roughness: 0.72,
+        metalness: 0.18,
+      });
+      const cfLedMat = new THREE.MeshBasicMaterial({ color: '#e2e8f0' });
+      const cfVioletEye = new THREE.MeshBasicMaterial({ color: '#b47cff' });
+      const cfLimeGlow = new THREE.MeshStandardMaterial({
+        color: '#5eff3a',
+        emissive: new THREE.Color('#39e51d'),
+        emissiveIntensity: 1.95,
+        roughness: 0.22,
+        metalness: 0.3,
+      });
+      const cfMaskMat = new THREE.MeshStandardMaterial({
+        map: cfTex.skullMaskTex,
+        roughness: 0.44,
+        metalness: 0.26,
+      });
+
+      // Backward cap dome + curved rear brim + temple ear comms
+      const capDome = new THREE.Mesh(
+        new THREE.SphereGeometry(0.168, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
+        cfCapMat,
+      );
+      capDome.scale.set(0.95, 1.02, 1.06);
+      capDome.position.set(0, 0.215, -0.014);
+      capDome.rotation.x = -0.14;
+      const rearBrim = new THREE.Mesh(new THREE.BoxGeometry(0.175, 0.022, 0.115), cfCapMat);
+      rearBrim.position.set(0, 0.212, -0.175);
+      rearBrim.rotation.x = 0.22;
+
+      for (const s of [-1, 1] as const) {
+        const earPod = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.034, 14), cfCapMat);
+        earPod.rotation.z = Math.PI / 2;
+        earPod.position.set(s * 0.15, 0.205, -0.01);
+        head.add(earPod);
+      }
+
+      // Horizontal Forehead Cyber-Visor Rail with 5 Glowing LED Pips
+      const visorRail = new THREE.Mesh(new THREE.BoxGeometry(0.285, 0.044, 0.056), cfCapMat);
+      visorRail.position.set(0, 0.232, 0.132);
+      const visorTrim = new THREE.Mesh(
+        new THREE.BoxGeometry(0.292, 0.008, 0.06),
+        new THREE.MeshStandardMaterial({ color: '#475569', roughness: 0.35, metalness: 0.78 }),
+      );
+      visorTrim.position.set(0, 0.254, 0.132);
+      for (let i = 0; i < 5; i++) {
+        const pip = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 8), cfLedMat);
+        pip.position.set(-0.064 + i * 0.032, 0.232, 0.162);
+        head.add(pip);
+      }
+
+      // Fierce Glowing Violet Eyes + Dark Sculpted Brows
+      for (const s of [-1, 1] as const) {
+        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.015, 0.028), cfCapMat);
+        brow.position.set(s * 0.052, 0.202, 0.146);
+        brow.rotation.z = s * -0.18;
+        const eye = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.019, 0.018), cfVioletEye);
+        eye.position.set(s * 0.052, 0.178, 0.152);
+        eye.rotation.z = s * -0.1;
+        head.add(brow, eye);
+      }
+
+      // Curved Sculpted Cyber-Skull Respirator Mask + 3D Glowing Neon-Lime Jaw & Fangs
+      const maskShell = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.145, 0.122, 0.145, 22, 1, false, -Math.PI * 0.42, Math.PI * 0.84),
+        cfMaskMat,
+      );
+      maskShell.position.set(0, 0.095, 0.028);
+      maskShell.scale.set(1.0, 1.0, 1.04);
+
+      const chinCap = new THREE.Mesh(new THREE.SphereGeometry(0.118, 16, 12), cfCapMat);
+      chinCap.scale.set(1.05, 0.45, 0.96);
+      chinCap.position.set(0, 0.028, 0.042);
+
+      // 3D Glowing Neon-Lime Jaw Grill Bar + Side Fangs
+      const jawBar = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.028, 0.028), cfLimeGlow);
+      jawBar.position.set(0, 0.072, 0.164);
+      for (let t = -2; t <= 2; t++) {
+        const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.032, 0.034), cfCapMat);
+        tooth.position.set(t * 0.024, 0.072, 0.165);
+        head.add(tooth);
+      }
+      for (const s of [-1, 1] as const) {
+        const fang = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.088, 0.024), cfLimeGlow);
+        fang.position.set(s * 0.092, 0.098, 0.138);
+        fang.rotation.z = s * 0.62;
+        fang.rotation.y = s * 0.48;
+        head.add(fang);
+      }
+
+      head.add(capDome, rearBrim, visorRail, visorTrim, maskShell, chinCap, jawBar);
     } else if (bp.headgear === 'cyber_helm') {
       const shell = new THREE.Mesh(new THREE.SphereGeometry(0.178, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.6), helmetMat);
       shell.position.set(0, 0.205, -0.008);
@@ -9941,6 +10494,48 @@ export function createHeroRig(opts: {
       arm.add(thumbClaw);
     }
 
+    if (isCrimsonFang) {
+      // Sculpted Pearl-White Ceramic Shoulder Pauldron + 3 Glowing Crimson Kinetic Vent Slashes + Dark Wrist Cuff
+      const cfWhiteP = new THREE.MeshPhysicalMaterial({
+        color: '#f1f5f9',
+        roughness: 0.32,
+        metalness: 0.2,
+        clearcoat: 0.48,
+      });
+      const cfCrimsonSlash = new THREE.MeshStandardMaterial({
+        color: '#dc2626',
+        emissive: new THREE.Color('#b91c1c'),
+        emissiveIntensity: 0.65,
+        roughness: 0.28,
+        metalness: 0.38,
+      });
+      const cfWristDark = new THREE.MeshStandardMaterial({
+        color: '#11141b',
+        roughness: 0.72,
+        metalness: 0.22,
+      });
+      const pauldron = new THREE.Mesh(new THREE.SphereGeometry(0.142, 20, 14), cfWhiteP);
+      pauldron.scale.set(0.95, 1.08, 0.96);
+      pauldron.position.set(side * 0.032, -0.02, 0);
+      pauldron.castShadow = true;
+      const pauldronRim = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.015, 8, 20), cfWhiteP);
+      pauldronRim.rotation.x = Math.PI / 2;
+      pauldronRim.position.set(side * 0.032, -0.105, 0);
+      const sleeveCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.082, 0.095, 14), cfWhiteP);
+      sleeveCuff.position.set(0, -0.175, 0);
+      // 3 bold recessed crimson claw/vent slashes along outer pauldron face
+      for (let i = -1; i <= 1; i++) {
+        const slash = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.125, 0.024), cfCrimsonSlash);
+        slash.position.set(side * 0.156, -0.035 + (i === 0 ? 0.01 : -0.008), i * 0.044);
+        slash.rotation.z = side * -0.16;
+        arm.add(slash);
+      }
+      // Matte-black tactical wrist strap/guard
+      const wristBand = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.064, 0.072, 14), cfWristDark);
+      wristBand.position.set(0, -0.445, 0);
+      arm.add(pauldron, pauldronRim, sleeveCuff, wristBand);
+    }
+
     return arm;
   };
 
@@ -10019,10 +10614,11 @@ export function createHeroRig(opts: {
   }
 
   const weaponMount = new THREE.Group();
-  weaponMount.position.set(0, -0.5, 0.08);
+  weaponMount.position.set(-0.008, -0.522, 0.024);
   rightArm.add(weaponMount);
 
   const defaultWeapon = buildDetailedWeaponMesh('ar', '#252a32', accentMat.color.getStyle(), opts.pickaxeId, opts.wrapId);
+  applyWeaponGripOffset(defaultWeapon.root, 'ar');
   weaponMount.add(defaultWeapon.root);
   const muzzlePoint = defaultWeapon.muzzle;
 
@@ -11964,6 +12560,7 @@ export function createHeroRig(opts: {
     leftLeg,
     rightLeg,
     weaponMount,
+    weaponCategory: 'ar',
     gliderMesh,
     backblingMount,
     hitMaterials: [jacketMat, vestMat, accentMat],
@@ -12156,6 +12753,239 @@ export function createHeroRig(opts: {
   };
 }
 
+const MIX_LEG_BOOT_Y_SPLIT = -0.755;
+
+function getLegPartCenterY(obj: THREE.Object3D): number {
+  if (Math.abs(obj.position.y) > 0.01) return obj.position.y;
+  const mesh = obj as THREE.Mesh;
+  if (mesh.geometry) {
+    if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+    const bb = mesh.geometry.boundingBox;
+    if (bb) return (bb.min.y + bb.max.y) * 0.5 + obj.position.y;
+  }
+  return obj.position.y;
+}
+
+function replaceLegRegion(
+  targetLeg: THREE.Group,
+  donorLeg: THREE.Group,
+  region: 'pants' | 'shoes',
+): void {
+  const isInRegion = (obj: THREE.Object3D) => {
+    const cy = getLegPartCenterY(obj);
+    return region === 'shoes' ? cy <= MIX_LEG_BOOT_Y_SPLIT : cy > MIX_LEG_BOOT_Y_SPLIT;
+  };
+  for (const child of [...targetLeg.children]) {
+    if (isInRegion(child)) {
+      targetLeg.remove(child);
+    }
+  }
+  for (const child of [...donorLeg.children]) {
+    if (isInRegion(child)) {
+      donorLeg.remove(child);
+      targetLeg.add(child);
+    }
+  }
+}
+
+function createMixedHeroRig(
+  opts: {
+    skinId: string;
+    pickaxeId?: string;
+    backblingId?: string;
+    gliderId?: string;
+    wrapId?: string;
+    showShadow?: boolean;
+    isBot?: boolean;
+    custom?: CharacterCustomization;
+  },
+  baseTopId: string,
+  headId: string,
+  pantsId: string,
+  shoesId: string,
+): HeroRig {
+  const baseRig = createHeroRig({ ...opts, skinId: baseTopId, _skipMix: true });
+  const donorCache = new Map<string, HeroRig>();
+  const getDonor = (id: string): HeroRig => {
+    const cached = donorCache.get(id);
+    if (cached) return cached;
+    // Only keep base custom fields that don't hijack donor's own style/silhouette
+    const donorRig = createHeroRig({
+      skinId: id,
+      pickaxeId: opts.pickaxeId,
+      backblingId: opts.backblingId,
+      gliderId: opts.gliderId,
+      wrapId: opts.wrapId,
+      showShadow: false,
+      isBot: opts.isBot,
+      custom: opts.custom
+        ? {
+            hairStyle: opts.custom.hairStyle,
+            hairColor: opts.custom.hairColor,
+            maskStyle: opts.custom.maskStyle,
+            gloveStyle: opts.custom.gloveStyle,
+            bootStyle: opts.custom.bootStyle,
+            accentOverride: opts.custom.accentOverride,
+            expression: opts.custom.expression,
+          }
+        : undefined,
+      _skipMix: true,
+    });
+    donorCache.set(id, donorRig);
+    return donorRig;
+  };
+
+  if (headId !== baseTopId) {
+    const donor = getDonor(headId);
+    const oldHead = baseRig.head;
+    const newHead = donor.head;
+    newHead.position.copy(oldHead.position);
+    newHead.parent?.remove(newHead);
+    baseRig.body.remove(oldHead);
+    baseRig.body.add(newHead);
+    baseRig.head = newHead;
+    baseRig.face = donor.face;
+    baseRig.hairTailPivot = donor.hairTailPivot;
+    baseRig.hiphopCapPivot = donor.hiphopCapPivot ?? null;
+    baseRig.hiphopShadesGroup = donor.hiphopShadesGroup ?? null;
+    baseRig.hiphopCrownHalo = donor.hiphopCrownHalo ?? null;
+  }
+
+  if (pantsId !== baseTopId) {
+    const donor = getDonor(pantsId);
+    replaceLegRegion(baseRig.leftLeg, donor.leftLeg, 'pants');
+    replaceLegRegion(baseRig.rightLeg, donor.rightLeg, 'pants');
+    const basePelvis = baseRig.body.children.find((c) => c.userData.isPelvis) as THREE.Mesh | undefined;
+    const donorPelvis = donor.body.children.find((c) => c.userData.isPelvis) as THREE.Mesh | undefined;
+    if (basePelvis && donorPelvis) {
+      basePelvis.material = donorPelvis.material;
+    }
+  }
+
+  if (shoesId !== baseTopId) {
+    const donor = getDonor(shoesId);
+    replaceLegRegion(baseRig.leftLeg, donor.leftLeg, 'shoes');
+    replaceLegRegion(baseRig.rightLeg, donor.rightLeg, 'shoes');
+  }
+
+  return baseRig;
+}
+
+const _armDown = new THREE.Vector3(0, -1, 0);
+const _armDir = new THREE.Vector3();
+const _wpnForward = new THREE.Vector3();
+const _wpnUp = new THREE.Vector3(0, 1, 0);
+const _wpnAltUp = new THREE.Vector3(0, 0, -1);
+const _wpnRight = new THREE.Vector3();
+const _wpnOrthoUp = new THREE.Vector3();
+const _wpnBasis = new THREE.Matrix4();
+const _wpnBodyQuat = new THREE.Quaternion();
+const _armInvQuat = new THREE.Quaternion();
+const _handR = new THREE.Vector3();
+const _handL = new THREE.Vector3();
+const _shoulderR = new THREE.Vector3(0.285, 0.61, 0);
+const _shoulderL = new THREE.Vector3(-0.285, 0.61, 0);
+
+function isLongFirearm(category: WeaponCategory | 'melee'): boolean {
+  return (
+    category === 'ar' ||
+    category === 'smg' ||
+    category === 'shotgun' ||
+    category === 'sniper' ||
+    category === 'explosive' ||
+    category === 'crossbow'
+  );
+}
+
+function isAnyFirearm(category: WeaponCategory | 'melee'): boolean {
+  return isLongFirearm(category) || category === 'pistol';
+}
+
+function applyWeaponGripOffset(root: THREE.Group, category: WeaponCategory | 'melee'): void {
+  if (
+    category === 'ar' ||
+    category === 'smg' ||
+    category === 'shotgun' ||
+    category === 'sniper' ||
+    category === 'explosive' ||
+    category === 'pistol'
+  ) {
+    // Seat the pistol grip squarely inside the closed right palm instead of the receiver center
+    root.position.set(0, 0.082, -0.022);
+  } else if (category === 'crossbow') {
+    root.position.set(0, 0.015, -0.05);
+  } else if (category === 'melee') {
+    root.position.set(0, 0, -0.02);
+  } else {
+    root.position.set(0, 0, 0.03);
+  }
+}
+
+function orientWeaponInBodySpace(rig: HeroRig, forward: THREE.Vector3, rollAngle = 0): void {
+  _wpnForward.copy(forward).normalize();
+  const upRef = Math.abs(_wpnForward.dot(_wpnUp)) > 0.96 ? _wpnAltUp : _wpnUp;
+  _wpnRight.crossVectors(upRef, _wpnForward).normalize();
+  _wpnOrthoUp.crossVectors(_wpnForward, _wpnRight).normalize();
+  if (Math.abs(rollAngle) > 0.0001) {
+    const c = Math.cos(rollAngle);
+    const s = Math.sin(rollAngle);
+    const rx = _wpnRight.x;
+    const ry = _wpnRight.y;
+    const rz = _wpnRight.z;
+    const ux = _wpnOrthoUp.x;
+    const uy = _wpnOrthoUp.y;
+    const uz = _wpnOrthoUp.z;
+    _wpnRight.set(rx * c + ux * s, ry * c + uy * s, rz * c + uz * s);
+    _wpnOrthoUp.set(ux * c - rx * s, uy * c - ry * s, uz * c - rz * s);
+  }
+  _wpnBasis.makeBasis(_wpnRight, _wpnOrthoUp, _wpnForward);
+  _wpnBodyQuat.setFromRotationMatrix(_wpnBasis);
+  _armInvQuat.copy(rig.rightArm.quaternion).invert();
+  rig.weaponMount.quaternion.copy(_armInvQuat).multiply(_wpnBodyQuat);
+}
+
+function pointArmTowardBodyTarget(arm: THREE.Group, shoulder: THREE.Vector3, target: THREE.Vector3): void {
+  _armDir.subVectors(target, shoulder);
+  if (_armDir.lengthSq() < 0.0001) return;
+  _armDir.normalize();
+  arm.quaternion.setFromUnitVectors(_armDown, _armDir);
+}
+
+function stabilizeCarriedWeapon(rig: HeroRig, yaw = -0.18, pitch = 0.08, roll = 0): void {
+  const cat = rig.weaponCategory ?? 'ar';
+  if (!isAnyFirearm(cat)) {
+    _wpnForward.set(0.16, 0.34, 0.92);
+    orientWeaponInBodySpace(rig, _wpnForward, 0);
+    return;
+  }
+  const cp = Math.cos(pitch);
+  _wpnForward.set(Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp);
+  orientWeaponInBodySpace(rig, _wpnForward, roll);
+}
+
+function applyLobbyWeaponCrossHold(rig: HeroRig, breath: number): void {
+  const cat = rig.weaponCategory ?? 'ar';
+  if (isLongFirearm(cat)) {
+    // Two-handed AAA low-ready cross-hold: right palm grips pistol grip, left palm supports handguard/magwell
+    _handR.set(0.135, 0.215 + breath * 0.012, 0.305);
+    _handL.set(-0.105, 0.265 + breath * 0.012, 0.345);
+    pointArmTowardBodyTarget(rig.rightArm, _shoulderR, _handR);
+    pointArmTowardBodyTarget(rig.leftArm, _shoulderL, _handL);
+    _wpnForward.subVectors(_handL, _handR);
+    orientWeaponInBodySpace(rig, _wpnForward, 0);
+  } else if (cat === 'pistol') {
+    _handR.set(0.19, 0.26 + breath * 0.012, 0.36);
+    pointArmTowardBodyTarget(rig.rightArm, _shoulderR, _handR);
+    rig.leftArm.rotation.set(-0.28 + breath * 0.02, 0, -0.22);
+    stabilizeCarriedWeapon(rig, -0.12, 0.08, 0);
+  } else {
+    rig.leftArm.rotation.set(-0.34 + breath * 0.025, 0, -0.24);
+    rig.rightArm.rotation.set(-0.62 + breath * 0.025, 0, 0.14);
+    _wpnForward.set(0.18, 0.38, 0.9);
+    orientWeaponInBodySpace(rig, _wpnForward, 0);
+  }
+}
+
 export function setHeroRigWeapon(
   rig: HeroRig,
   category: WeaponCategory | 'melee',
@@ -12166,7 +12996,9 @@ export function setHeroRigWeapon(
     rig.weaponMount.remove(rig.weaponMount.children[0]);
   }
   const next = buildDetailedWeaponMesh(category, wrapColor, accentColor, rig.pickaxeId, rig.wrapId);
+  applyWeaponGripOffset(next.root, category);
   rig.weaponMount.add(next.root);
+  rig.weaponCategory = category;
   rig.muzzlePoint = next.muzzle;
 }
 
@@ -12260,9 +13092,20 @@ export function animateHeroRig(
     expression?: FacialExpression;
     studioAnim?: StudioAnimMode;
     lobbyEntranceAge?: number;
+    inMatch?: boolean;
+    aiming?: boolean;
   },
 ) {
+  if (rig.isItachi) {
+    animateItachiRig(rig, time, state);
+    return;
+  }
+  if (rig.isNaruto) {
+    animateNarutoRig(rig, time, state);
+    return;
+  }
   rig.gliderMesh.visible = Boolean(state.gliding);
+  rig.weaponMount.quaternion.identity();
   const stance = state.stance ?? 'stand';
   const recoil = state.recoilKick ?? 0;
 
@@ -13742,6 +14585,7 @@ export function animateHeroRig(
     rig.rightArm.rotation.z = 0.16;
     rig.leftLeg.rotation.x = -0.08;
     rig.rightLeg.rotation.x = 0.08;
+    stabilizeCarriedWeapon(rig, -0.22, 0.08, 0);
     return;
   }
 
@@ -14282,7 +15126,7 @@ export function animateHeroRig(
   rig.leftArm.rotation.z = 0;
   rig.rightArm.rotation.z = 0;
 
-  if (state.lobbyIdle && !state.studioAnim) {
+  if (state.lobbyIdle && (!state.studioAnim || state.studioAnim === 'idle')) {
     if (rig.isHipHop) {
       // YOS HIP HOP LEGEND IDLE — Cool Rhythmic Street Bounce & Occasional Cap-Brim Tip
       const beat = Math.sin(time * 3.6);
@@ -14298,6 +15142,7 @@ export function animateHeroRig(
       rig.rightArm.rotation.z = capTip ? -0.32 : 0.16;
       rig.leftLeg.rotation.x = -0.08;
       rig.rightLeg.rotation.x = 0.1;
+      stabilizeCarriedWeapon(rig, -0.24, capTip ? -0.2 : 0.1, 0);
       return;
     }
     if (rig.isPhantomHood) {
@@ -14316,6 +15161,7 @@ export function animateHeroRig(
       rig.rightLeg.rotation.x = 0.08;
       rig.leftLeg.rotation.z = -0.06;
       rig.rightLeg.rotation.z = 0.06;
+      stabilizeCarriedWeapon(rig, -0.16, -0.32, 0);
       return;
     }
     if (rig.isPhantomElite) {
@@ -14332,21 +15178,19 @@ export function animateHeroRig(
       rig.rightArm.rotation.z = 0.14;
       rig.leftLeg.rotation.x = -0.07;
       rig.rightLeg.rotation.x = 0.07;
+      stabilizeCarriedWeapon(rig, -0.22, 0.08, 0);
       return;
     }
     if (rig.isBloodbyte) {
-      // WAR IDLE — Commanding Cyber Warlord Tactical Stance
+      // WAR IDLE — Commanding Cyber Warlord Tactical Stance with Two-Handed Grip
       const breath = Math.sin(time * 1.8);
       rig.body.position.y = 1.06 + breath * 0.024 - rig.landSquash;
-      rig.body.rotation.y = -0.08 + Math.sin(time * 0.5) * 0.06;
-      rig.head.rotation.y = 0.08 + Math.sin(time * 0.75) * 0.14;
+      rig.body.rotation.y = -0.12 + Math.sin(time * 0.5) * 0.05;
+      rig.head.rotation.y = 0.12 + Math.sin(time * 0.75) * 0.12;
       rig.head.rotation.x = 0.02 + Math.sin(time * 1.2) * 0.02;
-      rig.leftArm.rotation.x = -0.48 + breath * 0.04;
-      rig.leftArm.rotation.z = -0.26;
-      rig.rightArm.rotation.x = -0.92 + Math.sin(time * 1.5) * 0.04;
-      rig.rightArm.rotation.z = 0.2;
       rig.leftLeg.rotation.x = -0.11;
       rig.rightLeg.rotation.x = 0.09;
+      applyLobbyWeaponCrossHold(rig, breath);
       return;
     }
     if (rig.isNullX) {
@@ -14362,78 +15206,65 @@ export function animateHeroRig(
       rig.rightArm.rotation.z = 0.18;
       rig.leftLeg.rotation.x = -0.09;
       rig.rightLeg.rotation.x = 0.08;
+      stabilizeCarriedWeapon(rig, -0.32, 0.06, 0);
       return;
     }
     if (rig.isChronovex) {
-      // TIME IDLE — Sovereign Master of Time serene levitation poise
+      // TIME IDLE — Sovereign Master of Time serene levitation poise with clean grip
       const breath = Math.sin(time * 1.4);
       rig.body.position.y = 1.08 + breath * 0.03 - rig.landSquash;
-      rig.body.rotation.y = Math.sin(time * 0.48) * 0.08;
-      rig.head.rotation.y = Math.sin(time * 0.46) * 0.14;
+      rig.body.rotation.y = -0.1 + Math.sin(time * 0.48) * 0.06;
+      rig.head.rotation.y = 0.1 + Math.sin(time * 0.46) * 0.12;
       rig.head.rotation.x = -0.04 + Math.sin(time * 0.95) * 0.02;
-      rig.leftArm.rotation.x = -0.68 + breath * 0.04;
-      rig.leftArm.rotation.z = -0.28 - breath * 0.03;
-      rig.rightArm.rotation.x = -0.78 + breath * 0.03;
-      rig.rightArm.rotation.z = 0.16;
       rig.leftLeg.rotation.x = -0.12;
       rig.rightLeg.rotation.x = 0.1;
+      applyLobbyWeaponCrossHold(rig, breath);
       return;
     }
     if (rig.isInfernusDragon) {
-      // DRAGON IDLE — Imperial Dragon King heavy breathing poise
+      // DRAGON IDLE — Imperial Dragon King heavy breathing poise with clean grip
       const breath = Math.sin(time * 1.45);
       rig.body.position.y = 1.04 + breath * 0.024 - rig.landSquash;
-      rig.body.rotation.y = Math.sin(time * 0.5) * 0.07;
-      rig.head.rotation.y = Math.sin(time * 0.52) * 0.16;
+      rig.body.rotation.y = -0.1 + Math.sin(time * 0.5) * 0.05;
+      rig.head.rotation.y = 0.1 + Math.sin(time * 0.52) * 0.12;
       rig.head.rotation.x = -0.04 + Math.sin(time * 1.05) * 0.025;
-      rig.leftArm.rotation.x = -0.24 + breath * 0.035;
-      rig.leftArm.rotation.z = -0.22 - breath * 0.03;
-      rig.rightArm.rotation.x = -0.78 + breath * 0.03;
-      rig.rightArm.rotation.z = 0.16;
       rig.leftLeg.rotation.x = -0.08;
       rig.rightLeg.rotation.x = 0.07;
+      applyLobbyWeaponCrossHold(rig, breath);
       return;
     }
     if (rig.isOmegaVoid) {
-      // VOID IDLE — Weightless Sovereign Levitation + Energy Poise
+      // VOID IDLE — Weightless Sovereign Levitation + clean weapon hold
       const breath = Math.sin(time * 1.55);
       rig.body.position.y = 1.065 + breath * 0.032 - rig.landSquash;
-      rig.body.rotation.y = Math.sin(time * 0.55) * 0.08;
-      rig.head.rotation.y = Math.sin(time * 0.5) * 0.15;
+      rig.body.rotation.y = -0.1 + Math.sin(time * 0.55) * 0.06;
+      rig.head.rotation.y = 0.1 + Math.sin(time * 0.5) * 0.12;
       rig.head.rotation.x = -0.03 + Math.sin(time * 1.0) * 0.025;
-      rig.leftArm.rotation.x = -0.58 + breath * 0.05;
-      rig.leftArm.rotation.z = -0.32 - breath * 0.04;
-      rig.rightArm.rotation.x = -0.76 + breath * 0.03;
-      rig.rightArm.rotation.z = 0.18;
       rig.leftLeg.rotation.x = -0.14;
       rig.rightLeg.rotation.x = 0.12;
+      applyLobbyWeaponCrossHold(rig, breath);
       return;
     }
     if (rig.isSkeletonGod) {
-      // Exclusive Commanding Sovereign Idle
+      // Exclusive Commanding Sovereign Idle with clean weapon hold
       const breath = Math.sin(time * 1.65);
       rig.body.position.y = 1.035 + breath * 0.022 - rig.landSquash;
-      rig.body.rotation.y = Math.sin(time * 0.6) * 0.07;
-      rig.head.rotation.y = Math.sin(time * 0.55) * 0.16;
+      rig.body.rotation.y = -0.1 + Math.sin(time * 0.6) * 0.05;
+      rig.head.rotation.y = 0.1 + Math.sin(time * 0.55) * 0.12;
       rig.head.rotation.x = -0.04 + Math.sin(time * 1.1) * 0.025;
-      rig.leftArm.rotation.x = -0.18 + breath * 0.03;
-      rig.leftArm.rotation.z = -0.18 - breath * 0.025;
-      rig.rightArm.rotation.x = -0.78 + breath * 0.025;
-      rig.rightArm.rotation.z = 0.16;
       rig.leftLeg.rotation.x = -0.07;
       rig.rightLeg.rotation.x = 0.06;
+      applyLobbyWeaponCrossHold(rig, breath);
       return;
     }
     const breath = Math.sin(time * 1.9);
     rig.body.position.y = 1.02 + breath * 0.016 - rig.landSquash;
-    rig.head.rotation.y = Math.sin(time * 0.75) * 0.14;
+    rig.body.rotation.y = -0.14;
+    rig.head.rotation.y = 0.14 + Math.sin(time * 0.75) * 0.12;
     rig.head.rotation.x = Math.sin(time * 1.2) * 0.03;
-    rig.leftArm.rotation.x = -0.45 + breath * 0.025;
-    rig.leftArm.rotation.z = -0.26;
-    rig.rightArm.rotation.x = -0.82 + breath * 0.025;
-    rig.rightArm.rotation.z = 0.12;
     rig.leftLeg.rotation.x = -0.05;
     rig.rightLeg.rotation.x = 0.05;
+    applyLobbyWeaponCrossHold(rig, breath);
     return;
   }
 
@@ -14467,6 +15298,7 @@ export function animateHeroRig(
     rig.leftArm.rotation.x = -0.4;
     rig.rightArm.rotation.x = -1.1 - recoil * 0.25;
     rig.head.rotation.x = 0.35;
+    stabilizeCarriedWeapon(rig, -0.08, recoil * 0.16 + 0.04, 0);
     return;
   }
 
@@ -14499,12 +15331,14 @@ export function animateHeroRig(
       rig.leftArm.rotation.z = -0.28;
       rig.rightArm.rotation.x = -1.04 - recoil * 0.2;
       rig.rightArm.rotation.z = 0.18;
+      stabilizeCarriedWeapon(rig, -0.08, recoil * 0.16, 0);
       return;
     }
     rig.leftLeg.rotation.x = -0.42;
     rig.rightLeg.rotation.x = 0.36;
     rig.leftArm.rotation.x = -0.5;
     rig.rightArm.rotation.x = -0.95 - recoil * 0.2;
+    stabilizeCarriedWeapon(rig, -0.08, recoil * 0.16, 0);
     return;
   }
 
@@ -14623,6 +15457,13 @@ export function animateHeroRig(
         ? -1.42 + s * 0.15 - recoil * 0.2
         : -1.16 + (state.aimPitch ?? 0) * 0.55 - recoil * 0.28;
     }
+    if (isTacSprint) {
+      // High-port across-chest tactical sprint carry (no vertical broomstick!)
+      stabilizeCarriedWeapon(rig, -0.56, 0.28 + s * 0.04 + recoil * 0.14, -0.14);
+    } else {
+      const aimElev = (state.aimPitch ?? 0) * 0.55 + recoil * 0.16;
+      stabilizeCarriedWeapon(rig, -0.06, aimElev, 0);
+    }
   } else {
     const isRoyalSkin = rig.isSkeletonGod || rig.isOmegaVoid || rig.isInfernusDragon || rig.isChronovex;
     const breath = Math.sin(time * (isRoyalSkin ? 1.8 : 2.2));
@@ -14631,8 +15472,25 @@ export function animateHeroRig(
     rig.body.rotation.x = crouchPitch;
     rig.leftLeg.rotation.x = stance === 'crouch' ? -0.45 : isRoyalSkin ? -0.05 : 0;
     rig.rightLeg.rotation.x = stance === 'crouch' ? 0.35 : isRoyalSkin ? 0.05 : 0;
-    rig.leftArm.rotation.x = isRoyalSkin ? -0.26 + breath * 0.025 : -0.42;
-    rig.leftArm.rotation.z = isRoyalSkin ? -0.2 : -0.22;
-    rig.rightArm.rotation.x = -1.12 + (state.aimPitch ?? 0) * 0.55 - recoil * 0.28;
+    const cat = rig.weaponCategory ?? 'ar';
+    const aimElev = (state.aimPitch ?? 0) * 0.55 + recoil * 0.18;
+    if (isLongFirearm(cat)) {
+      _handR.set(0.21, 0.3 - crouchDrop * 0.02 + aimElev * 0.08, 0.38 - recoil * 0.045);
+      _handL.set(-0.08, 0.27 - crouchDrop * 0.02 + aimElev * 0.08, 0.35);
+      pointArmTowardBodyTarget(rig.rightArm, _shoulderR, _handR);
+      pointArmTowardBodyTarget(rig.leftArm, _shoulderL, _handL);
+      stabilizeCarriedWeapon(rig, -0.06, aimElev, 0);
+    } else if (cat === 'pistol') {
+      _handR.set(0.22, 0.32 - crouchDrop * 0.02 + aimElev * 0.08, 0.41 - recoil * 0.04);
+      pointArmTowardBodyTarget(rig.rightArm, _shoulderR, _handR);
+      rig.leftArm.rotation.x = -0.34 + breath * 0.02;
+      rig.leftArm.rotation.z = -0.2;
+      stabilizeCarriedWeapon(rig, -0.05, aimElev, 0);
+    } else {
+      rig.leftArm.rotation.x = isRoyalSkin ? -0.26 + breath * 0.025 : -0.42;
+      rig.leftArm.rotation.z = isRoyalSkin ? -0.2 : -0.22;
+      rig.rightArm.rotation.x = -1.12 + (state.aimPitch ?? 0) * 0.55 - recoil * 0.28;
+      stabilizeCarriedWeapon(rig, -0.06, aimElev, 0);
+    }
   }
 }

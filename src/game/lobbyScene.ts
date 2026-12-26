@@ -83,6 +83,7 @@ export class LobbyStageController {
   private camXCurrent = 0;
   private lookYCurrent = 1.12;
   private zoomOffset = 0;
+  private frameCounter = 0;
 
   private onResizeBound: () => void;
   private onPointerDownBound: (e: PointerEvent) => void;
@@ -424,9 +425,10 @@ export class LobbyStageController {
     const crystalMat = new THREE.MeshPhysicalMaterial({
       color: '#7dd3fc',
       roughness: 0.08,
-      metalness: 0.12,
-      transmission: 0.55,
-      thickness: 0.4,
+      metalness: 0.18,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.72,
       emissive: new THREE.Color('#0284c7'),
       emissiveIntensity: 0.45,
     });
@@ -1430,7 +1432,7 @@ export class LobbyStageController {
   public updateState(next: LobbySceneState) {
     const customSig = (c?: CharacterCustomization) =>
       c
-        ? `${c.hairStyle}|${c.hairColor}|${c.maskStyle}|${c.gloveStyle}|${c.bootStyle}|${c.accentOverride}|${c.expression}|${c.skinStyleVariant}`
+        ? `${c.hairStyle}|${c.hairColor}|${c.maskStyle}|${c.gloveStyle}|${c.bootStyle}|${c.accentOverride}|${c.expression}|${c.skinStyleVariant}|${c.mixHeadSkinId}|${c.mixTopSkinId}|${c.mixPantsSkinId}|${c.mixShoesSkinId}`
         : '';
     const heroChanged =
       next.skinId !== this.currentState.skinId ||
@@ -1678,7 +1680,8 @@ export class LobbyStageController {
       }
     }
 
-    if (this.sunKeyLight.castShadow && Math.floor(t * 60) % 2 === 0) {
+    this.frameCounter++;
+    if (this.sunKeyLight.castShadow && this.frameCounter % 4 === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.renderer.render(this.scene, this.camera);

@@ -1,0 +1,970 @@
+import React, { useEffect, useState } from 'react';
+import {
+  ArrowUpCircle,
+  Calendar,
+  Check,
+  Clock,
+  Crown,
+  Flame,
+  Gem,
+  Gift,
+  HelpCircle,
+  History,
+  Info,
+  Layers,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Ticket,
+  Trophy,
+  X,
+  Zap,
+} from 'lucide-react';
+import tokenEmblemImg from '../assets/images/yos_luck_token_emblem_1798288714879.jpg';
+import evoVaultBannerImg from '../assets/images/yos_evo_vault_banner_1798288714798.jpg';
+import neonArenaBannerImg from '../assets/images/yos_luck_bg_neon_1798288714403.jpg';
+import timeCollapseBannerImg from '../assets/images/yos_event_time_collapse_1798288715308.jpg';
+import {
+  RARITY_META,
+  type EvoVaultItem,
+  type ExchangeCatalogItem,
+  type LuckEventView,
+  type LuckHistoryEntry,
+  type LuckMission,
+  type LuckPlayerProfile,
+  type LuckRarity,
+  type LuckWheelView,
+} from '../game/luckyRoyaleApi';
+import { COSMETIC_MAP } from '../game/data';
+import { LuckHeroShowcase3D } from './LuckHeroShowcase3D';
+import type { Language } from '../game/types';
+
+function formatCountdown(endIso: string): string {
+  const diff = Math.max(0, new Date(endIso).getTime() - Date.now());
+  const d = Math.floor(diff / 86400000);
+  const h = Math.floor((diff % 86400000) / 3600000);
+  const m = Math.floor((diff % 3600000) / 60000);
+  return `${d}d ${String(h).padStart(2, '0')}h ${String(m).padStart(2, '0')}m`;
+}
+
+function getSlotIcon(slot: string): string {
+  switch (slot) {
+    case 'skin': return '♛';
+    case 'emote': return '✦';
+    case 'glider': return '◈';
+    case 'pickaxe': return '⚔';
+    case 'backbling': return '❖';
+    case 'wrap': return '◆';
+    case 'evo_mat': return '▲';
+    case 'ticket': return '▣';
+    default: return '⬢';
+  }
+}
+
+export const TokenIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <img
+    src={tokenEmblemImg}
+    alt="YOS Token"
+    referrerPolicy="no-referrer"
+    className={`${className} rounded-full object-cover border border-amber-400/60 shrink-0`}
+  />
+);
+
+// ---------------------------------------------------------------------------
+// PURCHASE CONFIRMATION MODAL
+// ---------------------------------------------------------------------------
+export const PurchaseConfirmModal: React.FC<{
+  lang: Language;
+  mode: 'single' | 'ten_plus_one';
+  priceGems: number;
+  wheelTitle: string;
+  onConfirm: (dontAskAgain: boolean) => void;
+  onCancel: () => void;
+}> = ({ lang, mode, priceGems, wheelTitle, onConfirm, onCancel }) => {
+  const [dontAsk, setDontAsk] = useState(false);
+  return (
+    <div className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center p-4">
+      <div className="w-full max-w-md rounded-2xl border border-amber-400/50 bg-[#0d1412] shadow-[0_0_60px_rgba(34,197,94,0.28)] overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 bg-gradient-to-r from-[#13221c] to-[#0d1412] border-b border-emerald-400/25">
+          <h3 className="font-display font-black text-sm tracking-wide text-amber-300">
+            {lang === 'ar' ? 'تأكيد السحب' : 'PURCHASE CONFIRMATION'}
+          </h3>
+          <button onClick={onCancel} className="p-1 rounded-lg hover:bg-white/10 text-slate-300">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+        <div className="p-6 text-center space-y-5">
+          <div className="mx-auto w-24 h-24 rounded-2xl bg-gradient-to-br from-emerald-500/25 via-[#0f1c16] to-amber-500/20 border border-emerald-400/40 flex items-center justify-center shadow-[0_0_30px_rgba(34,197,94,0.3)]">
+            <TokenIcon className="w-16 h-16" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-base font-extrabold text-white">
+              {mode === 'ten_plus_one'
+                ? lang === 'ar'
+                  ? 'هل تريد تأكيد 10+1 سحبات؟'
+                  : 'Confirm to spin 10+1 times?'
+                : lang === 'ar'
+                  ? 'هل تريد تأكيد سحب واحد؟'
+                  : 'Confirm to spin 1 time?'}
+            </div>
+            <div className="text-xs text-emerald-300/90">{wheelTitle}</div>
+          </div>
+          <button
+            onClick={() => onConfirm(dontAsk)}
+            className="w-full py-3 px-6 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 hover:brightness-110 text-slate-950 font-black text-base flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(250,204,21,0.35)] transition-transform active:scale-[0.98]"
+          >
+            <Gem className="w-5 h-5 text-sky-900" />
+            <span className="font-num">{priceGems.toLocaleString()}</span>
+          </button>
+          <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={dontAsk}
+              onChange={(e) => setDontAsk(e.target.checked)}
+              className="rounded border-slate-500 bg-black/40 accent-emerald-400"
+            />
+            <span>{lang === 'ar' ? 'لا تذكّرني مجدداً' : "Don't remind me again"}</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// CONGRATULATIONS CELEBRATION MODAL (SINGLE & 10+1 GRID)
+// ---------------------------------------------------------------------------
+export const CongratulationsModal: React.FC<{
+  lang: Language;
+  results: LuckHistoryEntry[];
+  totalTokensEarned: number;
+  singlePriceGems: number;
+  tenPriceGems: number;
+  wheelMode: 'single' | 'ten_plus_one' | 'free';
+  onConfirm: () => void;
+  onEquip: (cosmeticId: string, slot: LuckHistoryEntry['slot']) => void;
+  onShare: (item: LuckHistoryEntry) => void;
+  onNextSpin: (mode: 'single' | 'ten_plus_one') => void;
+}> = ({
+  lang,
+  results,
+  totalTokensEarned,
+  singlePriceGems,
+  tenPriceGems,
+  wheelMode,
+  onConfirm,
+  onEquip,
+  onShare,
+  onNextSpin,
+}) => {
+  const isMulti = results.length > 1;
+  const bestItem = [...results].sort((a, b) => {
+    const order = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, evo: 7, ultra_mythic: 8 };
+    return (order[b.rarity] || 0) - (order[a.rarity] || 0);
+  })[0];
+  const rMeta = RARITY_META[bestItem?.rarity || 'common'];
+  const bestCosmetic = bestItem?.cosmeticId ? COSMETIC_MAP[bestItem.cosmeticId] : null;
+  const equippableBest = results.find(
+    (r) =>
+      r.cosmeticId &&
+      ['skin', 'emote', 'glider', 'pickaxe', 'backbling', 'wrap'].includes(r.slot) &&
+      !r.wasDuplicate,
+  ) || results.find((r) => r.cosmeticId && ['skin', 'emote', 'glider', 'pickaxe', 'backbling', 'wrap'].includes(r.slot));
+
+  return (
+    <div className="fixed inset-0 z-[80] bg-black/85 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+      <div
+        className="w-full max-w-4xl rounded-3xl overflow-hidden border border-amber-400/50 bg-[#080f0d] relative"
+        style={{ boxShadow: `0 0 80px ${rMeta.glow}` }}
+      >
+        {/* Top Glowing Header Banner */}
+        <div className="relative py-5 px-6 text-center bg-gradient-to-b from-amber-500/20 via-emerald-500/10 to-transparent border-b border-amber-400/30">
+          <div className="text-3xl sm:text-4xl font-display font-black tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-emerald-300">
+            {lang === 'ar' ? 'مبروك! CONGRATULATIONS' : 'CONGRATULATIONS'}
+          </div>
+          <div className="mt-1 text-xs font-bold text-emerald-200/90 flex items-center justify-center gap-3">
+            <span>{isMulti ? (lang === 'ar' ? `${results.length} جوائز` : `${results.length} REWARDS`) : rMeta[lang]}</span>
+            {totalTokensEarned > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="inline-flex items-center gap-1.5 text-amber-300 font-num">
+                  <TokenIcon className="w-4 h-4" />
+                  +{totalTokensEarned} {lang === 'ar' ? 'رموز' : 'TOKENS'}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Reward Body */}
+        <div className="p-5 sm:p-7">
+          {!isMulti && bestItem ? (
+            <div className="flex flex-col md:flex-row items-center gap-6 justify-center">
+              <div
+                className="w-56 h-56 rounded-2xl border-2 flex flex-col items-center justify-center relative overflow-hidden shrink-0"
+                style={{
+                  borderColor: rMeta.color,
+                  background: `radial-gradient(circle at 50% 40%, ${rMeta.bg}, #060b09 80%)`,
+                  boxShadow: `0 0 42px ${rMeta.glow}`,
+                }}
+              >
+                <span className="text-7xl select-none" style={{ color: rMeta.color }}>
+                  {bestItem.slot === 'token' ? <TokenIcon className="w-24 h-24" /> : getSlotIcon(bestItem.slot)}
+                </span>
+                {bestItem.amount > 1 && (
+                  <span className="mt-2 font-num text-xl font-black text-white">×{bestItem.amount}</span>
+                )}
+              </div>
+
+              <div className="text-center md:text-start space-y-3 max-w-sm">
+                <div className="text-xs font-black tracking-widest" style={{ color: rMeta.color }}>
+                  {rMeta[lang]} · {bestItem.slot.toUpperCase()}
+                </div>
+                <h2 className="text-2xl sm:text-3xl font-display font-black text-white">
+                  {bestItem.rewardName[lang]}
+                </h2>
+                {bestCosmetic && (
+                  <p className="text-sm text-slate-300 leading-relaxed">{bestCosmetic.description[lang]}</p>
+                )}
+                {bestItem.wasDuplicate && (
+                  <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200 flex items-center gap-2">
+                    <TokenIcon className="w-5 h-5" />
+                    <span>
+                      {lang === 'ar'
+                        ? `عنصر مكرر — تم تحويله إلى +${bestItem.tokensEarned} رمز YOS للاستبدال!`
+                        : `Duplicate converted to +${bestItem.tokensEarned} YOS Tokens!`}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 gap-3">
+              {results.map((rw) => {
+                const rm = RARITY_META[rw.rarity] || RARITY_META.common;
+                const isHigh = ['legendary', 'mythic', 'ultra_mythic', 'evo'].includes(rw.rarity);
+                return (
+                  <div
+                    key={rw.id}
+                    className={`rounded-xl p-2.5 border text-center flex flex-col items-center justify-between gap-1.5 min-h-[118px] relative ${
+                      isHigh ? 'scale-[1.03]' : ''
+                    }`}
+                    style={{
+                      borderColor: rm.color,
+                      background: `radial-gradient(circle at 50% 35%, ${rm.bg}, #070d0b 85%)`,
+                      boxShadow: isHigh ? `0 0 22px ${rm.glow}` : undefined,
+                    }}
+                  >
+                    <div className="text-[10px] font-black tracking-wide" style={{ color: rm.color }}>
+                      {rm.en}
+                    </div>
+                    <div className="text-3xl leading-none flex items-center justify-center">
+                      {rw.slot === 'token' ? <TokenIcon className="w-10 h-10" /> : getSlotIcon(rw.slot)}
+                    </div>
+                    <div className="w-full">
+                      <div className="text-[11px] font-extrabold text-white truncate">{rw.rewardName[lang]}</div>
+                      <div className="text-[10px] font-num font-bold text-emerald-300">
+                        {rw.wasDuplicate
+                          ? `DUP +${rw.tokensEarned}T`
+                          : rw.tokensEarned > 0
+                            ? `+${rw.tokensEarned} Tokens`
+                            : `×${rw.amount}`}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Action Buttons */}
+          <div className="mt-7 pt-5 border-t border-white/10 flex flex-wrap items-center justify-center gap-3">
+            {equippableBest && equippableBest.cosmeticId && (
+              <button
+                onClick={() => onEquip(equippableBest.cosmeticId!, equippableBest.slot)}
+                className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
+              >
+                <Check className="w-4 h-4" />
+                <span>{lang === 'ar' ? 'تجهيز (EQUIP)' : 'EQUIP'}</span>
+              </button>
+            )}
+            <button
+              onClick={() => onShare(bestItem)}
+              className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm flex items-center gap-2 transition-colors whitespace-nowrap"
+            >
+              <Share2 className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'مشاركة' : 'SHARE'}</span>
+            </button>
+            <button
+              onClick={() => onNextSpin(wheelMode === 'ten_plus_one' ? 'ten_plus_one' : 'single')}
+              className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 text-slate-950 font-black text-sm flex items-center gap-2 whitespace-nowrap"
+            >
+              <Gem className="w-4 h-4 text-sky-900" />
+              <span>
+                {wheelMode === 'ten_plus_one'
+                  ? `10+1 SPINS (${tenPriceGems})`
+                  : `NEXT SPIN (${singlePriceGems})`}
+              </span>
+            </button>
+            <button
+              onClick={onConfirm}
+              className="px-7 py-2.5 rounded-xl bg-slate-200 hover:bg-white text-slate-950 font-black text-sm whitespace-nowrap"
+            >
+              {lang === 'ar' ? 'تأكيد (OK)' : 'CONFIRM'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// TRANSPARENT ODDS / PROBABILITIES TABLE MODAL
+// ---------------------------------------------------------------------------
+export const OddsTableModal: React.FC<{
+  lang: Language;
+  wheel: LuckWheelView;
+  duplicateTokenValues: Record<LuckRarity, number>;
+  onClose: () => void;
+}> = ({ lang, wheel, duplicateTokenValues, onClose }) => {
+  const byRarity = wheel.rewards.reduce<Record<string, number>>((acc, r) => {
+    acc[r.rarity] = Number(((acc[r.rarity] || 0) + r.probabilityPercent).toFixed(2));
+    return acc;
+  }, {});
+
+  return (
+    <div className="fixed inset-0 z-[75] bg-black/80 flex items-center justify-center p-4">
+      <div className="w-full max-w-2xl max-h-[88vh] rounded-2xl border border-emerald-400/40 bg-[#08100d] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-3.5 border-b border-emerald-400/25 bg-[#0d1914]">
+          <div className="flex items-center gap-2 font-black text-white text-sm">
+            <Info className="w-4 h-4 text-emerald-400" />
+            <span>{lang === 'ar' ? `جدول الاحتمالات الشفافة — ${wheel.title.ar}` : `Drop Odds — ${wheel.title.en}`}</span>
+          </div>
+          <button onClick={onClose} className="p-1 rounded-lg hover:bg-white/10 text-slate-300">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="overflow-y-auto yos-scroll p-5 space-y-5 text-xs">
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-400/30 text-emerald-100 leading-relaxed">
+            <div className="font-black text-emerald-300 mb-1 flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4" />
+              <span>{lang === 'ar' ? 'شفافية كاملة — تحديد النتيجة من الخادم' : '100% Transparent · Server-Authoritative RNG'}</span>
+            </div>
+            <p>
+              {lang === 'ar'
+                ? `يتم اختيار كل جائزة مباشرة على الخادم قبل بدء حركة العجلة باستخدام أوزان حقيقية معلنة. ضمان الجائزة الكبرى (Pity): كل ${wheel.pityGuaranteedAt} سحبة تحصل تلقائياً على عنصر من ندرة ${RARITY_META[wheel.pityTargetRarity].ar} أو أعلى.`
+                : `Every spin result is computed server-side before the animation starts using the disclosed weights below. Guarantee rule: every ${wheel.pityGuaranteedAt} spins guarantees at least ${RARITY_META[wheel.pityTargetRarity].en} tier.`}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {Object.entries(byRarity).map(([rar, pct]) => {
+              const rm = RARITY_META[rar as LuckRarity];
+              return (
+                <div key={rar} className="p-2.5 rounded-xl border bg-black/30" style={{ borderColor: `${rm.color}55` }}>
+                  <div className="font-black text-[10px]" style={{ color: rm.color }}>{rm[lang]}</div>
+                  <div className="font-num text-base font-black text-white mt-0.5">{pct}%</div>
+                  <div className="text-[10px] text-slate-400">
+                    {lang === 'ar' ? `تكرار: ${duplicateTokenValues[rar as LuckRarity]} رمز` : `Dup: ${duplicateTokenValues[rar as LuckRarity]} Tok`}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-white/10">
+            <table className="w-full text-start border-collapse">
+              <thead>
+                <tr className="bg-white/5 text-slate-300 border-b border-white/10">
+                  <th className="py-2.5 px-3 text-start">{lang === 'ar' ? 'الجائزة' : 'Reward'}</th>
+                  <th className="py-2.5 px-3 text-start">{lang === 'ar' ? 'الندرة' : 'Rarity'}</th>
+                  <th className="py-2.5 px-3 text-end">{lang === 'ar' ? 'الوزن' : 'Weight'}</th>
+                  <th className="py-2.5 px-3 text-end">{lang === 'ar' ? 'الاحتمال الفعلي' : 'True Odds'}</th>
+                  <th className="py-2.5 px-3 text-end">{lang === 'ar' ? 'قيمة التكرار' : 'Dup Tokens'}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {wheel.rewards.map((rw) => {
+                  const rm = RARITY_META[rw.rarity];
+                  return (
+                    <tr key={rw.id} className="border-b border-white/5 hover:bg-white/5">
+                      <td className="py-2 px-3 font-bold text-white">{rw.name[lang]}</td>
+                      <td className="py-2 px-3 font-black" style={{ color: rm.color }}>{rm[lang]}</td>
+                      <td className="py-2 px-3 text-end font-num text-slate-300">{rw.weight}</td>
+                      <td className="py-2 px-3 text-end font-num font-black text-emerald-300">{rw.probabilityPercent}%</td>
+                      <td className="py-2 px-3 text-end font-num text-amber-300">{rw.duplicateTokens}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// EXCHANGE CENTER VIEW
+// ---------------------------------------------------------------------------
+export const ExchangeStoreView: React.FC<{
+  lang: Language;
+  catalog: ExchangeCatalogItem[];
+  profile: LuckPlayerProfile;
+  ownedCosmetics: string[];
+  busyId: string | null;
+  onExchange: (item: ExchangeCatalogItem) => void;
+}> = ({ lang, catalog, profile, ownedCosmetics, busyId, onExchange }) => {
+  const [filter, setFilter] = useState<'all' | 'skin' | 'emote' | 'gear' | 'materials'>('all');
+  const ownedSet = new Set([...ownedCosmetics, ...profile.inventory.cosmeticIds]);
+
+  const filtered = catalog.filter((item) => {
+    if (filter === 'all') return true;
+    if (filter === 'skin') return item.slot === 'skin';
+    if (filter === 'emote') return item.slot === 'emote';
+    if (filter === 'gear') return ['backbling', 'glider', 'pickaxe', 'wrap'].includes(item.slot);
+    return item.slot === 'evo_mat' || item.slot === 'ticket';
+  });
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 p-4 rounded-2xl border border-amber-400/35 bg-gradient-to-r from-[#131e18] to-[#0a110f]">
+        <div className="flex items-center gap-3">
+          <TokenIcon className="w-12 h-12" />
+          <div>
+            <div className="text-xs font-bold text-amber-300">{lang === 'ar' ? 'مركز استبدال رموز YOS' : 'EXCHANGE CENTER'}</div>
+            <div className="text-2xl font-num font-black text-white">{profile.exchangeTokens.toLocaleString()} {lang === 'ar' ? 'رمز' : 'Tokens'}</div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 bg-black/40 p-1 rounded-xl">
+          {[
+            ['all', lang === 'ar' ? 'الكل' : 'All'],
+            ['skin', lang === 'ar' ? 'سكنات' : 'Skins'],
+            ['emote', lang === 'ar' ? 'رقصات' : 'Emotes'],
+            ['gear', lang === 'ar' ? 'معدات' : 'Gear'],
+            ['materials', lang === 'ar' ? 'مواد EVO' : 'EVO & Tickets'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setFilter(id as typeof filter)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap transition-colors ${
+                filter === id ? 'bg-emerald-500 text-slate-950' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        {filtered.map((item) => {
+          const rm = RARITY_META[item.rarity];
+          const owned = Boolean(item.rewardType === 'cosmetic' && item.cosmeticId && ownedSet.has(item.cosmeticId));
+          const canAfford = profile.exchangeTokens >= item.tokenPrice;
+          return (
+            <div
+              key={item.id}
+              className="rounded-2xl border bg-[#0b1310] p-4 flex flex-col justify-between gap-4 transition-transform hover:-translate-y-0.5"
+              style={{ borderColor: `${rm.color}55` }}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-[11px] font-black">
+                  <span style={{ color: rm.color }}>{rm[lang]}</span>
+                  <span className="text-slate-400">{item.slot.toUpperCase()}</span>
+                </div>
+                <div
+                  className="h-28 rounded-xl flex items-center justify-center text-5xl"
+                  style={{ background: `radial-gradient(circle, ${rm.bg}, #060a08 82%)` }}
+                >
+                  {item.slot === 'evo_mat' ? (
+                    <Zap className="w-12 h-12 text-emerald-300" />
+                  ) : item.slot === 'ticket' ? (
+                    <Ticket className="w-12 h-12 text-sky-300" />
+                  ) : (
+                    <span style={{ color: rm.color }}>{getSlotIcon(item.slot)}</span>
+                  )}
+                </div>
+                <div>
+                  <div className="font-extrabold text-sm text-white">{item.name[lang]}</div>
+                  <div className="text-xs text-slate-400 mt-1 line-clamp-2">{item.description[lang]}</div>
+                </div>
+              </div>
+
+              <button
+                disabled={owned || !canAfford || busyId === item.id}
+                onClick={() => onExchange(item)}
+                className={`w-full py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-colors ${
+                  owned
+                    ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 cursor-default'
+                    : canAfford
+                      ? 'bg-gradient-to-r from-amber-400 to-yellow-500 hover:brightness-110 text-slate-950'
+                      : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                {owned ? (
+                  <>
+                    <Check className="w-4 h-4" />
+                    <span>{lang === 'ar' ? 'مملوك' : 'OWNED'}</span>
+                  </>
+                ) : (
+                  <>
+                    <TokenIcon className="w-4 h-4" />
+                    <span className="font-num">{item.tokenPrice}</span>
+                    <span>{busyId === item.id ? '...' : lang === 'ar' ? 'استبدال' : 'EXCHANGE'}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// EVO VAULT 3D VIEW
+// ---------------------------------------------------------------------------
+export const EvoVaultView: React.FC<{
+  lang: Language;
+  evoItems: EvoVaultItem[];
+  profile: LuckPlayerProfile;
+  busyId: string | null;
+  lowFx?: boolean;
+  onUpgrade: (evoId: string) => void;
+}> = ({ lang, evoItems, profile, busyId, lowFx, onUpgrade }) => {
+  const [selectedId, setSelectedId] = useState(evoItems[0]?.id || '');
+  const active = evoItems.find((x) => x.id === selectedId) || evoItems[0];
+  if (!active) return null;
+
+  const curLevel = profile.inventory.evoLevels[active.id] ?? 1;
+  const nextTier = active.levels.find((l) => l.level === curLevel + 1);
+  const canUpgrade = Boolean(
+    nextTier && profile.evoMaterials >= nextTier.evoMatCost && profile.exchangeTokens >= nextTier.tokenCost,
+  );
+
+  return (
+    <div className="space-y-5">
+      <div className="relative rounded-2xl overflow-hidden border border-emerald-400/40 h-32 sm:h-40">
+        <img
+          src={evoVaultBannerImg}
+          alt="EVO Vault"
+          referrerPolicy="no-referrer"
+          className="w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/50 to-transparent flex items-center justify-between px-6">
+          <div>
+            <div className="text-xs font-black text-emerald-300 tracking-wider">EVO VAULT · 7 TIERS</div>
+            <h2 className="text-2xl sm:text-3xl font-display font-black text-white mt-0.5">
+              {lang === 'ar' ? 'خزنة التطوير الأسطورية' : 'EVO Evolution Chamber'}
+            </h2>
+          </div>
+          <div className="text-end space-y-1">
+            <div className="text-xs font-num font-black text-emerald-300">▲ {profile.evoMaterials} {lang === 'ar' ? 'بلورة EVO' : 'EVO Crystals'}</div>
+            <div className="text-xs font-num font-black text-amber-300 inline-flex items-center gap-1.5">
+              <TokenIcon className="w-4 h-4" />
+              {profile.exchangeTokens} {lang === 'ar' ? 'رمز' : 'Tokens'}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="flex gap-2 overflow-x-auto yos-scroll pb-1">
+        {evoItems.map((ev) => {
+          const lv = profile.inventory.evoLevels[ev.id] ?? 1;
+          const isSel = ev.id === active.id;
+          return (
+            <button
+              key={ev.id}
+              onClick={() => setSelectedId(ev.id)}
+              className={`px-4 py-2.5 rounded-xl border text-start shrink-0 transition-all ${
+                isSel
+                  ? 'bg-emerald-500/20 border-emerald-400 text-white'
+                  : 'bg-[#0b1310] border-white/10 text-slate-300 hover:border-emerald-400/50'
+              }`}
+            >
+              <div className="text-xs font-black whitespace-nowrap">{ev.name[lang]}</div>
+              <div className="text-[11px] font-num text-emerald-300">Lv.{lv}/{ev.maxLevel}</div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="lg:col-span-5 rounded-2xl border border-emerald-400/30 bg-[#070f0c] h-[360px] lg:h-[460px] relative overflow-hidden">
+          <LuckHeroShowcase3D
+            skinId={active.previewSkinId}
+            accentColor={active.accentColor}
+            animMode={curLevel >= 6 ? 'emote' : 'victory'}
+            lowFx={lowFx}
+          />
+          <div className="absolute bottom-3 left-3 right-3 p-3 rounded-xl bg-black/75 border border-white/10 flex items-center justify-between">
+            <div>
+              <div className="text-sm font-black text-white">{active.name[lang]}</div>
+              <div className="text-xs text-emerald-300 font-num">Lv.{curLevel} / {active.maxLevel}</div>
+            </div>
+            <span className="text-xs font-black text-amber-300">
+              {active.itemKind === 'evo_weapon' ? (lang === 'ar' ? 'سلاح EVO' : 'EVO WEAPON') : (lang === 'ar' ? 'سكن EVO' : 'EVO SKIN')}
+            </span>
+          </div>
+        </div>
+
+        <div className="lg:col-span-7 space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {active.levels.map((lv) => {
+              const unlocked = lv.level <= curLevel;
+              const isNext = lv.level === curLevel + 1;
+              return (
+                <div
+                  key={lv.level}
+                  className={`p-3.5 rounded-xl border transition-colors ${
+                    unlocked
+                      ? 'bg-emerald-500/12 border-emerald-400/50'
+                      : isNext
+                        ? 'bg-amber-500/10 border-amber-400/55'
+                        : 'bg-[#0a120f] border-white/10 opacity-75'
+                  }`}
+                >
+                  <div className="flex items-center justify-between text-xs font-black">
+                    <span className={unlocked ? 'text-emerald-300' : 'text-white'}>{lv.title[lang]}</span>
+                    {unlocked ? (
+                      <Check className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <span className="font-num text-amber-300">▲{lv.evoMatCost} · {lv.tokenCost}T</span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-300 mt-1">{lv.perks[lang]}</p>
+                </div>
+              );
+            })}
+          </div>
+
+          <button
+            disabled={!canUpgrade || busyId === active.id}
+            onClick={() => onUpgrade(active.id)}
+            className={`w-full py-3.5 rounded-xl font-black text-sm flex items-center justify-center gap-2 transition-colors ${
+              !nextTier
+                ? 'bg-emerald-500/25 text-emerald-200 border border-emerald-400/40'
+                : canUpgrade
+                  ? 'bg-gradient-to-r from-emerald-400 to-cyan-400 hover:brightness-110 text-slate-950'
+                  : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+            }`}
+          >
+            <ArrowUpCircle className="w-5 h-5" />
+            <span>
+              {!nextTier
+                ? lang === 'ar'
+                  ? 'وصلت للمستوى الأقصى (MAX Lv.7)'
+                  : 'MAX LEVEL REACHED (Lv.7)'
+                : lang === 'ar'
+                  ? `ترقية إلى المستوى ${nextTier.level} (▲${nextTier.evoMatCost} بلورة + ${nextTier.tokenCost} رمز)`
+                  : `EVOLVE TO Lv.${nextTier.level} (▲${nextTier.evoMatCost} Crystals + ${nextTier.tokenCost} Tokens)`}
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// SPECIAL EVENTS VIEW
+// ---------------------------------------------------------------------------
+export const SpecialEventsView: React.FC<{
+  lang: Language;
+  events: LuckEventView[];
+  onOpenWheel: (wheelId: string) => void;
+}> = ({ lang, events, onOpenWheel }) => {
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((t) => t + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const bannerFor = (key: LuckEventView['bannerKey']) => {
+    if (key === 'evo_vault') return evoVaultBannerImg;
+    if (key === 'time_collapse') return timeCollapseBannerImg;
+    return neonArenaBannerImg;
+  };
+
+  return (
+    <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      {events.map((evt) => (
+        <div
+          key={evt.id}
+          className="rounded-2xl overflow-hidden border bg-[#0b1310] flex flex-col justify-between"
+          style={{ borderColor: `${evt.accentColor}66` }}
+        >
+          <div className="relative h-40 overflow-hidden">
+            <img
+              src={bannerFor(evt.bannerKey)}
+              alt={evt.title[lang]}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#0b1310] via-black/45 to-transparent p-4 flex flex-col justify-between">
+              <div className="flex items-center justify-between text-xs font-black">
+                <span style={{ color: evt.isLive ? '#4ade80' : '#fb7185' }}>
+                  {evt.isLive ? (lang === 'ar' ? 'نشطة الآن' : 'LIVE') : (lang === 'ar' ? 'منتهية' : 'ENDED')}
+                </span>
+                <span className="inline-flex items-center gap-1 font-num text-amber-200">
+                  <Clock className="w-3.5 h-3.5" />
+                  {formatCountdown(evt.endDate)}
+                </span>
+              </div>
+              <div>
+                <h3 className="text-xl font-display font-black text-white">{evt.title[lang]}</h3>
+                <div className="text-xs text-slate-200">{evt.subtitle[lang]}</div>
+              </div>
+            </div>
+          </div>
+
+          <div className="p-4 space-y-3">
+            <p className="text-xs text-slate-300 leading-relaxed">{evt.description[lang]}</p>
+            <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <span>{evt.conditions[lang]}</span>
+              {evt.discountPercent > 0 && (
+                <span className="font-num font-black text-amber-300">-{evt.discountPercent}%</span>
+              )}
+            </div>
+            <button
+              onClick={() => onOpenWheel(evt.wheelId)}
+              className="w-full py-2.5 rounded-xl font-black text-xs text-slate-950 transition-transform active:scale-[0.98]"
+              style={{ background: evt.accentColor }}
+            >
+              {lang === 'ar' ? 'ادخل عجلة الفعالية' : 'OPEN EVENT WHEEL'}
+            </button>
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// DAILY FREE REWARDS & MISSIONS VIEW
+// ---------------------------------------------------------------------------
+export const DailyFreeView: React.FC<{
+  lang: Language;
+  profile: LuckPlayerProfile;
+  missions: LuckMission[];
+  busyKey: string | null;
+  onClaimDaily: (kind: 'login' | 'weekly' | 'mission', missionId?: string) => void;
+  onGoFreeSpin: () => void;
+}> = ({ lang, profile, missions, busyKey, onClaimDaily, onGoFreeSpin }) => (
+  <div className="space-y-6">
+    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+      <div className="p-5 rounded-2xl border border-emerald-400/45 bg-gradient-to-br from-emerald-500/15 to-[#09120e] space-y-3">
+        <Zap className="w-8 h-8 text-emerald-300" />
+        <h3 className="font-black text-lg text-white">{lang === 'ar' ? 'سحبة يومية مجانية' : 'Free Daily Spin'}</h3>
+        <p className="text-xs text-slate-300">
+          {lang === 'ar' ? 'سحبة مجانية حقيقية كل 24 ساعة على أي عجلة مؤهلة.' : '1 genuine free spin every 24 hours on eligible wheels.'}
+        </p>
+        <button
+          onClick={onGoFreeSpin}
+          className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs"
+        >
+          {profile.dailyFreeSpinAvailable
+            ? lang === 'ar' ? 'استخدم السحبة المجانية الآن' : 'USE FREE SPIN NOW'
+            : lang === 'ar' ? `التذاكر المتاحة: ${profile.freeTickets}` : `Tickets Available: ${profile.freeTickets}`}
+        </button>
+      </div>
+
+      <div className="p-5 rounded-2xl border border-amber-400/45 bg-gradient-to-br from-amber-500/15 to-[#09120e] space-y-3">
+        <Gift className="w-8 h-8 text-amber-300" />
+        <h3 className="font-black text-lg text-white">{lang === 'ar' ? 'هدية الدخول اليومية' : 'Daily Login Gift'}</h3>
+        <p className="text-xs text-slate-300">
+          {lang === 'ar' ? `سلسلة الدخول: ${profile.loginStreak}/7 أيام · رموز + تذكرة + بلورة EVO.` : `Streak: ${profile.loginStreak}/7 days · Tokens + Ticket + EVO Crystal.`}
+        </p>
+        <button
+          disabled={!profile.dailyLoginAvailable || busyKey === 'login'}
+          onClick={() => onClaimDaily('login')}
+          className={`w-full py-2.5 rounded-xl font-black text-xs ${
+            profile.dailyLoginAvailable
+              ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+          }`}
+        >
+          {profile.dailyLoginAvailable ? (lang === 'ar' ? 'استلام الهدية' : 'CLAIM GIFT') : (lang === 'ar' ? 'تم الاستلام اليوم' : 'CLAIMED TODAY')}
+        </button>
+      </div>
+
+      <div className="p-5 rounded-2xl border border-purple-400/45 bg-gradient-to-br from-purple-500/15 to-[#09120e] space-y-3">
+        <Calendar className="w-8 h-8 text-purple-300" />
+        <h3 className="font-black text-lg text-white">{lang === 'ar' ? 'صندوق المكافأة الأسبوعية' : 'Weekly Bonus Crate'}</h3>
+        <p className="text-xs text-slate-300">
+          {lang === 'ar' ? '35 رمز YOS + 3 تذاكر سحب + 3 بلورات EVO كل أسبوع!' : '35 YOS Tokens + 3 Tickets + 3 EVO Crystals weekly.'}
+        </p>
+        <button
+          disabled={!profile.weeklyRewardAvailable || busyKey === 'weekly'}
+          onClick={() => onClaimDaily('weekly')}
+          className={`w-full py-2.5 rounded-xl font-black text-xs ${
+            profile.weeklyRewardAvailable
+              ? 'bg-purple-400 hover:bg-purple-300 text-slate-950'
+              : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+          }`}
+        >
+          {profile.weeklyRewardAvailable ? (lang === 'ar' ? 'استلام الصندوق الأسبوعي' : 'CLAIM WEEKLY') : (lang === 'ar' ? 'تم الاستلام هذا الأسبوع' : 'CLAIMED THIS WEEK')}
+        </button>
+      </div>
+    </div>
+
+    <div className="rounded-2xl border border-white/10 bg-[#0b1310] p-5 space-y-3">
+      <div className="flex items-center gap-2 font-black text-sm text-white">
+        <Flame className="w-4 h-4 text-amber-400" />
+        <span>{lang === 'ar' ? 'مهام السحب اليومية' : 'Bonus Spin Missions'}</span>
+      </div>
+      <div className="space-y-2.5">
+        {missions.map((m) => {
+          const pct = Math.min(100, Math.round((m.progress / m.target) * 100));
+          const ready = m.progress >= m.target && !m.claimed;
+          return (
+            <div key={m.id} className="p-3.5 rounded-xl bg-black/35 border border-white/10 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex-1 min-w-[200px] space-y-1.5">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-white">{m.title[lang]}</span>
+                  <span className="font-num text-emerald-300">{m.progress}/{m.target}</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                  <div className="h-full bg-emerald-400 transition-all" style={{ width: `${pct}%` }} />
+                </div>
+                <div className="text-[11px] text-amber-300 font-num">
+                  +{m.rewardTokens} {lang === 'ar' ? 'رمز' : 'Tokens'} {m.rewardTickets > 0 ? `· +${m.rewardTickets} ${lang === 'ar' ? 'تذكرة' : 'Tickets'}` : ''}
+                </div>
+              </div>
+              <button
+                disabled={!ready || busyKey === m.id}
+                onClick={() => onClaimDaily('mission', m.id)}
+                className={`px-4 py-2 rounded-xl text-xs font-black ${
+                  m.claimed
+                    ? 'bg-emerald-500/20 text-emerald-300'
+                    : ready
+                      ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                      : 'bg-slate-800 text-slate-500'
+                }`}
+              >
+                {m.claimed ? (lang === 'ar' ? 'تم' : 'CLAIMED') : (lang === 'ar' ? 'استلام' : 'CLAIM')}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  </div>
+);
+
+// ---------------------------------------------------------------------------
+// LUCK ROYALE PROFILE & STATS VIEW
+// ---------------------------------------------------------------------------
+export const LuckProfileView: React.FC<{
+  lang: Language;
+  profile: LuckPlayerProfile;
+}> = ({ lang, profile }) => (
+  <div className="space-y-6">
+    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      {[
+        [lang === 'ar' ? 'إجمالي السحبات' : 'Total Spins', profile.totalSpins, 'text-white'],
+        [lang === 'ar' ? 'إجمالي الجوائز' : 'Total Rewards', profile.totalRewards, 'text-emerald-300'],
+        [lang === 'ar' ? 'عناصر ميثيك / EVO' : 'Mythic / EVO Won', profile.mythicItemsWon, 'text-pink-300'],
+        [lang === 'ar' ? 'عناصر أسطورية' : 'Legendary Won', profile.legendaryItemsWon, 'text-amber-300'],
+        [lang === 'ar' ? 'الجوائز المكررة' : 'Duplicates', profile.duplicateRewards, 'text-sky-300'],
+        [lang === 'ar' ? 'رموز الاستبدال' : 'Exchange Tokens', profile.exchangeTokens, 'text-yellow-300'],
+      ].map(([label, val, cls]) => (
+        <div key={String(label)} className="p-4 rounded-2xl border border-white/10 bg-[#0b1310]">
+          <div className="text-[11px] text-slate-400 font-bold">{label}</div>
+          <div className={`text-2xl font-num font-black mt-1 ${cls}`}>{Number(val).toLocaleString()}</div>
+        </div>
+      ))}
+    </div>
+
+    {profile.bestReward && (
+      <div className="p-4 rounded-2xl border border-amber-400/45 bg-gradient-to-r from-amber-500/15 via-[#0b1310] to-emerald-500/10 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <Trophy className="w-8 h-8 text-amber-300 shrink-0" />
+          <div>
+            <div className="text-xs font-black text-amber-300">{lang === 'ar' ? 'أفضل جائزة حصلت عليها' : 'BEST REWARD WON'}</div>
+            <div className="text-lg font-black text-white">{profile.bestReward.rewardName[lang]}</div>
+            <div className="text-xs text-slate-400">{RARITY_META[profile.bestReward.rarity][lang]} · {profile.bestReward.wheelTitle[lang]}</div>
+          </div>
+        </div>
+        <Star className="w-6 h-6 text-amber-400 fill-amber-400 shrink-0" />
+      </div>
+    )}
+
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div className="rounded-2xl border border-white/10 bg-[#0b1310] p-4 space-y-3">
+        <div className="flex items-center gap-2 font-black text-sm text-white">
+          <History className="w-4 h-4 text-emerald-400" />
+          <span>{lang === 'ar' ? 'أحدث الجوائز' : 'Recent Wins'}</span>
+        </div>
+        <div className="space-y-2 max-h-80 overflow-y-auto yos-scroll">
+          {profile.recentWins.length === 0 ? (
+            <div className="text-xs text-slate-400 py-8 text-center">
+              {lang === 'ar' ? 'لا توجد سحبات بعد — جرّب حظك الآن!' : 'No spins yet — spin the wheel to start collecting!'}
+            </div>
+          ) : (
+            profile.recentWins.map((h) => (
+              <div key={h.id} className="p-2.5 rounded-xl bg-black/35 border border-white/5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-white truncate">{h.rewardName[lang]}</div>
+                  <div className="text-[10px] text-slate-400">
+                    <span style={{ color: RARITY_META[h.rarity].color }}>{RARITY_META[h.rarity][lang]}</span> · {h.wheelTitle[lang]}
+                  </div>
+                </div>
+                <div className="text-end shrink-0 font-num">
+                  {h.tokensEarned > 0 ? (
+                    <span className="text-amber-300 font-black">+{h.tokensEarned}T</span>
+                  ) : (
+                    <span className="text-emerald-300 font-bold">×{h.amount}</span>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="rounded-2xl border border-white/10 bg-[#0b1310] p-4 space-y-3">
+        <div className="flex items-center gap-2 font-black text-sm text-white">
+          <Layers className="w-4 h-4 text-amber-400" />
+          <span>{lang === 'ar' ? 'سجل عمليات الرموز والتذاكر' : 'Token & Ticket Ledger'}</span>
+        </div>
+        <div className="space-y-2 max-h-80 overflow-y-auto yos-scroll">
+          {profile.exchangeTransactions.length === 0 ? (
+            <div className="text-xs text-slate-400 py-8 text-center">
+              {lang === 'ar' ? 'لا توجد عمليات بعد.' : 'No transactions recorded yet.'}
+            </div>
+          ) : (
+            profile.exchangeTransactions.map((tx) => (
+              <div key={tx.id} className="p-2.5 rounded-xl bg-black/35 border border-white/5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="font-bold text-slate-200 truncate">{tx.description[lang]}</div>
+                  <div className="text-[10px] font-num text-slate-400">{tx.createdAt.slice(0, 16).replace('T', ' ')}</div>
+                </div>
+                <div className="font-num font-black shrink-0 text-end">
+                  {tx.tokensDelta !== 0 && (
+                    <div className={tx.tokensDelta > 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                      {tx.tokensDelta > 0 ? '+' : ''}{tx.tokensDelta}T
+                    </div>
+                  )}
+                  {tx.ticketsDelta !== 0 && (
+                    <div className="text-sky-300 text-[10px]">
+                      {tx.ticketsDelta > 0 ? '+' : ''}{tx.ticketsDelta} TKT
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+export { Crown, HelpCircle, Sparkles };

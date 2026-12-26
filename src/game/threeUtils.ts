@@ -50,11 +50,12 @@ export function createRenderer(container: HTMLElement, isSoftwareGl: boolean, re
     antialias: !isSoftwareGl,
     powerPreference: 'high-performance',
     preserveDrawingBuffer: false,
+    stencil: false,
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.06;
-  const maxDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.35);
+  const maxDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
   renderer.setPixelRatio(Math.max(0.65, maxDpr * resolutionScale));
   renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
   renderer.shadowMap.enabled = !isSoftwareGl;

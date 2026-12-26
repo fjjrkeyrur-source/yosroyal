@@ -11,6 +11,7 @@ import {
   Coins,
   Crosshair,
   Crown,
+  Dices,
   Eye,
   EyeOff,
   FileText,
@@ -69,6 +70,7 @@ import { MythicSkinCodeManagerSection } from './sections/MythicSkinCodeManagerSe
 import { YoskiroAdminSection } from './sections/YoskiroAdminSection';
 import { HipHopAdminSection } from './sections/HipHopAdminSection';
 import { Vault50AdminSection } from './sections/Vault50AdminSection';
+import { LuckRoyaleAdminSection } from './sections/LuckRoyaleAdminSection';
 export type { SelfAdminAction };
 
 type AdminSectionId =
@@ -80,6 +82,7 @@ type AdminSectionId =
   | 'yoskiro'
   | 'hiphop'
   | 'vault50'
+  | 'luckroyale'
   | 'players'
   | 'xp'
   | 'battlepass'
@@ -118,6 +121,7 @@ const NAV_ITEMS: NavDef[] = [
   { id: 'yoskiro', perm: 'dashboard.read', ar: 'YOSKIRO المحظور', en: 'YOSKIRO KING', icon: Crown },
   { id: 'hiphop', perm: 'dashboard.read', ar: 'YOS HIP HOP LEGEND', en: 'HIP HOP LEGEND', icon: Headphones },
   { id: 'vault50', perm: 'dashboard.read', ar: 'خزنة الـ50 سكن', en: 'VAULT 50 CODES', icon: KeyRound },
+  { id: 'luckroyale', perm: 'dashboard.read', ar: 'YOS LUCK ROYALE', en: 'LUCK ROYALE MANAGER', icon: Dices },
   { id: 'players', perm: 'players.read', ar: 'اللاعبون', en: 'Players', icon: Users },
   { id: 'xp', perm: 'xp.read', ar: 'نقاط XP والمستوى', en: 'XP & Levels', icon: Sparkles },
   { id: 'battlepass', perm: 'battlepass.read', ar: 'تذكرة القتال', en: 'Battle Pass', icon: Ticket },
@@ -746,6 +750,7 @@ export const GodAdminPortal: React.FC<{
           {section === 'yoskiro' && <YoskiroAdminSection lang={lang} staff={staff} notify={notify} askConfirm={setConfirmReq} />}
           {section === 'hiphop' && <HipHopAdminSection lang={lang} staff={staff} notify={notify} askConfirm={setConfirmReq} />}
           {section === 'vault50' && <Vault50AdminSection lang={lang} staff={staff} notify={notify} askConfirm={setConfirmReq} />}
+          {section === 'luckroyale' && <LuckRoyaleAdminSection lang={lang} staff={staff} notify={notify} askConfirm={setConfirmReq} />}
           {section === 'players' && <PlayersSection lang={lang} staff={staff} notify={notify} askConfirm={setConfirmReq} />}
           {section === 'xp' && <XpControlSection lang={lang} staff={staff} notify={notify} askConfirm={setConfirmReq} />}
           {section === 'battlepass' && <BattlePassSection lang={lang} staff={staff} notify={notify} askConfirm={setConfirmReq} />}

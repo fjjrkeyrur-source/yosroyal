@@ -13,14 +13,14 @@ export const FpsCounter: React.FC = () => {
       if (!active) return;
       frames++;
       const elapsed = now - windowStart;
-      if (elapsed >= 300) {
+      if (elapsed >= 250) {
         const fps = Math.max(0, Math.round((frames * 1000) / elapsed));
         frames = 0;
         windowStart = now;
         const el = valueRef.current;
         if (el) {
           el.textContent = String(fps);
-          el.style.color = fps >= 50 ? '#34d399' : fps >= 30 ? '#fbbf24' : '#fb7185';
+          el.style.color = fps >= 90 ? '#22d3ee' : fps >= 58 ? '#34d399' : fps >= 35 ? '#fbbf24' : '#fb7185';
         }
       }
       rafId = window.requestAnimationFrame(tick);

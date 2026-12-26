@@ -58,6 +58,7 @@ interface MatchHudProps {
   muted?: boolean;
   onToggleMute?: () => void;
   onDrop: () => void;
+  onSkipWaiting?: () => void;
   onPause: () => void;
   onResume: () => void;
   onLeave: () => void;
@@ -291,6 +292,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
   muted = false,
   onToggleMute,
   onDrop,
+  onSkipWaiting,
   onPause,
   onResume,
   onLeave,
@@ -729,7 +731,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
       )}
 
       {/* Visible Free-Cursor Reticle */}
-      {hud.phase === 'active' && (
+      {(hud.phase === 'active' || hud.phase === 'waiting') && (
         <div
           className="fixed w-7 h-7 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
           style={{ left: `${hud.crosshairX}px`, top: `${hud.crosshairY}px` }}
@@ -930,7 +932,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 )}
                 <button
                   onClick={onPause}
-                  className="w-8 h-8 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center active:scale-90"
+                  className="w-8 h-8 rounded-full bg-black/70 border border-white/25 text-white flex items-center justify-center active:scale-90"
                   aria-label="Settings"
                   title={t(lang, 'pause')}
                 >
@@ -941,7 +943,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 {onToggleFullscreen && (
                   <button
                     onClick={onToggleFullscreen}
-                    className="w-7 h-7 rounded-full bg-black/45 backdrop-blur-md border border-sky-400/40 text-sky-300 flex items-center justify-center active:scale-90"
+                    className="w-7 h-7 rounded-full bg-black/70 border border-sky-400/40 text-sky-300 flex items-center justify-center active:scale-90"
                     aria-label="Fullscreen"
                     title={lang === 'ar' ? 'ملء الشاشة' : 'Fullscreen'}
                   >
@@ -951,7 +953,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 {onToggleMute && (
                   <button
                     onClick={onToggleMute}
-                    className="w-7 h-7 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center active:scale-90"
+                    className="w-7 h-7 rounded-full bg-black/70 border border-white/25 text-white flex items-center justify-center active:scale-90"
                     aria-label="Mute"
                   >
                     {muted ? <VolumeX className="w-3 h-3 text-rose-400" /> : <Volume2 className="w-3 h-3 text-slate-100" />}
@@ -962,7 +964,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 {onMobileEmote && (
                   <button
                     onClick={onMobileEmote}
-                    className="w-7 h-7 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-amber-300 flex items-center justify-center active:scale-90"
+                    className="w-7 h-7 rounded-full bg-black/70 border border-white/25 text-amber-300 flex items-center justify-center active:scale-90"
                     aria-label="Emote"
                     title={lang === 'ar' ? 'رقصة' : 'Emote'}
                   >
@@ -971,7 +973,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 )}
                 <button
                   onClick={() => setMapOpen(true)}
-                  className="w-7 h-7 rounded-full bg-black/45 backdrop-blur-md border border-white/25 text-white flex items-center justify-center active:scale-90"
+                  className="w-7 h-7 rounded-full bg-black/70 border border-white/25 text-white flex items-center justify-center active:scale-90"
                   aria-label="Full Map"
                 >
                   <Eye className="w-3.5 h-3.5" />
@@ -1144,6 +1146,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
             )}
 
             {!isTraining &&
+              hud.phase !== 'waiting' &&
               hud.modeId !== 'creative' &&
               hud.modeId !== 'tdm' &&
               hud.modeId !== 'sniper_arena' &&
@@ -1244,6 +1247,61 @@ export const MatchHud: React.FC<MatchHudProps> = ({
               ))}
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Waiting Arena / Spawn Island Warm-Up HUD */}
+      {hud.phase === 'waiting' && (
+        <div className="fixed top-12 sm:top-16 left-1/2 -translate-x-1/2 z-40 pointer-events-auto flex flex-col items-center gap-1.5 w-[min(92vw,390px)]">
+          <div className="w-full rounded-xl bg-[#0d1118]/92 border border-sky-400/40 shadow-2xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+            <div className="min-w-0 flex flex-col">
+              <span className="text-[11px] sm:text-xs font-black text-sky-300 truncate">
+                {lang === 'ar' ? 'ساحة الانتظار · إحماء ما قبل القيم' : 'Waiting Island · Match Warm-Up'}
+              </span>
+              <div className="flex items-center gap-2.5 mt-0.5 text-[10px] sm:text-[11px] font-bold text-slate-300">
+                <span className="flex items-center gap-1 font-num tabular-nums text-white">
+                  <Users className="w-3 h-3 text-sky-400" />
+                  {hud.waitingJoinedPlayers} / {hud.totalPlayers}
+                </span>
+                <span className="text-slate-400">·</span>
+                <span className="truncate">
+                  {lang === 'ar' ? 'جرّب أسلحتك وحركتك' : 'Test aim & movement'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-amber-400/45 text-center">
+                <div className="font-num tabular-nums font-black text-base sm:text-lg leading-none text-amber-300">
+                  00:{String(Math.max(0, hud.waitingTimer)).padStart(2, '0')}
+                </div>
+              </div>
+              {onSkipWaiting && (
+                <button
+                  onClick={onSkipWaiting}
+                  className="yos-btn-play px-3 py-2 rounded-lg font-display font-black text-xs sm:text-sm whitespace-nowrap shadow-lg active:scale-95 transition-transform"
+                >
+                  {lang === 'ar' ? 'ادخل القيم' : 'Deploy'}
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="w-full h-1 rounded-full bg-slate-900/80 overflow-hidden border border-white/10">
+            <div
+              className="h-full bg-gradient-to-r from-sky-400 to-amber-400 transition-all duration-300"
+              style={{
+                width: `${Math.max(
+                  0,
+                  Math.min(100, ((hud.waitingMaxTimer - hud.waitingTimer) / Math.max(1, hud.waitingMaxTimer)) * 100),
+                )}%`,
+              }}
+            />
+          </div>
+          {!showTouchControls && (
+            <div className="px-2.5 py-0.5 rounded bg-[#0d1118]/80 border border-white/10 text-[10px] font-bold text-slate-300">
+              {lang === 'ar' ? 'اضغط Enter لبدء القيم فوراً' : 'Press Enter to start match immediately'}
+            </div>
+          )}
         </div>
       )}
 
@@ -1957,7 +2015,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   WebkitMaskImage: 'radial-gradient(circle, black 10%, transparent 70%)',
                 }}
               />
-              <div className="relative animate-tourney-slam flex flex-col items-center text-center px-6 sm:px-10 py-5 sm:py-6 rounded-3xl bg-gradient-to-b from-[#1e1404]/92 via-[#120d1b]/88 to-[#090b12]/92 border-2 border-yellow-400/85 animate-tourney-gold-pulse backdrop-blur-sm">
+              <div className="relative animate-tourney-slam flex flex-col items-center text-center px-6 sm:px-10 py-5 sm:py-6 rounded-3xl bg-gradient-to-b from-[#1e1404]/95 via-[#120d1b]/95 to-[#090b12]/96 border-2 border-yellow-400/85 animate-tourney-gold-pulse">
                 <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-yellow-400/20 border border-yellow-300/60 text-yellow-200 text-[10px] sm:text-xs font-black tracking-[0.18em] uppercase mb-2">
                   <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
                   <span>{lang === 'ar' ? 'نهائي البطولة • البطل الأسطوري' : 'GRAND FINALS • WORLD CHAMPION'}</span>
@@ -2105,7 +2163,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
               }}
             />
 
-            <div className="relative w-full max-w-xl rounded-3xl bg-gradient-to-b from-[#1e1406]/92 via-[#11121e]/90 to-[#090c14]/94 p-6 sm:p-8 text-center space-y-5 animate-tourney-slam border-2 border-yellow-400/90 animate-tourney-gold-pulse backdrop-blur-sm">
+            <div className="relative w-full max-w-xl rounded-3xl bg-gradient-to-b from-[#1e1406]/95 via-[#11121e]/95 to-[#090c14]/97 p-6 sm:p-8 text-center space-y-5 animate-tourney-slam border-2 border-yellow-400/90 animate-tourney-gold-pulse">
               <div className="flex flex-col items-center gap-1.5">
                 <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-yellow-400/20 border border-yellow-300/65 text-yellow-200 text-[10px] sm:text-xs font-black tracking-[0.2em] uppercase">
                   <Sparkles className="w-3.5 h-3.5 text-yellow-300" />

@@ -20,8 +20,11 @@ import { TestLabScreen } from './components/TestLabScreen';
 import { PartnerProgramScreen } from './components/PartnerProgramScreen';
 import { SkinRedeemCenterScreen } from './components/SkinRedeemCenterScreen';
 import { ForbiddenCollectionScreen } from './components/ForbiddenCollectionScreen';
+import { ItachiCollectionScreen } from './components/ItachiCollectionScreen';
+import { NarutoCollectionScreen } from './components/NarutoCollectionScreen';
 import { HipHopCollectionScreen } from './components/HipHopCollectionScreen';
 import { Vault50Screen } from './components/Vault50Screen';
+import { LuckRoyaleScreen } from './components/LuckRoyaleScreen';
 import { YoskiroLobbyIntro } from './components/YoskiroLobbyIntro';
 import { SecretRedPanel } from './components/SecretRedPanel';
 import { ProBuilderPanel } from './components/ProBuilderPanel';
@@ -75,6 +78,7 @@ import {
   purchaseCosmetic,
   sanitizeChatText,
   setLoadoutClass,
+  stripUnredeemedCodeSkins,
 } from './game/saveStore';
 import {
   CharacterCustomization,
@@ -149,33 +153,55 @@ export default function App() {
         setPrimeSnapshot(snap);
         if (snap.unlockedCosmetics.length > 0) {
           let receivedYoskiro = false;
+          let receivedCrimsonFang = false;
           setSave((prev) => {
             const missing = snap.unlockedCosmetics.filter((id) => !prev.ownedCosmetics.includes(id));
             if (missing.length === 0) return prev;
             if (missing.includes('skin_yoskiro') || missing.includes('skin_yoskiro_queen')) {
               receivedYoskiro = true;
             }
+            if (missing.includes('skin_crimson_fang')) {
+              receivedCrimsonFang = true;
+            }
+            const newNotifs = [...prev.notifications];
+            if (receivedCrimsonFang) {
+              newNotifs.unshift({
+                id: `notif_crimson_fang_${Date.now()}`,
+                text: {
+                  ar: 'تم فتح سكن CRIMSON FANG — الناب القرمزي في خزانتك!',
+                  en: 'CRIMSON FANG has been unlocked in your Locker!',
+                },
+                read: false,
+                at: new Date().toISOString(),
+              });
+            }
+            if (receivedYoskiro) {
+              newNotifs.unshift({
+                id: `notif_yoskiro_${Date.now()}`,
+                text: {
+                  ar: '👑 تم إرسال مجموعة YOSKIRO — الملك المحظور إلى حسابك!',
+                  en: '👑 YOSKIRO — THE FORBIDDEN KING Collection has been delivered to your account!',
+                },
+                read: false,
+                at: new Date().toISOString(),
+              });
+            }
             return {
               ...prev,
               ownedCosmetics: [...prev.ownedCosmetics, ...missing],
-              notifications: receivedYoskiro
-                ? [
-                    {
-                      id: `notif_yoskiro_${Date.now()}`,
-                      text: {
-                        ar: '👑 تم إرسال مجموعة YOSKIRO — الملك المحظور إلى حسابك!',
-                        en: '👑 YOSKIRO — THE FORBIDDEN KING Collection has been delivered to your account!',
-                      },
-                      read: false,
-                      at: new Date().toISOString(),
-                    },
-                    ...prev.notifications,
-                  ].slice(0, 60)
-                : prev.notifications,
+              notifications: newNotifs.slice(0, 60),
             };
           });
           window.setTimeout(() => {
-            if (alive && receivedYoskiro) {
+            if (!alive) return;
+            if (receivedCrimsonFang) {
+              setToast(
+                saveRef.current.settings.language === 'ar'
+                  ? 'تم فتح سكن CRIMSON FANG — الناب القرمزي في خزانتك!'
+                  : 'CRIMSON FANG has been unlocked in your Locker!',
+              );
+              window.setTimeout(() => setToast(null), 3600);
+            } else if (receivedYoskiro) {
               setToast(
                 saveRef.current.settings.language === 'ar'
                   ? '👑 وصلك سكن YOSKIRO — الملك المحظور في خزانتك!'
@@ -791,20 +817,37 @@ export default function App() {
 
             if (cloudStronger) {
               const merged = mergeCloudIntoLocal(current, data, user, updatedAtIso);
+              const cloudPurgeNeeded =
+                typeof localStorage !== 'undefined' &&
+                localStorage.getItem('yosbros_code_skins_app_purged_v1') !== '1';
+              const { nextSave: purgedSave, removedCount } = cloudPurgeNeeded
+                ? stripUnredeemedCodeSkins(merged)
+                : { nextSave: merged, removedCount: 0 };
+              if (cloudPurgeNeeded) {
+                localStorage.setItem('yosbros_code_skins_app_purged_v1', '1');
+              }
               const { nextSave: ownerSave, addedCount } = ensureOwnerAccountCosmetics(
-                merged,
+                purgedSave,
                 user.email,
                 user.emailVerified,
               );
               let savedAt = updatedAtIso || new Date().toISOString();
-              if (addedCount > 0) {
+              if (addedCount > 0 || removedCount > 0 || cloudPurgeNeeded) {
                 const saved = await saveCloudProgress(user, ownerSave);
                 savedAt = saved.savedAtIso;
-                showToast(
-                  ownerSave.settings.language === 'ar'
-                    ? `تمت إضافة ${addedCount} سكن وعنصر مفقود لحسابك!`
-                    : `Added ${addedCount} missing skins & cosmetics to your account!`,
-                );
+                if (removedCount > 0) {
+                  showToast(
+                    ownerSave.settings.language === 'ar'
+                      ? `تمت إزالة ${removedCount} سكن وعنصر أكواد من حسابك بنجاح!`
+                      : `Removed ${removedCount} code skins & bundles from your account!`,
+                  );
+                } else if (addedCount > 0) {
+                  showToast(
+                    ownerSave.settings.language === 'ar'
+                      ? `تمت إضافة ${addedCount} سكن وعنصر مفقود لحسابك!`
+                      : `Added ${addedCount} missing skins & cosmetics to your account!`,
+                  );
+                }
               }
               lastSyncedDigestRef.current = computeCloudDigest(ownerSave);
               setSave(ownerSave);
@@ -975,8 +1018,9 @@ export default function App() {
   // Mount / unmount Lobby 3D Scene
   const isPlaying = screen === 'playing';
   const isInLab = screen === 'lab';
+  const isInLuckRoyale = screen === 'luck_royale';
   useEffect(() => {
-    if (isPlaying || isInLab || !lobbyHostRef.current) return;
+    if (isPlaying || isInLab || isInLuckRoyale || !lobbyHostRef.current) return;
     const partySkins = saveRef.current.partyMembers
       .filter((m) => m.id !== 'self')
       .slice(0, 3)
@@ -1013,7 +1057,7 @@ export default function App() {
       }
       lobbyCtrlRef.current = null;
     };
-  }, [isPlaying, isInLab]);
+  }, [isPlaying, isInLab, isInLuckRoyale]);
 
   // Sync Lobby 3D Hero when cosmetics, party, studio controls, or screen preview change
   useEffect(() => {
@@ -1695,6 +1739,40 @@ export default function App() {
               partyMembers: prev.partyMembers.filter((m) => m.id !== id),
             }))
           }
+          onSelectClass={(cid: PlayerClassId) => {
+            setSave((prev) => setLoadoutClass(prev, cid));
+            showToast(lang === 'ar' ? 'تم تفعيل الشخصية!' : 'Active character equipped!');
+          }}
+          onLoadPreset={(presetId: string) => {
+            setSave((prev) => {
+              const p = prev.presets.find((x) => x.id === presetId);
+              if (!p) return prev;
+              return {
+                ...prev,
+                equipped: {
+                  skinId: p.skinId,
+                  pickaxeId: p.pickaxeId,
+                  gliderId: p.gliderId,
+                  backblingId: p.backblingId,
+                  emoteId: p.emoteId,
+                  wrapId: p.wrapId,
+                  classId: p.classId,
+                  custom: p.custom,
+                },
+              };
+            });
+            showToast(lang === 'ar' ? 'تم تحميل التشكيلة!' : 'Preset loaded!');
+          }}
+          onSavePreset={(name: string) => {
+            setSave((prev) => ({
+              ...prev,
+              presets: [
+                ...prev.presets.slice(-4),
+                { id: `pr_${Date.now()}`, name, ...prev.equipped },
+              ],
+            }));
+            showToast(lang === 'ar' ? 'تم حفظ التشكيلة في المكعب!' : 'Preset saved to cube!');
+          }}
         />
       )}
 
@@ -1755,6 +1833,100 @@ export default function App() {
               ...prev,
               equipped: { ...prev.equipped, skinId },
             }));
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'itachi' && (
+        <ItachiCollectionScreen
+          lang={save.settings.language}
+          save={save}
+          onBack={() => setScreen('lobby')}
+          onSelectForm={(form) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: form },
+              },
+            }));
+          }}
+          onEquipFullSet={(form) => {
+            const setIds = [
+              'skin_itachi',
+              'back_crow_spirit',
+              'pick_totsuka_blade',
+              'glider_crow_storm',
+              'emote_mangekyo_awakening',
+              'emote_susanoo_awakening',
+              'wrap_akatsuki_flame',
+            ];
+            setSave((prev) => ({
+              ...prev,
+              ownedCosmetics: Array.from(new Set([...prev.ownedCosmetics, ...setIds])),
+              equipped: {
+                ...prev.equipped,
+                skinId: 'skin_itachi',
+                backblingId: 'back_crow_spirit',
+                pickaxeId: 'pick_totsuka_blade',
+                gliderId: 'glider_crow_storm',
+                emoteId: 'emote_susanoo_awakening',
+                wrapId: 'wrap_akatsuki_flame',
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: form },
+              },
+            }));
+            setScreen('lobby');
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'naruto' && (
+        <NarutoCollectionScreen
+          lang={save.settings.language}
+          save={save}
+          onBack={() => setScreen('lobby')}
+          onSelectForm={(form) => {
+            setSave((prev) => ({
+              ...prev,
+              equipped: {
+                ...prev.equipped,
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: form },
+              },
+            }));
+          }}
+          onEquipFullSet={(form) => {
+            const setIds = [
+              'skin_naruto',
+              'back_sage_scroll',
+              'pick_truth_staff',
+              'glider_kurama_wings',
+              'emote_sage_awakening',
+              'emote_kurama_link',
+              'emote_baryon_awakening',
+              'wrap_kurama_flare',
+            ];
+            setSave((prev) => ({
+              ...prev,
+              ownedCosmetics: Array.from(new Set([...prev.ownedCosmetics, ...setIds])),
+              equipped: {
+                ...prev.equipped,
+                skinId: 'skin_naruto',
+                backblingId: 'back_sage_scroll',
+                pickaxeId: 'pick_truth_staff',
+                gliderId: 'glider_kurama_wings',
+                emoteId:
+                  form === 'naruto_baryon'
+                    ? 'emote_baryon_awakening'
+                    : form === 'naruto_sage'
+                      ? 'emote_sage_awakening'
+                      : 'emote_kurama_link',
+                wrapId: 'wrap_kurama_flare',
+                custom: { ...(prev.equipped.custom ?? {}), skinStyleVariant: form },
+              },
+            }));
+            setScreen('lobby');
           }}
           onToast={showToast}
         />
@@ -1868,6 +2040,37 @@ export default function App() {
               equipped: { ...prev.equipped, skinId },
             }));
           }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'luck_royale' && (
+        <LuckRoyaleScreen
+          save={save}
+          cloudEmail={cloudUser?.email ?? null}
+          yosGems={primeSnapshot?.wallet.balance ?? 0}
+          onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
+          onCosmeticsUnlocked={(ids) => {
+            setSave((prev) => {
+              const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
+              if (missing.length === 0) return prev;
+              return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, ...missing] };
+            });
+          }}
+          onEquipCosmetic={(cosmeticId, slot) => {
+            setSave((prev) => {
+              const nextEq = { ...prev.equipped };
+              if (slot === 'skin') nextEq.skinId = cosmeticId;
+              else if (slot === 'emote') nextEq.emoteId = cosmeticId;
+              else if (slot === 'glider') nextEq.gliderId = cosmeticId;
+              else if (slot === 'pickaxe') nextEq.pickaxeId = cosmeticId;
+              else if (slot === 'backbling') nextEq.backblingId = cosmeticId;
+              else if (slot === 'wrap') nextEq.wrapId = cosmeticId;
+              return { ...prev, equipped: nextEq };
+            });
+          }}
+          onOpenGemsStore={() => setScreen('prime')}
+          onBack={() => setScreen('lobby')}
           onToast={showToast}
         />
       )}
@@ -2285,6 +2488,7 @@ export default function App() {
             })
           }
           onDrop={() => battleEngineRef.current?.dropFromBus()}
+          onSkipWaiting={() => battleEngineRef.current?.skipWaitingYard()}
           onPause={() => battleEngineRef.current?.togglePause()}
           onResume={() => battleEngineRef.current?.togglePause()}
           onLeave={() => {

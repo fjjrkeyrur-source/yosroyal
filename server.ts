@@ -13,6 +13,7 @@ import { registerSkinCodeRoutes } from './server/skinCodes.ts';
 import { registerYoskiroRoutes } from './server/yoskiro.ts';
 import { registerHipHopRoutes } from './server/hiphop.ts';
 import { registerVault50Routes } from './server/vault50.ts';
+import { registerLuckyRoyaleRoutes } from './server/luckyRoyale.ts';
 import { isProtectedOwnerPlayer, issueOrUpdateBan, liftBanRecord, registerAntiCheatAndBanRoutes } from './server/antiCheat.ts';
 import {
   appendAuditLog,
@@ -3309,6 +3310,13 @@ async function startServer() {
 
   // ---------------- VAULT 50 — UNRELEASED CODE-ONLY LEGENDARY SKINS ----------------
   registerVault50Routes(app, {
+    getClientIp,
+    requireAdmin,
+    getAdminStaff: (req) => (req as AuthedRequest).adminStaff,
+  });
+
+  // ---------------- YOS LUCK ROYALE — SERVER-AUTHORITATIVE SPIN SYSTEM ----------------
+  registerLuckyRoyaleRoutes(app, {
     getClientIp,
     requireAdmin,
     getAdminStaff: (req) => (req as AuthedRequest).adminStaff,

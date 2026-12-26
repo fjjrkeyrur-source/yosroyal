@@ -1,25 +1,28 @@
 import React, { useState } from 'react';
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
-  Crosshair,
   Crown,
   MessageSquare,
   Plus,
   RotateCcw,
   RotateCw,
+  Save,
   SlidersHorizontal,
   Sparkles,
   Star,
   UserCheck,
   Users,
+  X,
+  Zap,
 } from 'lucide-react';
 import { COSMETIC_MAP, GAME_MODES, getRankForPoints, PLAYER_CLASSES } from '../game/data';
 import { t } from '../game/i18n';
 import { PRIME_TIER_STYLE, type PrimeTierId } from '../game/primeApi';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
-import { PlayerSave, ScreenId } from '../game/types';
+import { PlayerClassId, PlayerSave, ScreenId } from '../game/types';
 
 interface LobbyOverlayProps {
   save: PlayerSave;
@@ -34,6 +37,9 @@ interface LobbyOverlayProps {
   onTriggerEmote: () => void;
   onInvitePartyBot: () => void;
   onRemovePartySlot: (id: string) => void;
+  onSelectClass?: (classId: PlayerClassId) => void;
+  onLoadPreset?: (presetId: string) => void;
+  onSavePreset?: (name: string) => void;
 }
 
 export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
@@ -49,9 +55,14 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onTriggerEmote,
   onInvitePartyBot,
   onRemovePartySlot,
+  onSelectClass,
+  onLoadPreset,
+  onSavePreset,
 }) => {
   const lang = save.settings.language;
   const [newsIdx, setNewsIdx] = useState(0);
+  const [cubeOpen, setCubeOpen] = useState(false);
+  const [charFilter, setCharFilter] = useState<'all' | 'female' | 'male' | 'classic'>('all');
   const newsList = save.newsOverrides;
   const activeNews = newsList[newsIdx % newsList.length];
   const activeMode = GAME_MODES.find((m) => m.id === save.selectedMode) ?? GAME_MODES[0];
@@ -59,6 +70,12 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   const activeSkin = COSMETIC_MAP[save.equipped.skinId] ?? COSMETIC_MAP.skin_nova_vibe;
   const rank = getRankForPoints(save.rankPoints);
   const partyBots = save.partyMembers.filter((m) => m.id !== 'self');
+  const filteredChars = PLAYER_CLASSES.filter((c) => {
+    if (charFilter === 'female') return c.gender === 'female';
+    if (charFilter === 'male') return c.gender === 'male';
+    if (charFilter === 'classic') return !c.isActiveCharacter;
+    return true;
+  });
 
   return (
     <div className="pointer-events-none fixed inset-0 z-20 pt-11 sm:pt-14 flex flex-col justify-between yos-safe-bottom">
@@ -126,126 +143,164 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           {partyBots[2] ? <span className="text-[11px] font-bold text-sky-300">×</span> : <Plus className="w-5 h-5" />}
         </button>
 
-        {/* News Card (Top Start corner - compact on phone, hidden on very short landscape) */}
-        <div className="hidden sm:block pointer-events-auto absolute top-4 left-4 md:left-6 w-[230px] md:w-[270px] rounded-xl overflow-hidden yos-panel shadow-xl">
+        {/* News Card (Top Start corner - aligned with Play Dock, compact to preserve 3D viewport) */}
+        <div className="hidden sm:block pointer-events-auto absolute top-2.5 md:top-3 left-3 md:left-5 w-[224px] md:w-[242px] rounded-xl overflow-hidden bg-[#0b0f18]/88 backdrop-blur-md border border-white/12 shadow-xl">
           <button
             onClick={() => onNavigate('news')}
-            className="w-full text-start p-3 bg-gradient-to-br from-[#161e2b] via-[#111722] to-[#0b0e14] hover:brightness-110 transition-all"
+            className="w-full text-start p-2.5 bg-gradient-to-br from-[#151d2b]/90 via-[#101622]/90 to-[#0b0e14]/90 hover:brightness-110 transition-all"
           >
-            <div className="flex items-center justify-between text-[11px] font-bold mb-1">
+            <div className="flex items-center justify-between text-[10px] font-bold mb-0.5">
               <span style={{ color: activeNews.accent }}>{activeNews.tag[lang]}</span>
-              <span className="text-slate-400 font-num">{activeNews.date}</span>
+              <span className="text-slate-400 font-num tabular-nums">{activeNews.date}</span>
             </div>
-            <div className="font-extrabold text-sm text-white leading-snug line-clamp-2">
+            <div className="font-extrabold text-xs text-white leading-snug line-clamp-1">
               {activeNews.title[lang]}
             </div>
           </button>
-          <div className="flex items-center justify-between px-3 py-1.5 bg-[#0b0f16]/95 border-t border-slate-400/15">
-            <div className="flex gap-1.5">
+          <div className="flex items-center justify-between px-2.5 py-1 bg-[#090d14]/95 border-t border-white/10">
+            <div className="flex gap-1">
               {newsList.map((n, idx) => (
                 <button
                   key={n.id}
                   onClick={() => setNewsIdx(idx)}
-                  className={`h-1.5 rounded-full transition-all ${
-                    idx === newsIdx % newsList.length ? 'w-5 bg-amber-400' : 'w-2 bg-white/25'
+                  className={`h-1 rounded-full transition-all ${
+                    idx === newsIdx % newsList.length ? 'w-4 bg-amber-400' : 'w-1.5 bg-white/25'
                   }`}
                   aria-label={`News ${idx + 1}`}
                 />
               ))}
             </div>
-            <div className="flex gap-1">
+            <div className="flex gap-0.5">
               <button
                 onClick={() => setNewsIdx((i) => (i - 1 + newsList.length) % newsList.length)}
                 className="p-0.5 text-slate-300 hover:text-white"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                <ChevronLeft className="w-3 h-3" />
               </button>
               <button
                 onClick={() => setNewsIdx((i) => (i + 1) % newsList.length)}
                 className="p-0.5 text-slate-300 hover:text-white"
               >
-                <ChevronRight className="w-3.5 h-3.5" />
+                <ChevronRight className="w-3 h-3" />
               </button>
             </div>
           </div>
         </div>
 
-        {/* Battle Royale Play Panel (Bottom-Left) */}
-        <div className="pointer-events-auto absolute bottom-1.5 sm:bottom-5 left-1.5 sm:left-4 md:left-6 w-[148px] sm:w-[245px] md:w-[270px] rounded-lg sm:rounded-2xl p-1.5 sm:p-4 yos-panel-strong shadow-2xl flex flex-col gap-1 sm:gap-3">
-          <div className="text-center leading-none">
-            <div className="font-display font-extrabold text-xs sm:text-2xl tracking-tight text-white">
-              YOSBROS
+        {/* Battle Royale Play Dock (Bottom-Left — Compact, Unclipped, Single Focal Anchor) */}
+        <div className="pointer-events-auto absolute bottom-1.5 sm:bottom-4 left-1.5 sm:left-3 md:left-5 w-[156px] sm:w-[224px] md:w-[242px] rounded-xl sm:rounded-2xl p-2 sm:p-3 bg-[#0b0f18]/90 backdrop-blur-md border border-white/12 shadow-2xl flex flex-col gap-1.5 sm:gap-2">
+          {/* Compact Single-Line Brand + Mode Count */}
+          <div className="flex items-center justify-between px-0.5 leading-none">
+            <div className="font-display font-black text-[11px] sm:text-sm tracking-wide text-white whitespace-nowrap">
+              YOSBROS <span className="text-amber-400">ROYALE</span>
             </div>
-            <div className="font-display font-extrabold text-[10px] sm:text-xl tracking-wide text-amber-400 -mt-0.5">
-              ROYALE
-            </div>
+            <span className="hidden sm:inline font-num tabular-nums text-[10px] font-bold text-slate-400">
+              {GAME_MODES.length} {lang === 'ar' ? 'طور' : 'Modes'}
+            </span>
           </div>
 
-          {/* Mode Selector Button */}
+          {/* Mode Selector Button (Unified — no duplicate bottom mode button) */}
           <button
             onClick={onOpenModePicker}
-            className="w-full flex items-center justify-between gap-1 px-2 sm:px-3.5 py-1 sm:py-2.5 rounded-md sm:rounded-xl bg-gradient-to-r from-[#1e293b] to-[#334155] border border-amber-400/30 hover:border-amber-300 text-white font-bold text-[10px] sm:text-sm transition-all"
+            className="w-full flex items-center justify-between gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-lg bg-white/6 border border-white/12 hover:border-amber-400/50 text-white font-bold text-[10px] sm:text-xs transition-all duration-150"
           >
             <span className="truncate">{activeMode.name[lang]}</span>
-            <SlidersHorizontal className="w-3 h-3 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
+            <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-400 shrink-0" />
           </button>
 
-          {/* Equipped Hero / Class Card */}
+          {/* Compact Equipped Hero / Loadout Strip */}
           <button
             onClick={() => onNavigate('locker')}
-            className="hidden sm:flex w-full items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#161d29] border border-sky-400/30 hover:border-sky-300 text-start transition-colors"
+            className="hidden sm:flex w-full items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 hover:border-sky-400/45 text-start transition-colors duration-150"
           >
-            <div className="min-w-0">
-              <div className="text-xs font-extrabold text-white truncate">{activeSkin.name[lang]}</div>
-              <div className="text-[11px] font-semibold truncate" style={{ color: activeClass.color }}>
-                {activeClass.name[lang]} · {t(lang, 'level')} {save.level}
-              </div>
+            <div className="flex items-center gap-2 min-w-0">
+              <div
+                className="w-5 h-5 rounded-md shrink-0 border border-white/25"
+                style={{ background: `linear-gradient(135deg, ${activeSkin.primaryColor}, ${activeSkin.accentColor})` }}
+              />
+              <span className="text-[11px] font-bold text-slate-100 truncate">{activeSkin.name[lang]}</span>
             </div>
-            <div
-              className="w-8 h-8 rounded-lg shrink-0 border border-white/25"
-              style={{ background: `linear-gradient(135deg, ${activeSkin.primaryColor}, ${activeSkin.accentColor})` }}
-            />
-          </button>
-
-          {/* BIG AMBER PLAY BUTTON */}
-          <button
-            onClick={onStartMatch}
-            className="yos-btn-play w-full py-1.5 sm:py-3.5 rounded-md sm:rounded-xl font-display font-black text-xs sm:text-xl tracking-wide"
-          >
-            {t(lang, 'playBtn')}
-          </button>
-
-          {/* Live Online Squad Room Shortcut */}
-          <button
-            onClick={() => onNavigate('squad')}
-            className={`w-full flex items-center justify-between gap-1 px-1.5 sm:px-3 py-0.5 sm:py-1.5 rounded-md sm:rounded-lg border text-[9px] sm:text-[11px] font-bold transition-colors ${
-              liveSquadCode
-                ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200 hover:bg-emerald-500/30'
-                : 'bg-cyan-500/15 border-cyan-400/35 text-cyan-200 hover:bg-cyan-500/25'
-            }`}
-          >
-            <span className="flex items-center gap-1 truncate">
-              <Users className="w-2.5 h-2.5 sm:w-3.5 sm:h-3.5 shrink-0" />
-              {liveSquadCode
-                ? lang === 'ar'
-                  ? `سكواد: ${liveSquadCode} (${liveSquadCount}/4)`
-                  : `Squad: ${liveSquadCode} (${liveSquadCount}/4)`
-                : lang === 'ar'
-                  ? 'سكواد أونلاين'
-                  : 'Online Squad'}
+            <span className="text-[10px] font-num tabular-nums font-bold shrink-0" style={{ color: activeClass.color }}>
+              Lv.{save.level}
             </span>
           </button>
 
-          {/* Quick Training / Mode Shortcut */}
-          <button
-            onClick={() => {
-              onOpenModePicker();
-            }}
-            className="hidden sm:flex w-full items-center justify-center gap-1.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-[11px] font-bold text-sky-300 transition-colors"
-          >
-            <Crosshair className="w-3.5 h-3.5" />
-            <span>{t(lang, 'changeMode')} ({GAME_MODES.length})</span>
-          </button>
+          {/* Focal Anchor: Play CTA + Active Characters Cube */}
+          <div className="flex items-stretch gap-1.5">
+            <button
+              onClick={onStartMatch}
+              className="yos-btn-play flex-1 py-1.5 sm:py-2.5 rounded-lg sm:rounded-xl font-display font-black text-xs sm:text-base tracking-wide whitespace-nowrap"
+            >
+              {t(lang, 'playBtn')}
+            </button>
+            <button
+              type="button"
+              onClick={() => setCubeOpen(true)}
+              title={lang === 'ar' ? 'الشخصيات النشيطة والتشكيلات' : 'Active Characters & Loadouts'}
+              aria-label={lang === 'ar' ? 'الشخصيات النشيطة والتشكيلات' : 'Active Characters & Loadouts'}
+              className="relative shrink-0 w-8 sm:w-11 rounded-lg sm:rounded-xl overflow-hidden bg-gradient-to-br from-[#2a1f4a] via-[#1b1530] to-[#0f101a] border border-amber-400/80 hover:border-amber-200 hover:scale-[1.03] active:scale-95 transition-all duration-150 shadow-[0_0_12px_rgba(250,204,21,0.3)]"
+            >
+              <img
+                src="/assets/aistudio/image_15711c57.png"
+                alt={lang === 'ar' ? 'مكعب الشخصيات النشيطة' : 'Active Characters Cube'}
+                referrerPolicy="no-referrer"
+                className="w-full h-full object-cover"
+              />
+              {activeClass.isActiveCharacter && (
+                <span
+                  className="absolute bottom-0.5 end-0.5 w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full border border-black/80 flex items-center justify-center"
+                  style={{ backgroundColor: activeClass.color }}
+                >
+                  <Zap className="w-1.5 h-1.5 sm:w-2 sm:h-2 text-[#090d16]" />
+                </span>
+              )}
+            </button>
+          </div>
+
+          {/* Compact 2x2 Shortcut Grid (Zero Truncation, Clean Pro Alignment) */}
+          <div className="grid grid-cols-2 gap-1 sm:gap-1.5">
+            <button
+              onClick={() => onNavigate('squad')}
+              className={`flex items-center justify-center gap-1 px-1.5 py-1 sm:py-1.5 rounded-lg border text-[9px] sm:text-[10.5px] font-bold transition-colors duration-150 whitespace-nowrap overflow-hidden ${
+                liveSquadCode
+                  ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/28'
+                  : 'bg-cyan-500/12 border-cyan-400/30 text-cyan-200 hover:bg-cyan-500/22'
+              }`}
+            >
+              <Users className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
+              <span className="truncate font-num tabular-nums">
+                {liveSquadCode
+                  ? `${liveSquadCode} (${liveSquadCount}/4)`
+                  : lang === 'ar'
+                    ? 'سكواد أونلاين'
+                    : 'Squad'}
+              </span>
+            </button>
+
+            <button
+              onClick={() => onNavigate('luck_royale')}
+              className="flex items-center justify-center gap-1 px-1.5 py-1 sm:py-1.5 rounded-lg bg-emerald-950/75 border border-emerald-400/45 hover:border-emerald-300 text-emerald-200 text-[9px] sm:text-[10.5px] font-extrabold transition-all duration-150 whitespace-nowrap overflow-hidden hover:brightness-110"
+            >
+              <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-emerald-300 shrink-0" />
+              <span className="truncate">{lang === 'ar' ? 'عجلة الحظ' : 'Luck Royale'}</span>
+            </button>
+
+            <button
+              onClick={() => onNavigate('itachi')}
+              className="flex items-center justify-center gap-1 px-1.5 py-1 sm:py-1.5 rounded-lg bg-rose-950/75 border border-red-500/50 hover:border-red-300 text-red-100 text-[9px] sm:text-[10.5px] font-extrabold transition-all duration-150 whitespace-nowrap overflow-hidden hover:brightness-110"
+            >
+              <Crown className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-red-400 shrink-0" />
+              <span className="truncate">{lang === 'ar' ? 'إيتاتشي' : 'Itachi'}</span>
+            </button>
+
+            <button
+              onClick={() => onNavigate('naruto')}
+              className="flex items-center justify-center gap-1 px-1.5 py-1 sm:py-1.5 rounded-lg bg-amber-950/75 border border-amber-400/50 hover:border-amber-200 text-amber-100 text-[9px] sm:text-[10.5px] font-extrabold transition-all duration-150 whitespace-nowrap overflow-hidden hover:brightness-110"
+            >
+              <Sparkles className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-amber-300 shrink-0" />
+              <span className="truncate">{lang === 'ar' ? 'ناروتو (4)' : 'Naruto (4)'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Hero Controls (Center Bottom) */}
@@ -294,6 +349,203 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Free Fire-Style Preset Cube & Active Characters Modal */}
+      {cubeOpen && (
+        <div
+          className="pointer-events-auto fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-2.5 sm:p-5"
+          dir={lang === 'ar' ? 'rtl' : 'ltr'}
+          onClick={() => setCubeOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[88vh] rounded-2xl bg-[#0c111d] border-2 border-amber-400/55 shadow-2xl flex flex-col overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 px-4 py-3 bg-gradient-to-r from-[#24193f] via-[#13192a] to-[#0c111d] border-b border-amber-400/30">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src="/assets/aistudio/image_15711c57.png"
+                  alt=""
+                  className="w-10 h-10 rounded-lg border border-amber-400/70 object-cover shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="text-sm sm:text-base font-black text-amber-300 truncate">
+                    {lang === 'ar' ? 'مكعب الشخصيات النشيطة والتشكيلات' : 'Active Characters & Loadout Cube'}
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate">
+                    {lang === 'ar'
+                      ? `المفعّل حاليًا: ${activeClass.name.ar} — ${activeClass.role.ar}`
+                      : `Equipped: ${activeClass.name.en} — ${activeClass.role.en}`}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setCubeOpen(false)}
+                className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Quick Loadout Preset Slots */}
+            <div className="px-4 py-2.5 bg-[#090d16] border-b border-white/10 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="text-[11px] font-extrabold text-slate-400">
+                  {lang === 'ar' ? 'التشكيلات السريعة:' : 'Quick Slots:'}
+                </span>
+                {save.presets.slice(0, 4).map((p, idx) => (
+                  <button
+                    key={p.id}
+                    onClick={() => onLoadPreset?.(p.id)}
+                    className="px-2.5 py-1 rounded-md bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/40 text-[11px] font-black text-purple-100"
+                  >
+                    {idx + 1} · {p.name}
+                  </button>
+                ))}
+              </div>
+              {onSavePreset && (
+                <button
+                  onClick={() => onSavePreset(`${activeClass.name[lang]} #${save.presets.length + 1}`)}
+                  className="px-2.5 py-1 rounded-md bg-amber-400 text-[#0b0e14] text-[11px] font-black flex items-center gap-1 hover:brightness-110"
+                >
+                  <Save className="w-3 h-3" />
+                  {lang === 'ar' ? 'حفظ الحالية' : 'Save Current'}
+                </button>
+              )}
+            </div>
+
+            {/* Gender / Active Character Filter Tabs */}
+            <div className="px-4 py-2 bg-[#0d1322] border-b border-white/10 flex items-center gap-1.5 overflow-x-auto">
+              {(
+                [
+                  ['all', lang === 'ar' ? `الكل (${PLAYER_CLASSES.length})` : `All (${PLAYER_CLASSES.length})`],
+                  ['female', lang === 'ar' ? 'نشيطة · بنات (3)' : 'Active · Girls (3)'],
+                  ['male', lang === 'ar' ? 'نشيطة · أولاد (3)' : 'Active · Boys (3)'],
+                  ['classic', lang === 'ar' ? 'كلاسيكية (5)' : 'Classic (5)'],
+                ] as const
+              ).map(([fid, label]) => (
+                <button
+                  key={fid}
+                  onClick={() => setCharFilter(fid)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-extrabold border shrink-0 transition-colors ${
+                    charFilter === fid
+                      ? 'bg-amber-400 text-[#0b0e14] border-amber-200'
+                      : 'bg-white/6 text-slate-200 border-white/10 hover:bg-white/12'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Character Grid */}
+            <div className="flex-1 overflow-y-auto p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {filteredChars.map((c) => {
+                const isSelected = save.equipped.classId === c.id;
+                const genderBadge =
+                  c.gender === 'female'
+                    ? lang === 'ar'
+                      ? 'بنت · نشيطة'
+                      : 'Female · Active'
+                    : c.gender === 'male'
+                      ? lang === 'ar'
+                        ? 'ولد · نشيط'
+                        : 'Male · Active'
+                      : lang === 'ar'
+                        ? 'كلاسيك'
+                        : 'Classic';
+                return (
+                  <button
+                    key={c.id}
+                    onClick={() => onSelectClass?.(c.id)}
+                    className={`relative p-3 rounded-xl border text-start transition-all overflow-hidden flex flex-col gap-1.5 ${
+                      isSelected
+                        ? 'bg-[#172033] border-amber-400 ring-1 ring-amber-300/80 shadow-lg'
+                        : 'bg-[#101624] border-white/12 hover:border-white/35'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div
+                          className="w-8 h-8 rounded-lg flex items-center justify-center border border-white/20 shrink-0"
+                          style={{ background: `radial-gradient(circle, ${c.color}66, #0a0f1c)` }}
+                        >
+                          {c.isActiveCharacter ? (
+                            <Zap className="w-4 h-4 text-white" />
+                          ) : (
+                            <Star className="w-4 h-4 text-white" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-black text-xs sm:text-sm text-white truncate">{c.name[lang]}</div>
+                          <span
+                            className="inline-block text-[9.5px] font-extrabold px-1.5 py-0.5 rounded mt-0.5"
+                            style={{
+                              backgroundColor: `${c.color}28`,
+                              color: c.color,
+                            }}
+                          >
+                            {genderBadge}
+                          </span>
+                        </div>
+                      </div>
+                      {isSelected && (
+                        <span className="w-5 h-5 rounded-md bg-amber-400 text-[#0b0e14] flex items-center justify-center shrink-0">
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+
+                    {c.activeSkillName && (
+                      <div className="flex items-center justify-between gap-2 px-2 py-1 rounded-md bg-black/35 border border-white/10">
+                        <span className="text-[10.5px] font-black text-amber-300 truncate">
+                          {c.activeSkillName[lang]}
+                        </span>
+                        {c.cooldownSec && (
+                          <span className="text-[9.5px] font-num font-bold text-cyan-300 shrink-0">
+                            {c.cooldownSec}s
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-[10.5px] text-slate-300 leading-snug">{c.passive[lang]}</p>
+
+                    <div className="flex flex-wrap gap-1 pt-0.5">
+                      {c.bonusHp > 0 && (
+                        <span className="text-[9px] font-num font-bold px-1.5 py-0.5 rounded bg-emerald-500/18 text-emerald-300">
+                          +{c.bonusHp} HP
+                        </span>
+                      )}
+                      {c.bonusShield > 0 && (
+                        <span className="text-[9px] font-num font-bold px-1.5 py-0.5 rounded bg-sky-500/18 text-sky-300">
+                          +{c.bonusShield} SH
+                        </span>
+                      )}
+                      {c.speedMult > 1.0 && (
+                        <span className="text-[9px] font-num font-bold px-1.5 py-0.5 rounded bg-purple-500/18 text-purple-200">
+                          +{Math.round((c.speedMult - 1) * 100)}% SPD
+                        </span>
+                      )}
+                      {c.buildDiscount > 0 && (
+                        <span className="text-[9px] font-num font-bold px-1.5 py-0.5 rounded bg-amber-500/18 text-amber-300">
+                          -{c.buildDiscount} MAT
+                        </span>
+                      )}
+                      {c.healBoost > 1.0 && (
+                        <span className="text-[9px] font-num font-bold px-1.5 py-0.5 rounded bg-rose-500/18 text-rose-300">
+                          +{Math.round((c.healBoost - 1) * 100)}% HEAL
+                        </span>
+                      )}
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 h-[3px]" style={{ backgroundColor: isSelected ? c.color : '#1e293b' }} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

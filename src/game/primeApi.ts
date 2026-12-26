@@ -38,7 +38,13 @@ export interface YosTransactionRecord {
     | 'monthly_reward'
     | 'subscription'
     | 'admin_adjust'
-    | 'sandbox_topup';
+    | 'sandbox_topup'
+    | 'partner_reward'
+    | 'partner_code'
+    | 'partner_mission'
+    | 'lucky_royale_spin'
+    | 'lucky_royale_ticket'
+    | 'lucky_royale_reward';
   amount: number;
   balanceBefore: number;
   balanceAfter: number;

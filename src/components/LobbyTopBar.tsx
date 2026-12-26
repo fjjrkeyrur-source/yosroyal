@@ -75,8 +75,9 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   const nextXp = xpForLevel(save.level);
   const xpPct = Math.min(100, Math.round((save.xp / nextXp) * 100));
 
-  const navItems: Array<{ id: ScreenId; label: string; badge?: number }> = [
+  const navItems: Array<{ id: ScreenId; label: string; badge?: number; accent?: 'luck' }> = [
     { id: 'lobby', label: t(lang, 'navPlay') },
+    { id: 'luck_royale', label: lang === 'ar' ? 'عجلة الحظ' : 'LUCK ROYALE', accent: 'luck' },
     { id: 'prime', label: 'PRIME' },
     { id: 'gifts', label: lang === 'ar' ? 'مركز الهدايا' : 'Gift Center', badge: pendingGiftsCount > 0 ? pendingGiftsCount : undefined },
     ...((showPartnersTab || partnerBadge) ? [{ id: 'partners' as ScreenId, label: lang === 'ar' ? 'الشركاء' : 'Partners' }] : []),
@@ -118,14 +119,19 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
         <nav className="flex items-center gap-0.5 sm:gap-1">
           {navItems.map((item) => {
             const active = activeScreen === item.id;
+            const isLuck = item.accent === 'luck';
             return (
               <button
                 key={item.id}
                 onClick={() => onNavigate(item.id)}
                 className={`relative px-1.5 sm:px-3 py-0.5 sm:py-1.5 rounded-md sm:rounded-lg text-[9.5px] sm:text-xs md:text-sm font-bold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 ${
                   active
-                    ? 'bg-amber-400 text-[#0b0e14] shadow-sm'
-                    : 'text-slate-200/90 hover:text-white hover:bg-white/10'
+                    ? isLuck
+                      ? 'bg-emerald-400 text-[#03120a] shadow-[0_0_16px_rgba(16,185,129,0.55)]'
+                      : 'bg-amber-400 text-[#0b0e14] shadow-sm'
+                    : isLuck
+                      ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/25 hover:text-emerald-200'
+                      : 'text-slate-200/90 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <span>{item.label}</span>

@@ -420,7 +420,7 @@ export const ShopScreen: React.FC<{
 }> = ({ save, liveConfig, onBuy, onEquip, onPreviewSkin, onUpdateCustom, studio }) => {
   const lang = save.settings.language;
   const [filter, setFilter] = useState<'all' | 'featured' | 'mythic' | 'daily' | 'limited' | 'exclusive' | 'history'>('all');
-  const [selectedId, setSelectedId] = useState<string>('skin_ban_zero');
+  const [selectedId, setSelectedId] = useState<string>('skin_itachi');
   const [mobileStudioOpen, setMobileStudioOpen] = useState(false);
 
   const liveMap = new Map((liveConfig?.shopItems ?? []).map((si) => [si.id, si]));
@@ -943,7 +943,8 @@ type VaultMainTab =
   | 'class'
   | 'presets';
 
-type FashionSubTab = 'skins' | 'styles' | 'hair' | 'mask' | 'gloves' | 'boots' | 'colors';
+type FashionSubTab = 'skins' | 'mix' | 'styles' | 'hair' | 'mask' | 'gloves' | 'boots' | 'colors';
+type MixBodySlot = 'head' | 'top' | 'pants' | 'shoes';
 
 export const LockerScreen: React.FC<{
   save: PlayerSave;
@@ -973,6 +974,7 @@ export const LockerScreen: React.FC<{
   const lang = save.settings.language;
   const [mainTab, setMainTab] = useState<VaultMainTab>('fashion');
   const [fashionSub, setFashionSub] = useState<FashionSubTab>('skins');
+  const [mixSlot, setMixSlot] = useState<MixBodySlot>('pants');
   const [presetName, setPresetName] = useState('');
   const [mobileShowStageControls, setMobileShowStageControls] = useState(false);
   const custom = save.equipped.custom ?? {};
@@ -1086,6 +1088,24 @@ export const LockerScreen: React.FC<{
         { id: 'nullx_godmode', ar: 'وضع الإله', en: 'God Mode' },
       ],
     },
+    skin_itachi: {
+      title: lang === 'ar' ? 'إيتاتشي — تحوّل الأسود والأبيض' : 'ITACHI — BLACK & WHITE FORMS',
+      accent: '#dc2626',
+      styles: [
+        { id: 'itachi_black', ar: 'إيتاتشي الأسود', en: 'BLACK ITACHI' },
+        { id: 'itachi_white', ar: 'إيتاتشي الأبيض', en: 'WHITE ITACHI' },
+      ],
+    },
+    skin_naruto: {
+      title: lang === 'ar' ? 'ناروتو — التحولات الأربعة' : 'NARUTO — 4 TRANSFORMATIONS',
+      accent: '#ef4444',
+      styles: [
+        { id: 'naruto_normal', ar: 'ناروتو العادي', en: 'NORMAL NARUTO' },
+        { id: 'naruto_sage', ar: 'طور الناسك', en: 'SAGE MODE' },
+        { id: 'naruto_kurama', ar: 'ارتباط مع كوراما', en: 'KURAMA LINK' },
+        { id: 'naruto_baryon', ar: 'طور باريون', en: 'BARYON MODE' },
+      ],
+    },
     skin_ban_zero: {
       title: lang === 'ar' ? 'BAN ZERO — الأسطورة غير المحظورة' : 'BAN ZERO — THE UNBANNED LEGEND',
       accent: '#f43f5e',
@@ -1146,6 +1166,7 @@ export const LockerScreen: React.FC<{
     label: string;
   }> = [
     { id: 'skins', icon: Shirt, count: ownedBySlot.skin.length, label: lang === 'ar' ? 'الأزياء' : 'Skins' },
+    { id: 'mix', icon: Layers, count: 4, label: lang === 'ar' ? 'خلط الملابس' : 'Mix Outfit' },
     { id: 'styles', icon: Crown, count: activeSkinStyles?.styles.length ?? 1, label: lang === 'ar' ? 'الأنماط' : 'Styles' },
     { id: 'hair', icon: User, count: hairOptions.length, label: lang === 'ar' ? 'الشعر' : 'Hair' },
     { id: 'mask', icon: Glasses, count: maskOptions.length, label: lang === 'ar' ? 'الأقنعة' : 'Mask' },
@@ -1408,9 +1429,172 @@ export const LockerScreen: React.FC<{
                 </span>
               </button>
             )}
+            <button
+              onClick={() => setFashionSub('mix')}
+              dir={lang === 'ar' ? 'rtl' : 'ltr'}
+              className="w-full mb-2.5 px-3 py-2 rounded-lg bg-gradient-to-r from-cyan-950/90 via-slate-900 to-rose-950/85 border border-cyan-400/50 hover:border-cyan-300 flex items-center justify-between gap-2 transition-all shadow-md"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-7 h-7 rounded-md bg-cyan-400/20 border border-cyan-400/40 flex items-center justify-center shrink-0">
+                  <Layers className="w-4 h-4 text-cyan-300" />
+                </div>
+                <div className="min-w-0 text-start">
+                  <div className="text-[11px] font-black text-cyan-200 truncate">
+                    {lang === 'ar' ? 'خلط السكنات — سروال، تيشيرت، رأس، حذاء' : 'Mix & Match Outfit Parts'}
+                  </div>
+                  <div className="text-[9.5px] text-slate-300 truncate">
+                    {lang === 'ar'
+                      ? 'ادمج قطع أي سكن تملكه (مثلاً سروال هيب هوب مع تيشيرت الناب)'
+                      : 'Combine head, top, pants & shoes from any skin you own'}
+                  </div>
+                </div>
+              </div>
+              <span className="px-2 py-0.5 rounded bg-cyan-400 text-[#07131e] text-[9.5px] font-black shrink-0">
+                {lang === 'ar' ? 'خلط' : 'MIX'}
+              </span>
+            </button>
             {renderSkinStyleEvolutionCard()}
             {renderCosmeticGrid('skin')}
           </>
+        );
+      }
+      if (fashionSub === 'mix') {
+        const slotMeta: Array<{
+          id: MixBodySlot;
+          labelAr: string;
+          labelEn: string;
+          field: keyof CharacterCustomization;
+          current?: string;
+        }> = [
+          { id: 'head', labelAr: 'الرأس / القناع', labelEn: 'Head / Mask', field: 'mixHeadSkinId', current: custom.mixHeadSkinId },
+          { id: 'top', labelAr: 'التيشيرت / السترة', labelEn: 'Top / Shirt', field: 'mixTopSkinId', current: custom.mixTopSkinId },
+          { id: 'pants', labelAr: 'السروال', labelEn: 'Pants', field: 'mixPantsSkinId', current: custom.mixPantsSkinId },
+          { id: 'shoes', labelAr: 'الحذاء', labelEn: 'Shoes', field: 'mixShoesSkinId', current: custom.mixShoesSkinId },
+        ];
+        const activeMeta = slotMeta.find((m) => m.id === mixSlot) ?? slotMeta[2];
+        const hasAnyMix = slotMeta.some((m) => Boolean(m.current));
+        const nameForSkin = (id?: string) => {
+          const found = COSMETICS.find((c) => c.id === (id || save.equipped.skinId));
+          return found ? found.name[lang] : id ?? save.equipped.skinId;
+        };
+        return (
+          <div className="space-y-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+            <div className="p-2.5 rounded-md bg-[#0f1522] border border-cyan-400/30 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-cyan-300" />
+                  <span className="text-xs font-black text-white">
+                    {lang === 'ar' ? 'خلط الملابس 3D' : '3D Outfit Mixer'}
+                  </span>
+                </div>
+                {hasAnyMix && (
+                  <button
+                    onClick={() =>
+                      onUpdateCustom({
+                        mixHeadSkinId: undefined,
+                        mixTopSkinId: undefined,
+                        mixPantsSkinId: undefined,
+                        mixShoesSkinId: undefined,
+                      })
+                    }
+                    className="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-[10px] font-extrabold text-rose-200 flex items-center gap-1"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    {lang === 'ar' ? 'إعادة للأساسي' : 'Reset Mix'}
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                {slotMeta.map((slot) => {
+                  const isActive = slot.id === mixSlot;
+                  return (
+                    <button
+                      key={slot.id}
+                      onClick={() => setMixSlot(slot.id)}
+                      className={`p-1.5 rounded border text-start transition-colors ${
+                        isActive
+                          ? 'bg-cyan-500/25 border-cyan-300 text-white'
+                          : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                      }`}
+                    >
+                      <div className="text-[10px] font-black">{lang === 'ar' ? slot.labelAr : slot.labelEn}</div>
+                      <div className="text-[9px] text-amber-300/90 truncate mt-0.5">
+                        {slot.current ? nameForSkin(slot.current) : lang === 'ar' ? 'الأساسي' : 'Base'}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="text-[10px] text-slate-300">
+                {lang === 'ar'
+                  ? `اختر سكن لتغيير (${activeMeta.labelAr}) فقط مع الحفاظ على باقي القطع:`
+                  : `Pick a skin to apply only its (${activeMeta.labelEn}):`}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <button
+                onClick={() => onUpdateCustom({ [activeMeta.field]: undefined })}
+                className={`relative aspect-[1/1.05] rounded-sm bg-[#101521] border overflow-hidden flex flex-col justify-between p-1.5 ${
+                  !activeMeta.current ? 'border-cyan-400 ring-1 ring-cyan-300/80 bg-[#142033]' : 'border-white/12 hover:border-white/35'
+                }`}
+              >
+                <div className="flex items-center justify-end w-full">
+                  {!activeMeta.current && (
+                    <span className="w-4 h-4 rounded-sm bg-cyan-400 text-[#07131e] flex items-center justify-center">
+                      <Check className="w-2.5 h-2.5 stroke-[3]" />
+                    </span>
+                  )}
+                </div>
+                <div className="flex-1 flex items-center justify-center">
+                  <div className="w-11 h-11 rounded-full bg-white/10 border border-white/20 flex items-center justify-center">
+                    <RotateCcw className="w-5 h-5 text-cyan-300" />
+                  </div>
+                </div>
+                <div className="text-[10.5px] font-bold text-slate-100 truncate text-center pb-1">
+                  {lang === 'ar' ? 'الأساسي' : 'Base Skin'}
+                </div>
+              </button>
+
+              {ownedBySlot.skin.map((skinItem) => {
+                const selected = activeMeta.current === skinItem.id;
+                const rar = RARITY_COLORS[skinItem.rarity];
+                return (
+                  <button
+                    key={`mix_${mixSlot}_${skinItem.id}`}
+                    onClick={() => onUpdateCustom({ [activeMeta.field]: skinItem.id })}
+                    className={`relative aspect-[1/1.05] rounded-sm bg-[#101521] border overflow-hidden flex flex-col justify-between p-1.5 ${
+                      selected ? 'border-amber-400 ring-1 ring-amber-300/80 bg-[#1b2235]' : 'border-white/12 hover:border-white/35'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between w-full">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: skinItem.primaryColor }}
+                      />
+                      {selected && (
+                        <span className="w-4 h-4 rounded-sm bg-amber-400 text-[#0b0e14] flex items-center justify-center">
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex-1 flex items-center justify-center">
+                      <div
+                        className="w-12 h-12 rounded-full border border-white/20 shadow-inner"
+                        style={{
+                          background: `linear-gradient(135deg, ${skinItem.primaryColor} 35%, ${skinItem.secondaryColor} 70%, ${skinItem.accentColor} 100%)`,
+                        }}
+                      />
+                    </div>
+                    <div className="text-[10px] font-bold text-slate-100 truncate text-center pb-1">
+                      {skinItem.name[lang]}
+                    </div>
+                    <div className="absolute inset-x-0 bottom-0 h-[3px]" style={{ backgroundColor: rar.hex }} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         );
       }
       if (fashionSub === 'styles') {
@@ -1621,6 +1805,18 @@ export const LockerScreen: React.FC<{
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
           {PLAYER_CLASSES.map((c) => {
             const active = save.equipped.classId === c.id;
+            const badgeText =
+              c.gender === 'female'
+                ? lang === 'ar'
+                  ? 'بنت · نشيطة'
+                  : 'Girl · Active'
+                : c.gender === 'male'
+                  ? lang === 'ar'
+                    ? 'ولد · نشيط'
+                    : 'Boy · Active'
+                  : lang === 'ar'
+                    ? 'كلاسيك'
+                    : 'Classic';
             return (
               <button
                 key={c.id}
@@ -1633,10 +1829,21 @@ export const LockerScreen: React.FC<{
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: c.color }} />
                     <span className="font-extrabold text-xs text-white truncate">{c.name[lang]}</span>
+                    <span
+                      className="text-[9px] font-black px-1.5 py-0.5 rounded shrink-0"
+                      style={{ backgroundColor: `${c.color}28`, color: c.color }}
+                    >
+                      {badgeText}
+                    </span>
                   </div>
                   {active && <Check className="w-4 h-4 text-amber-400 shrink-0" />}
                 </div>
-                <div className="text-[10px] font-bold text-amber-300/90 mb-0.5">{c.role[lang]}</div>
+                {c.activeSkillName && (
+                  <div className="text-[10px] font-black text-amber-300/95 mb-0.5">
+                    {c.activeSkillName[lang]} {c.cooldownSec ? `· ${c.cooldownSec}s` : ''}
+                  </div>
+                )}
+                <div className="text-[10px] font-bold text-slate-300/90 mb-0.5">{c.role[lang]}</div>
                 <p className="text-[11px] text-slate-300 leading-snug">{c.passive[lang]}</p>
                 <div className="absolute inset-x-0 bottom-0 h-[3px]" style={{ backgroundColor: active ? c.color : '#334155' }} />
               </button>

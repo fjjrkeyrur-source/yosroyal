@@ -461,11 +461,15 @@ export class BattleEngine {
   private activeHeadlightOn = false;
   private lastShadowSnapX = 9999;
   private lastShadowSnapZ = 9999;
+  private lastShadowRenderX = 9999;
+  private lastShadowRenderZ = 9999;
+  private lastRenderTickMs = 0;
   private frameCounter = 0;
-  private avgFrameMs = 16.6;
+  private avgFrameMs = 8.3;
   private adaptiveResMult = 1.0;
-  private resolvedDprCap = 1.35;
+  private resolvedDprCap = 1.15;
   private adaptiveCheckAccum = 0;
+  private nearWindTrees: BattleEngine['windTrees'] = [];
   private viewportW = 1280;
   private viewportH = 720;
   private shadowCastState = new WeakMap<THREE.Object3D, boolean>();
@@ -484,7 +488,18 @@ export class BattleEngine {
 
   // Match state
   private phase: MatchPhase = 'bus';
+  private phaseBeforePause: MatchPhase = 'active';
   private busProgress = 0;
+  private waitingTimer = 0;
+  private waitingMaxTimer = 15;
+  private waitingJoinedPlayers = 1;
+  private waitingFloorY = 96;
+  private waitingRadius = 24;
+  private waitingYardGroup: THREE.Group | null = null;
+  private waitingYardBeacons: THREE.Object3D[] = [];
+  private waitingYardPlatforms: Array<{ x: number; z: number; hw: number; hd: number; topY: number }> = [];
+  private waitingBotsOriginalPos: Array<{ actor: Actor; x: number; y: number; z: number; yaw: number }> = [];
+  private playerMatchStartPos = { x: 0, y: 0, z: 0 };
   private stormPhase = 1;
   private stormCenterX = 0;
   private stormCenterZ = 0;
@@ -755,7 +770,7 @@ export class BattleEngine {
     this.sunLight.shadow.normalBias = 0.028;
     this.resolvedDprCap = this.isSoftwareGl
       ? 1
-      : Math.min(window.devicePixelRatio || 1, resolvedQ === 'ultra' ? 1.5 : resolvedQ === 'high' ? 1.35 : 1.15);
+      : Math.min(window.devicePixelRatio || 1, resolvedQ === 'ultra' ? 1.25 : resolvedQ === 'high' ? 1.15 : resolvedQ === 'medium' ? 1.0 : 0.85);
     this.renderer.setPixelRatio(Math.max(0.65, this.resolvedDprCap * this.settings.resolutionScale));
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = this.sunLight.castShadow;
@@ -924,7 +939,11 @@ export class BattleEngine {
     }
 
     yosAudio.startMusic('battle');
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
     this.lastTime = performance.now();
+    this.lastRenderTickMs = this.lastTime;
     this.tick();
   }
 
@@ -3828,9 +3847,9 @@ export class BattleEngine {
             : this.modeDef.id === 'box_fights' || this.modeDef.id === 'zone_wars' || this.modeDef.id === 'duel_2v2'
               ? { wood: 500, stone: 400, metal: 300 }
               : {
-                  wood: 180 + (cls.id === 'engineer' ? 120 : 0),
-                  stone: 120 + (cls.id === 'engineer' ? 90 : 0),
-                  metal: 80 + (cls.id === 'engineer' ? 60 : 0),
+                  wood: 180 + (cls.id === 'engineer' ? 120 : cls.id === 'zaid_tech' ? 60 : 0),
+                  stone: 120 + (cls.id === 'engineer' ? 90 : cls.id === 'zaid_tech' ? 45 : 0),
+                  metal: 80 + (cls.id === 'engineer' ? 60 : cls.id === 'zaid_tech' ? 30 : 0),
                 };
 
     // Starter loadout
@@ -4308,6 +4327,11 @@ export class BattleEngine {
       this.placeBuildAt('wall', 'wood', 'solid', 0, baseY, 2, 0, 1, false);
     }
 
+    this.playerMatchStartPos = { x: startX, y: startY, z: startZ };
+    this.waitingBotsOriginalPos = this.actors
+      .filter((a) => !a.isPlayer)
+      .map((a) => ({ actor: a, x: a.x, y: a.y, z: a.z, yaw: a.yaw }));
+
     // Initial match phase
     if (this.isTournamentSpectate) {
       this.phase = 'spectating';
@@ -4323,18 +4347,11 @@ export class BattleEngine {
         this.spectateManualOrbitCooldown = 0;
         this.camReady = false;
       }
-    } else if (this.modeDef.isTraining || this.modeDef.isCreative || this.modeDef.isTDM || this.modeDef.instantCombat) {
+    } else if (this.modeDef.isTraining || this.modeDef.isCreative) {
       this.phase = 'active';
       this.shuttleGroup.visible = false;
-      if (this.modeDef.id === 'box_fights' || this.modeDef.id === 'zone_wars' || this.modeDef.id === 'duel_2v2') {
-        this.player.shield = 100;
-      }
     } else {
-      this.phase = 'bus';
-      this.busProgress = 0.08;
-      this.shuttleGroup.visible = true;
-      this.player.rig.group.visible = false;
-      this.updateShuttlePosition();
+      this.enterWaitingYard();
     }
 
     if (this.isTournamentSpectate) {
@@ -4417,6 +4434,367 @@ export class BattleEngine {
       this.stormShrinking = false;
     }
     this.updateStormVisuals();
+  }
+
+  private createWaitingYard() {
+    if (this.waitingYardGroup) return;
+    const g = new THREE.Group();
+    g.position.set(0, this.waitingFloorY, 0);
+    this.waitingYardBeacons = [];
+    this.waitingYardPlatforms = [];
+
+    // Procedural tactical staging deck texture
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, 512, 512);
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.14)';
+    ctx.lineWidth = 2;
+    for (let i = 0; i <= 512; i += 32) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, 512);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(0, i);
+      ctx.lineTo(512, i);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(250, 204, 21, 0.48)';
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(256, 256, 224, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.45)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(256, 256, 112, 0, Math.PI * 2);
+    ctx.stroke();
+    const deckTex = new THREE.CanvasTexture(canvas);
+    deckTex.colorSpace = THREE.SRGBColorSpace;
+    deckTex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+
+    const hullMat = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.45, metalness: 0.72 });
+    const deckMat = new THREE.MeshStandardMaterial({ map: deckTex, roughness: 0.58, metalness: 0.35 });
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#f59e0b',
+      emissive: '#d97706',
+      emissiveIntensity: 0.65,
+      roughness: 0.25,
+      metalness: 0.85,
+    });
+    const cyanGlowMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      emissive: '#0ea5e9',
+      emissiveIntensity: 1.15,
+      roughness: 0.2,
+      metalness: 0.4,
+    });
+    const glassRailMat = new THREE.MeshPhysicalMaterial({
+      color: '#bae6fd',
+      transparent: true,
+      opacity: 0.24,
+      roughness: 0.12,
+      metalness: 0.1,
+      depthWrite: false,
+    });
+
+    // Main octagonal deck + lower armored skirt
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(this.waitingRadius, this.waitingRadius + 0.35, 0.9, 8), deckMat);
+    deck.position.y = -0.45;
+    deck.receiveShadow = true;
+    const skirt = new THREE.Mesh(new THREE.CylinderGeometry(this.waitingRadius + 0.4, this.waitingRadius - 5.2, 2.4, 8), hullMat);
+    skirt.position.y = -2.05;
+    g.add(deck, skirt);
+
+    // 4 underside thruster nacelles
+    for (let ti = 0; ti < 4; ti++) {
+      const ang = (ti / 4) * Math.PI * 2 + Math.PI / 4;
+      const tx = Math.cos(ang) * 14.5;
+      const tz = Math.sin(ang) * 14.5;
+      const pod = new THREE.Mesh(new THREE.CylinderGeometry(1.7, 2.2, 1.4, 10), hullMat);
+      pod.position.set(tx, -3.5, tz);
+      const glow = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 0.7, 0.6, 10), cyanGlowMat);
+      glow.position.set(tx, -4.3, tz);
+      g.add(pod, glow);
+    }
+
+    // Central raised staging dais + rotating holographic rings
+    const dais = new THREE.Mesh(new THREE.CylinderGeometry(4.4, 5.1, 0.62, 8), hullMat);
+    dais.position.y = 0.31;
+    dais.receiveShadow = true;
+    const daisRing = new THREE.Mesh(new THREE.TorusGeometry(4.45, 0.09, 8, 24), goldMat);
+    daisRing.rotation.x = Math.PI / 2;
+    daisRing.position.y = 0.63;
+    g.add(dais, daisRing);
+    this.waitingYardPlatforms.push({ x: 0, z: 0, hw: 3.4, hd: 3.4, topY: this.waitingFloorY + 0.62 });
+
+    const holoRingA = new THREE.Mesh(new THREE.TorusGeometry(5.8, 0.07, 8, 36), cyanGlowMat);
+    holoRingA.rotation.x = Math.PI / 2;
+    holoRingA.position.y = 4.6;
+    const holoRingB = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.06, 8, 32), goldMat);
+    holoRingB.rotation.x = Math.PI / 2;
+    holoRingB.position.y = 5.2;
+    g.add(holoRingA, holoRingB);
+    this.waitingYardBeacons.push(holoRingA, holoRingB);
+
+    // 8 perimeter corner towers + glass safety railing
+    const pylonCount = 8;
+    const railR = this.waitingRadius - 0.85;
+    for (let i = 0; i < pylonCount; i++) {
+      const a0 = (i / pylonCount) * Math.PI * 2 + Math.PI / 8;
+      const a1 = ((i + 1) / pylonCount) * Math.PI * 2 + Math.PI / 8;
+      const px = Math.cos(a0) * railR;
+      const pz = Math.sin(a0) * railR;
+      const nx = Math.cos(a1) * railR;
+      const nz = Math.sin(a1) * railR;
+
+      const pylon = new THREE.Group();
+      const pBase = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.95), hullMat);
+      pBase.position.y = 0.25;
+      const pCol = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.5, 0.42), hullMat);
+      pCol.position.y = 1.65;
+      const pCap = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.34, 0.54), i % 2 === 0 ? goldMat : cyanGlowMat);
+      pCap.position.y = 3.05;
+      pylon.add(pBase, pCol, pCap);
+      pylon.position.set(px, 0, pz);
+      g.add(pylon);
+      this.waitingYardPlatforms.push({ x: px, z: pz, hw: 0.55, hd: 0.55, topY: this.waitingFloorY + 3.22 });
+
+      const midX = (px + nx) * 0.5;
+      const midZ = (pz + nz) * 0.5;
+      const segLen = Math.hypot(nx - px, nz - pz);
+      const segAng = Math.atan2(nx - px, nz - pz);
+      const railGlass = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.35, segLen), glassRailMat);
+      railGlass.position.set(midX, 0.72, midZ);
+      railGlass.rotation.y = segAng;
+      const railBar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, segLen), hullMat);
+      railBar.position.set(midX, 1.44, midZ);
+      railBar.rotation.y = segAng;
+      g.add(railGlass, railBar);
+    }
+
+    // 4 walkable tactical parkour crates around the staging deck
+    const crateMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.62, metalness: 0.38 });
+    const crateTrimMat = new THREE.MeshStandardMaterial({ color: '#f59e0b', roughness: 0.38, metalness: 0.7 });
+    const crateSpots: Array<[number, number, number]> = [
+      [-10.5, -10.5, 1.55],
+      [10.5, -10.5, 1.55],
+      [-10.5, 10.5, 1.55],
+      [10.5, 10.5, 1.55],
+      [-7.4, -10.5, 0.85],
+      [7.4, 10.5, 0.85],
+    ];
+    for (const [cx, cz, ch] of crateSpots) {
+      const crate = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.6, ch, 2.6), crateMat);
+      body.position.y = ch / 2;
+      body.castShadow = !this.isSoftwareGl;
+      body.receiveShadow = true;
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(2.68, 0.16, 2.68), crateTrimMat);
+      trim.position.y = ch - 0.08;
+      crate.add(body, trim);
+      crate.position.set(cx, 0, cz);
+      g.add(crate);
+      this.waitingYardPlatforms.push({ x: cx, z: cz, hw: 1.35, hd: 1.35, topY: this.waitingFloorY + ch });
+    }
+
+    this.scene.add(g);
+    this.waitingYardGroup = g;
+  }
+
+  private getWaitingSupportHeightAt(x: number, z: number, currentY: number): number {
+    let supportY = this.waitingFloorY;
+    for (const p of this.waitingYardPlatforms) {
+      if (Math.abs(x - p.x) <= p.hw + 0.35 && Math.abs(z - p.z) <= p.hd + 0.35) {
+        if (p.topY <= currentY + 0.85 && p.topY > supportY) {
+          supportY = p.topY;
+        }
+      }
+    }
+    return supportY;
+  }
+
+  private resolveWaitingCollisions(actor: Actor, prevX: number, prevZ: number, actorRadius: number) {
+    for (const p of this.waitingYardPlatforms) {
+      if (actor.y >= p.topY - 0.25) continue;
+      const halfW = p.hw + actorRadius;
+      const halfD = p.hd + actorRadius;
+      const dx = actor.x - p.x;
+      const dz = actor.z - p.z;
+      if (Math.abs(dx) < halfW && Math.abs(dz) < halfD) {
+        const penX = halfW - Math.abs(dx);
+        const penZ = halfD - Math.abs(dz);
+        if (penX < penZ) {
+          actor.x = p.x + (dx >= 0 ? halfW : -halfW);
+        } else {
+          actor.z = p.z + (dz >= 0 ? halfD : -halfD);
+        }
+      }
+    }
+    // Keep smoothly inside octagon perimeter
+    const maxR = this.waitingRadius - 1.35;
+    const rad = Math.hypot(actor.x, actor.z);
+    if (rad > maxR) {
+      if (Math.hypot(prevX, prevZ) <= maxR) {
+        actor.x = (actor.x / rad) * maxR;
+        actor.z = (actor.z / rad) * maxR;
+      } else {
+        actor.x = (actor.x / rad) * maxR;
+        actor.z = (actor.z / rad) * maxR;
+      }
+    }
+  }
+
+  private enterWaitingYard() {
+    this.createWaitingYard();
+    if (this.waitingYardGroup) this.waitingYardGroup.visible = true;
+    this.phase = 'waiting';
+    this.waitingMaxTimer = 15;
+    this.waitingTimer = 15;
+    this.waitingJoinedPlayers = Math.min(this.actors.length, Math.max(8, Math.round(this.actors.length * 0.52)));
+    this.shuttleGroup.visible = false;
+
+    this.player.x = 0;
+    this.player.z = 3.2;
+    this.player.y = this.getWaitingSupportHeightAt(0, 3.2, this.waitingFloorY + 2);
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.vz = 0;
+    this.player.yaw = Math.PI;
+    this.player.grounded = true;
+    this.player.gliding = false;
+    this.player.rig.group.position.set(this.player.x, this.player.y, this.player.z);
+    this.player.rig.group.rotation.y = this.player.yaw;
+    this.player.rig.group.visible = true;
+
+    // Place teammates first + up to 18 visible bots on the Waiting Yard so FPS stays >60
+    const sortedBots = [...this.actors.filter((a) => !a.isPlayer)].sort((a, b) => {
+      if (a.teamId === 0 && b.teamId !== 0) return -1;
+      if (b.teamId === 0 && a.teamId !== 0) return 1;
+      return 0;
+    });
+    const maxVisibleBots = Math.min(18, sortedBots.length);
+    for (let i = 0; i < sortedBots.length; i++) {
+      const bot = sortedBots[i];
+      if (i < maxVisibleBots) {
+        const ang = (i / Math.max(1, maxVisibleBots)) * Math.PI * 2 + 0.3;
+        const r = bot.teamId === 0 ? 5.6 + (i % 3) * 1.4 : 8.5 + (i % 4) * 2.8;
+        const bx = Math.cos(ang) * r;
+        const bz = Math.sin(ang) * r;
+        const by = this.getWaitingSupportHeightAt(bx, bz, this.waitingFloorY + 2);
+        bot.x = bx;
+        bot.z = bz;
+        bot.y = by;
+        bot.vx = 0;
+        bot.vy = 0;
+        bot.vz = 0;
+        bot.yaw = Math.atan2(-bx, -bz);
+        bot.grounded = true;
+        bot.aiMoveTarget.set(bx, by, bz);
+        bot.aiTimer = 0.6 + Math.random() * 1.4;
+        bot.rig.group.position.set(bx, by, bz);
+        bot.rig.group.rotation.y = bot.yaw;
+        bot.rig.group.visible = true;
+      } else {
+        bot.rig.group.visible = false;
+      }
+    }
+    this.camYaw = Math.PI;
+    this.camPitch = 0.24;
+    this.camReady = false;
+  }
+
+  public skipWaitingYard() {
+    if (this.phase !== 'waiting') return;
+    this.beginMatchFromWaiting();
+  }
+
+  private beginMatchFromWaiting() {
+    if (this.phase !== 'waiting') return;
+    if (this.waitingYardGroup) this.waitingYardGroup.visible = false;
+
+    for (const orig of this.waitingBotsOriginalPos) {
+      const bot = orig.actor;
+      bot.x = orig.x;
+      bot.y = orig.y;
+      bot.z = orig.z;
+      bot.vx = 0;
+      bot.vy = 0;
+      bot.vz = 0;
+      bot.yaw = orig.yaw;
+      bot.hp = bot.maxHp;
+      bot.alive = true;
+      bot.downed = false;
+      bot.grounded = true;
+      bot.emote = null;
+      bot.emoteTimer = 0;
+      bot.aiMoveTarget.set(orig.x, orig.y, orig.z);
+      bot.aiTimer = Math.random() * 0.8;
+      bot.rig.group.position.set(orig.x, orig.y, orig.z);
+      bot.rig.group.rotation.y = orig.yaw;
+      bot.rig.group.visible = true;
+    }
+
+    // Refill player inventory mags, HP, Shield and reset warm-up stats
+    for (const item of this.inventory) {
+      const def = WEAPON_MAP[item.weaponId];
+      if (def && def.category !== 'melee' && def.category !== 'heal' && def.category !== 'shield') {
+        item.ammoInMag = def.magSize;
+      }
+    }
+    this.player.hp = this.player.maxHp;
+    this.player.shield =
+      this.modeDef.id === 'box_fights' || this.modeDef.id === 'zone_wars' || this.modeDef.id === 'duel_2v2'
+        ? 100
+        : this.player.shield;
+    this.player.vx = 0;
+    this.player.vy = 0;
+    this.player.vz = 0;
+    this.player.grounded = true;
+    this.player.gliding = false;
+    this.player.emote = null;
+    this.player.emoteTimer = 0;
+    this.playerCrouch = false;
+    this.playerProne = false;
+    this.playerSlideTimer = 0;
+    this.buildMode = false;
+    this.editMode = false;
+    this.ghostGroup.visible = false;
+    this.isReloading = false;
+    this.eliminations = 0;
+    this.assists = 0;
+    this.headshots = 0;
+    this.damageDealt = 0;
+    this.shotsFired = 0;
+    this.shotsHit = 0;
+    this.matchTimer = 0;
+    this.survivalSeconds = 0;
+    this.hitNumbers = [];
+    this.killFeed = [];
+
+    if (this.modeDef.isTDM || this.modeDef.instantCombat) {
+      this.player.x = this.playerMatchStartPos.x;
+      this.player.y = this.playerMatchStartPos.y;
+      this.player.z = this.playerMatchStartPos.z;
+      this.player.yaw = 0;
+      this.player.rig.group.position.set(this.player.x, this.player.y, this.player.z);
+      this.player.rig.group.visible = true;
+      this.shuttleGroup.visible = false;
+      this.phase = 'active';
+      this.camReady = false;
+    } else {
+      this.phase = 'bus';
+      this.busProgress = 0.08;
+      this.shuttleGroup.visible = true;
+      this.player.rig.group.visible = false;
+      this.updateShuttlePosition();
+      this.camReady = false;
+    }
+    yosAudio.playStormWarn();
+    this.emitHud();
   }
 
   private updateShuttlePosition() {
@@ -4688,7 +5066,12 @@ export class BattleEngine {
 
   public togglePause() {
     if (this.phase === 'victory' || this.phase === 'defeated') return;
-    this.phase = this.phase === 'paused' ? 'active' : 'paused';
+    if (this.phase === 'paused') {
+      this.phase = this.phaseBeforePause;
+    } else {
+      this.phaseBeforePause = this.phase;
+      this.phase = 'paused';
+    }
   }
 
   public selectSlot(slot: number, silentFast = false) {
@@ -4711,7 +5094,7 @@ export class BattleEngine {
   }
 
   public setBuildMode(enabled: boolean) {
-    if (!this.modeDef.buildEnabled) return;
+    if (!this.modeDef.buildEnabled || this.phase === 'waiting') return;
     this.buildMode = enabled;
     if (enabled) this.editMode = false;
     this.ghostGroup.visible = this.buildMode;
@@ -4731,7 +5114,7 @@ export class BattleEngine {
   }
 
   public toggleEditMode() {
-    if (!this.modeDef.buildEnabled) return;
+    if (!this.modeDef.buildEnabled || this.phase === 'waiting') return;
     if (this.cycleEditOnNearestBuild()) return;
     this.editMode = !this.editMode;
     this.buildMode = false;
@@ -6844,7 +7227,7 @@ export class BattleEngine {
   }
 
   public toggleMobileCrouch() {
-    if (this.phase !== 'active' || this.activeVehicle) return;
+    if ((this.phase !== 'active' && this.phase !== 'waiting') || this.activeVehicle) return;
     const movingFast = Math.hypot(this.player.vx, this.player.vz) > 8.5 || this.mobileSprint;
     if (movingFast && this.player.grounded && this.playerSlideTimer <= 0 && !this.playerCrouch) {
       this.playerSlideTimer = 0.65;
@@ -6858,13 +7241,13 @@ export class BattleEngine {
   }
 
   public toggleMobileProne() {
-    if (this.phase !== 'active' || this.activeVehicle) return;
+    if ((this.phase !== 'active' && this.phase !== 'waiting') || this.activeVehicle) return;
     this.playerProne = !this.playerProne;
     if (this.playerProne) this.playerCrouch = false;
   }
 
   public mobileReload() {
-    if (this.phase !== 'active') return;
+    if (this.phase !== 'active' && this.phase !== 'waiting') return;
     if (this.buildMode) {
       this.buildYaw += Math.PI / 2;
     } else {
@@ -7052,7 +7435,7 @@ export class BattleEngine {
         : next.graphicsQuality;
     this.resolvedDprCap = this.isSoftwareGl
       ? 1
-      : Math.min(window.devicePixelRatio || 1, resolvedQ === 'ultra' ? 1.5 : resolvedQ === 'high' ? 1.35 : 1.15);
+      : Math.min(window.devicePixelRatio || 1, resolvedQ === 'ultra' ? 1.25 : resolvedQ === 'high' ? 1.15 : resolvedQ === 'medium' ? 1.0 : 0.85);
     this.adaptiveResMult = 1.0;
     this.renderer.setPixelRatio(Math.max(0.65, this.resolvedDprCap * next.resolutionScale));
     const shadowsAllowed = !this.isSoftwareGl && resolvedQ !== 'low';
@@ -7111,6 +7494,11 @@ export class BattleEngine {
       return;
     }
     if (this.phase === 'paused' || this.phase === 'victory' || this.phase === 'defeated') return;
+    if (e.code === 'Enter' && this.phase === 'waiting') {
+      e.preventDefault();
+      this.skipWaitingYard();
+      return;
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       if (this.phase === 'bus') {
@@ -7154,7 +7542,7 @@ export class BattleEngine {
     if (e.code === 'KeyT') this.triggerEmote();
     if (e.code === 'KeyN') this.cycleWeather();
     if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
-      if (this.phase === 'active' && !this.activeVehicle) {
+      if ((this.phase === 'active' || this.phase === 'waiting') && !this.activeVehicle) {
         const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
         const moving = Math.hypot(this.player.vx, this.player.vz) > 9;
         if (sprinting && moving && this.player.grounded && this.playerSlideTimer <= 0) {
@@ -7169,7 +7557,7 @@ export class BattleEngine {
       }
     }
     if (e.code === 'KeyP') {
-      if (this.phase === 'active' && !this.activeVehicle) {
+      if ((this.phase === 'active' || this.phase === 'waiting') && !this.activeVehicle) {
         this.playerProne = !this.playerProne;
         if (this.playerProne) this.playerCrouch = false;
       }
@@ -7395,7 +7783,7 @@ export class BattleEngine {
   }
 
   private performJump() {
-    if (this.phase !== 'active' && this.phase !== 'gliding') return;
+    if (this.phase !== 'active' && this.phase !== 'gliding' && this.phase !== 'waiting') return;
     if (this.isDevAllowedInCurrentMode() && (this.devConfig.flyEnabled || this.devConfig.kiprMode)) {
       this.player.vy = 14.5;
       this.player.grounded = false;
@@ -7416,7 +7804,8 @@ export class BattleEngine {
     if (!def || def.reloadTime <= 0 || item.ammoInMag >= def.magSize || item.reserveAmmo <= 0) return;
     const cls = PLAYER_CLASSES.find((c) => c.id === this.save.equipped.classId);
     this.isReloading = true;
-    this.reloadDuration = def.reloadTime * (cls?.id === 'assault' ? 0.9 : 1);
+    this.reloadDuration =
+      def.reloadTime * (cls?.id === 'omar_rage' ? 0.85 : cls?.id === 'assault' || cls?.id === 'layla_dash' ? 0.9 : 1);
     this.reloadTimer = this.reloadDuration;
     yosAudio.playReload();
   }
@@ -7602,8 +7991,8 @@ export class BattleEngine {
   }
 
   private tryPlayerAction() {
-    if (this.phase !== 'active' && this.phase !== 'gliding') return;
-    if (this.buildMode) {
+    if (this.phase !== 'active' && this.phase !== 'gliding' && this.phase !== 'waiting') return;
+    if (this.buildMode && this.phase !== 'waiting') {
       this.updateBuildGhost();
       if (this.ghostValid) {
         const matToUse = this.pickAffordableMaterial(this.selectedBuildMaterial);
@@ -7623,7 +8012,7 @@ export class BattleEngine {
       return;
     }
 
-    if (this.editMode) {
+    if (this.editMode && this.phase !== 'waiting') {
       this.cycleEditOnNearestBuild();
       return;
     }
@@ -7636,6 +8025,7 @@ export class BattleEngine {
     const cls = PLAYER_CLASSES.find((c) => c.id === this.save.equipped.classId) ?? PLAYER_CLASSES[0];
 
     if (def.category === 'heal') {
+      if (this.phase === 'waiting') return;
       if (item.ammoInMag <= 0 || this.player.hp >= this.player.maxHp) return;
       item.ammoInMag--;
       this.player.hp = Math.min(this.player.maxHp, this.player.hp + Math.round((def.healAmount ?? 50) * cls.healBoost));
@@ -7646,6 +8036,7 @@ export class BattleEngine {
     }
 
     if (def.category === 'shield') {
+      if (this.phase === 'waiting') return;
       if (item.ammoInMag <= 0 || this.player.shield >= this.player.maxShield) return;
       item.ammoInMag--;
       this.player.shield = Math.min(this.player.maxShield, this.player.shield + (def.shieldAmount ?? 50));
@@ -7656,6 +8047,7 @@ export class BattleEngine {
     }
 
     if (def.category === 'mobility') {
+      if (this.phase === 'waiting') return;
       if (item.ammoInMag <= 0) return;
       item.ammoInMag--;
       const dir = this.getAimDirectionFromCursor();
@@ -7705,6 +8097,15 @@ export class BattleEngine {
     if (def.category === 'melee') {
       this.player.fireCooldown = 1 / def.fireRate;
       yosAudio.playWeapon('melee');
+      if (this.phase === 'waiting') {
+        for (const a of this.actors) {
+          if (!a.isPlayer && a.rig.group.visible && Math.hypot(a.x - this.player.x, a.z - this.player.z) < 4.5) {
+            this.applyDamage(a, def.damage, false, this.player, def.name.en);
+            return;
+          }
+        }
+        return;
+      }
       // Harvest closest tree/rock/metal
       for (let i = this.harvestNodes.length - 1; i >= 0; i--) {
         const node = this.harvestNodes[i];
@@ -7763,6 +8164,7 @@ export class BattleEngine {
     if (this.activeVehicle) return;
     const kiprActive = this.isKiprActive();
     const infAmmo =
+      this.phase === 'waiting' ||
       kiprActive ||
       (this.modeDef.isTraining && this.activeTrainingCodes.has('low_grav_ammo')) ||
       (this.isDevAllowedInCurrentMode() && this.devConfig.infiniteAmmo);
@@ -7801,7 +8203,7 @@ export class BattleEngine {
     this.player.fireCooldown = kiprActive ? Math.min(baseCooldown, 0.12) : Math.max(0.03, baseCooldown);
     this.player.recoilKick = noRecoilActive ? 0 : 1.0;
     this.stickyAimActiveTimer = 0.28;
-    this.shotsFired++;
+    if (this.phase !== 'waiting') this.shotsFired++;
     if (this.modeDef.isTraining) this.trainingShots++;
     if (!noRecoilActive) {
       this.shakeAmp = Math.min(0.42, this.shakeAmp + def.recoil * 3.8);
@@ -9227,6 +9629,15 @@ export class BattleEngine {
 
   private applyDamage(target: Actor, amount: number, headshot: boolean, attacker: Actor, weaponLabel: string) {
     if (!target.alive) return;
+    if (this.phase === 'waiting') {
+      if (attacker.isPlayer) {
+        yosAudio.playHit(false);
+        const warmLbl = this.save.settings.language === 'ar' ? 'إحماء' : 'WARM-UP';
+        this.spawnHitNumber(new THREE.Vector3(target.x, target.y + 2.1, target.z), 0, false, true, warmLbl);
+        this.spawnBurst(target.x, target.y + 1.3, target.z, '#38bdf8', 5);
+      }
+      return;
+    }
     if (target.isPlayer && this.isDevAllowedInCurrentMode() && this.devConfig.godMode) {
       return;
     }
@@ -9741,19 +10152,34 @@ export class BattleEngine {
   private tick() {
     if (this.disposed) return;
     const now = performance.now();
+
+    // Respect optional 30/60 FPS battery cap only when explicitly selected; 0/120/144/240 run fully uncapped
+    const capFps = this.settings.targetFps;
+    if (capFps === 30 || capFps === 60) {
+      const minInterval = 1000 / capFps - 1.2;
+      if (now - this.lastRenderTickMs < minInterval) {
+        this.scheduleNext();
+        return;
+      }
+      this.lastRenderTickMs = now;
+    }
+
     const rawDt = (now - this.lastTime) * 0.001;
     this.lastTime = now;
-    const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+    const dt = Math.min(Math.max(rawDt, 0.0005), 0.05);
 
-    const frameMs = Math.min(80, Math.max(4, rawDt * 1000));
+    const frameMs = Math.min(80, Math.max(2, rawDt * 1000));
     this.avgFrameMs = this.avgFrameMs * 0.92 + frameMs * 0.08;
     this.adaptiveCheckAccum += dt;
-    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 1.25) {
+    const highFpsMode = capFps === 0 || capFps >= 120;
+    const dropThresholdMs = highFpsMode ? 11.2 : 21;
+    const boostThresholdMs = highFpsMode ? 8.0 : 14.5;
+    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 1.1) {
       this.adaptiveCheckAccum = 0;
       let nextMult = this.adaptiveResMult;
-      if (this.avgFrameMs > 23 && this.adaptiveResMult > 0.72) {
-        nextMult = Math.max(0.72, this.adaptiveResMult - 0.09);
-      } else if (this.avgFrameMs < 14.5 && this.adaptiveResMult < 1.0) {
+      if (this.avgFrameMs > dropThresholdMs && this.adaptiveResMult > 0.72) {
+        nextMult = Math.max(0.72, this.adaptiveResMult - 0.08);
+      } else if (this.avgFrameMs < boostThresholdMs && this.adaptiveResMult < 1.0) {
         nextMult = Math.min(1.0, this.adaptiveResMult + 0.07);
       }
       if (Math.abs(nextMult - this.adaptiveResMult) > 0.01) {
@@ -9771,9 +10197,27 @@ export class BattleEngine {
 
     if (this.phase !== 'paused') {
       this.elapsed += dt;
-      this.matchTimer += dt;
+      if (this.phase !== 'waiting') {
+        this.matchTimer += dt;
+      }
       if (this.phase === 'active' || this.phase === 'gliding') {
         this.survivalSeconds += dt;
+      }
+      if (this.phase === 'waiting') {
+        this.waitingTimer = Math.max(0, this.waitingTimer - dt);
+        const elapsedWait = this.waitingMaxTimer - this.waitingTimer;
+        const fillFrac = Math.min(1, elapsedWait / Math.max(1, this.waitingMaxTimer * 0.55));
+        const baseJoined = Math.max(8, Math.round(this.actors.length * 0.52));
+        this.waitingJoinedPlayers = Math.min(
+          this.actors.length,
+          Math.round(baseJoined + (this.actors.length - baseJoined) * fillFrac),
+        );
+        for (let bi = 0; bi < this.waitingYardBeacons.length; bi++) {
+          this.waitingYardBeacons[bi].rotation.z += dt * (bi % 2 === 0 ? 0.65 : -0.9);
+        }
+        if (this.waitingTimer <= 0) {
+          this.beginMatchFromWaiting();
+        }
       }
       this.updateGame(dt);
     }
@@ -9782,15 +10226,20 @@ export class BattleEngine {
     this.updateCamera(dt);
     this.updateEffects(dt);
     if (this.sunLight.castShadow) {
-      const shadowCadence = this.avgFrameMs > 24 ? 3 : 2;
-      if (this.frameCounter % shadowCadence === 0) {
+      const movedShadow =
+        Math.abs(this.player.x - this.lastShadowRenderX) > 0.65 ||
+        Math.abs(this.player.z - this.lastShadowRenderZ) > 0.65;
+      const shadowCadence = this.avgFrameMs > 12 ? 8 : 5;
+      if (this.frameCounter % shadowCadence === 0 && (movedShadow || this.frameCounter % 18 === 0)) {
+        this.lastShadowRenderX = this.player.x;
+        this.lastShadowRenderZ = this.player.z;
         this.renderer.shadowMap.needsUpdate = true;
       }
     }
     this.renderer.render(this.scene, this.camera);
 
     this.hudEmitAccum += dt;
-    if (this.hudEmitAccum >= 0.085) {
+    if (this.hudEmitAccum >= 0.1) {
       this.hudEmitAccum = 0;
       this.emitHud();
     }
@@ -9914,7 +10363,7 @@ export class BattleEngine {
       }
     }
 
-    if (this.firingHeld && !this.buildMode && !this.editMode && this.phase === 'active') {
+    if (this.firingHeld && !this.buildMode && !this.editMode && (this.phase === 'active' || this.phase === 'waiting')) {
       const def = WEAPON_MAP[this.inventory[this.activeSlot]?.weaponId ?? ''];
       if (def?.isAuto) this.tryPlayerAction();
     }
@@ -10105,7 +10554,7 @@ export class BattleEngine {
         this.activeHeadlight.intensity = 0;
       }
     }
-    if (!this.activeVehicle && this.player.alive && (this.phase === 'active' || this.phase === 'gliding')) {
+    if (!this.activeVehicle && this.player.alive && (this.phase === 'active' || this.phase === 'gliding' || this.phase === 'waiting')) {
       let fwd = 0;
       let right = 0;
       if (this.keys.has('KeyW') || this.keys.has('ArrowUp')) fwd += 1;
@@ -10138,10 +10587,16 @@ export class BattleEngine {
         if (this.playerSlideTimer <= 0) this.playerCrouch = false;
       }
 
-      const rawTerrainY = this.modeDef.isTraining ? 0 : groundHeightAt(this.player.x, this.player.z);
-      const supportProbeY = this.modeDef.isTraining ? 0 : this.getSupportHeightAt(this.player.x, this.player.z, this.player.y);
+      const isWaiting = this.phase === 'waiting';
+      const rawTerrainY = isWaiting ? this.waitingFloorY : this.modeDef.isTraining ? 0 : groundHeightAt(this.player.x, this.player.z);
+      const supportProbeY = isWaiting
+        ? this.getWaitingSupportHeightAt(this.player.x, this.player.z, this.player.y)
+        : this.modeDef.isTraining
+          ? 0
+          : this.getSupportHeightAt(this.player.x, this.player.z, this.player.y);
       const waveY = this.waterSystem ? this.waterSystem.sampleWaterHeight(this.player.x, this.player.z, this.elapsed) : WATER_LEVEL;
       const inDeepWater =
+        !isWaiting &&
         !this.modeDef.isTraining &&
         supportProbeY <= WATER_LEVEL + 0.55 &&
         rawTerrainY < WATER_LEVEL - 0.35 &&
@@ -10203,8 +10658,10 @@ export class BattleEngine {
       this.player.x += this.player.vx * dt;
       this.player.z += this.player.vz * dt;
 
-      // Solid collisions with wood/stone/metal walls, ramps, trees, rocks, buildings, and vehicles (skipped with No Clip)
-      if (!(devAllowed && this.devConfig.noClip)) {
+      // Solid collisions with waiting arena props or ground island builds/obstacles
+      if (isWaiting) {
+        this.resolveWaitingCollisions(this.player, prevX, prevZ, 0.58);
+      } else if (!(devAllowed && this.devConfig.noClip)) {
         this.resolveSolidCollisions(this.player, prevX, prevZ, 0.58);
       }
 
@@ -10215,7 +10672,7 @@ export class BattleEngine {
       }
 
       // Keep inside active mode world bounds
-      const maxR = this.modeDef.isTraining ? 72 : this.mapRadius - 4;
+      const maxR = isWaiting ? this.waitingRadius - 1.35 : this.modeDef.isTraining ? 72 : this.mapRadius - 4;
       const r = Math.hypot(this.player.x, this.player.z);
       if (r > maxR) {
         this.player.x = (this.player.x / r) * maxR;
@@ -10233,8 +10690,12 @@ export class BattleEngine {
         if (this.keys.has('Space')) targetVy = 16;
         else if (this.keys.has('KeyC') || this.keys.has('ControlLeft') || this.keys.has('ControlRight')) targetVy = -16;
         this.player.vy = THREE.MathUtils.damp(this.player.vy, targetVy, 12, dt);
-        this.player.y = Math.min(95, this.player.y + this.player.vy * dt);
-        const supportY = inDeepWater ? waveY - 0.55 : this.getSupportHeightAt(this.player.x, this.player.z, this.player.y);
+        this.player.y = Math.min(130, this.player.y + this.player.vy * dt);
+        const supportY = isWaiting
+          ? this.getWaitingSupportHeightAt(this.player.x, this.player.z, this.player.y)
+          : inDeepWater
+            ? waveY - 0.55
+            : this.getSupportHeightAt(this.player.x, this.player.z, this.player.y);
         if (this.player.y <= supportY) {
           this.player.y = supportY;
           this.player.vy = Math.max(0, this.player.vy);
@@ -10276,7 +10737,7 @@ export class BattleEngine {
         if (this.player.gliding) this.player.vy = Math.max(-7.5, this.player.vy);
         this.player.y += this.player.vy * dt;
 
-        if (this.player.vy > 0) {
+        if (!isWaiting && this.player.vy > 0) {
           const ceilingY = this.getCeilingHeightAt(this.player.x, this.player.z, prevY);
           if (this.player.y + 1.72 > ceilingY) {
             this.player.y = Math.max(prevY, ceilingY - 1.72);
@@ -10284,7 +10745,9 @@ export class BattleEngine {
           }
         }
 
-        const supportY = this.getSupportHeightAt(this.player.x, this.player.z, this.player.y);
+        const supportY = isWaiting
+          ? this.getWaitingSupportHeightAt(this.player.x, this.player.z, this.player.y)
+          : this.getSupportHeightAt(this.player.x, this.player.z, this.player.y);
         if (this.player.y <= supportY) {
           this.player.y = supportY;
           this.player.vy = 0;
@@ -10315,10 +10778,10 @@ export class BattleEngine {
       }
 
       // Safety anti-void clamp (prevents falling through map or NaN corruption)
-      if (!Number.isFinite(this.player.x) || !Number.isFinite(this.player.z) || !Number.isFinite(this.player.y) || this.player.y < -18) {
+      if (!Number.isFinite(this.player.x) || !Number.isFinite(this.player.z) || !Number.isFinite(this.player.y) || this.player.y < (isWaiting ? this.waitingFloorY - 4 : -18)) {
         this.player.x = 0;
-        this.player.z = this.modeDef.isTraining ? 14 : 0;
-        this.player.y = Math.max(WATER_LEVEL + 0.5, this.modeDef.isTraining ? 0 : groundHeightAt(0, 0));
+        this.player.z = isWaiting ? 3.2 : this.modeDef.isTraining ? 14 : 0;
+        this.player.y = isWaiting ? this.waitingFloorY + 0.62 : Math.max(WATER_LEVEL + 0.5, this.modeDef.isTraining ? 0 : groundHeightAt(0, 0));
         this.player.vx = 0;
         this.player.vy = 0;
         this.player.vz = 0;
@@ -10358,8 +10821,11 @@ export class BattleEngine {
         grounded: this.player.grounded,
         gliding: this.player.gliding,
         emote: this.player.emote,
+        aimPitch: this.camPitch,
         stance: this.player.stance,
         recoilKick: this.player.recoilKick,
+        inMatch: true,
+        aiming: this.mobileAiming,
       });
 
       // Track lightweight movement/altitude/snap telemetry for anti-cheat sampling
@@ -10378,7 +10844,7 @@ export class BattleEngine {
       this.acPrevCamYaw = this.camYaw;
 
       this.acSampleAccum += dt;
-      if (this.acSampleAccum >= 0.7 && this.callbacks.onAntiCheatSample) {
+      if (this.phase !== 'waiting' && this.acSampleAccum >= 0.7 && this.callbacks.onAntiCheatSample) {
         this.acSampleAccum = 0;
         const supY = this.getSupportHeightAt(this.player.x, this.player.z, this.player.y);
         const legitSpeedCap = Math.max(24, baseSpeed * cls.speedMult * speedBoost * 1.18);
@@ -10665,6 +11131,7 @@ export class BattleEngine {
           gliding: a.gliding,
           emote: a.emote,
           stance: a.stance,
+          inMatch: true,
         });
       }
     }
@@ -10967,6 +11434,67 @@ export class BattleEngine {
 
       if (bot.downed) continue;
       if (this.tournamentCelebrationActive && bot === this.tournamentChampionActor) continue;
+
+      if (this.phase === 'waiting') {
+        if (!bot.rig.group.visible) continue;
+        bot.aiTimer -= dt;
+        if (bot.aiTimer <= 0) {
+          bot.aiTimer = 1.1 + Math.random() * 2.2;
+          const randAng = Math.random() * Math.PI * 2;
+          const randRad = 4.2 + Math.random() * (this.waitingRadius - 6.5);
+          bot.aiMoveTarget.set(
+            Math.cos(randAng) * randRad,
+            this.waitingFloorY,
+            Math.sin(randAng) * randRad,
+          );
+          if (Math.random() < 0.28) {
+            bot.emote = Math.random() < 0.5 ? 'dance_hype' : 'victory_flex';
+            bot.emoteTimer = 1.4;
+          } else if (bot.grounded && Math.random() < 0.35) {
+            bot.vy = 9.4;
+            bot.grounded = false;
+          }
+        }
+        const dx = bot.aiMoveTarget.x - bot.x;
+        const dz = bot.aiMoveTarget.z - bot.z;
+        const dist = Math.hypot(dx, dz);
+        const prevBotX = bot.x;
+        const prevBotZ = bot.z;
+        let spd = 0;
+        if (dist > 0.85) {
+          spd = 4.8;
+          bot.vx = (dx / dist) * spd;
+          bot.vz = (dz / dist) * spd;
+          bot.x += bot.vx * dt;
+          bot.z += bot.vz * dt;
+          bot.yaw = Math.atan2(bot.vx, bot.vz);
+          bot.emote = null;
+        } else {
+          bot.vx = 0;
+          bot.vz = 0;
+        }
+        this.resolveWaitingCollisions(bot, prevBotX, prevBotZ, 0.48);
+        bot.vy -= 26 * dt;
+        bot.y += bot.vy * dt;
+        const supY = this.getWaitingSupportHeightAt(bot.x, bot.z, bot.y + 0.5);
+        if (bot.y <= supY) {
+          bot.y = supY;
+          bot.vy = 0;
+          bot.grounded = true;
+        } else {
+          bot.grounded = false;
+        }
+        bot.rig.group.position.set(bot.x, bot.y, bot.z);
+        bot.rig.group.rotation.y = bot.yaw;
+        animateHeroRig(bot.rig, this.elapsed + botIdx * 0.4, {
+          speed: spd,
+          grounded: bot.grounded,
+          emote: bot.emote,
+          stance: 'stand',
+          inMatch: true,
+        });
+        continue;
+      }
 
       const focusRef =
         this.phase === 'spectating' && this.spectatingActor?.alive ? this.spectatingActor : this.player;
@@ -11398,12 +11926,14 @@ export class BattleEngine {
       bot.stance = botInWater ? 'swim' : isSliding ? 'slide' : isCrouchPeek ? 'crouch' : 'stand';
       bot.rig.group.position.set(bot.x, bot.y, bot.z);
       bot.rig.group.rotation.y = bot.yaw;
-      if (distPlayerSq <= 135 * 135 || this.isTournamentSpectate) {
+      const botAnimRangeSq = this.avgFrameMs > 10 ? 78 * 78 : 96 * 96;
+      if (distPlayerSq <= botAnimRangeSq || this.isTournamentSpectate) {
         animateHeroRig(bot.rig, this.elapsed + bot.x * 0.1, {
           speed: d > 1.2 ? Math.max(actualSpeed, spd * 0.45) : 0,
           grounded: bot.grounded && !botInWater,
           emote: bot.emote,
           stance: bot.stance,
+          inMatch: true,
         });
       }
 
@@ -11727,7 +12257,12 @@ export class BattleEngine {
     const shakeScale = this.mobileAiming ? 0.35 : 0.65;
     const desiredX = focusActor.x + backX * this.camSmoothArm + rightX * (this.camSmoothSide + bobX) + (isSpectating ? 0 : sx * shakeScale);
     const desiredZ = focusActor.z + backZ * this.camSmoothArm + rightZ * (this.camSmoothSide + bobX);
-    const rawGroundAtCam = this.modeDef.isTraining ? 0 : groundHeightAt(desiredX, desiredZ);
+    const rawGroundAtCam =
+      this.phase === 'waiting'
+        ? this.waitingFloorY
+        : this.modeDef.isTraining
+          ? 0
+          : groundHeightAt(desiredX, desiredZ);
     const minCamY = rawGroundAtCam + (isSpectating ? 2.0 : this.playerProne ? 0.65 : 1.05);
     const desiredY = Math.max(
       minCamY,
@@ -11754,7 +12289,7 @@ export class BattleEngine {
       this.camera.updateProjectionMatrix();
     }
 
-    if (this.mobileTouchMode && this.phase === 'active') {
+    if (this.mobileTouchMode && (this.phase === 'active' || this.phase === 'waiting')) {
       this.cursorX = this.viewportW * 0.5;
       this.cursorY = this.viewportH * 0.5;
     }
@@ -12031,23 +12566,29 @@ export class BattleEngine {
       }
     }
 
-    // Sway nearby trees smoothly (trees remain 100% visible everywhere; far trees skip sub-pixel matrix updates)
+    // Sway nearby trees smoothly using cached active subset rebuilt every 12 frames (cuts 300+ tree loop every frame!)
     const stormWind = this.weatherPreset === 'thunderstorm' || this.weatherPreset === 'overcast_rain' ? 2.1 : 1.0;
-    for (const wt of this.windTrees) {
-      wt.group.visible = true;
-      const dx = wt.group.position.x - px;
-      const dz = wt.group.position.z - pz;
-      if (dx * dx + dz * dz <= 9025) {
-        if (!wt.group.matrixAutoUpdate) wt.group.matrixAutoUpdate = true;
-        const sway = Math.sin(this.elapsed * 1.35 + wt.phase) * 0.022 * wt.gustMult * stormWind;
-        wt.group.rotation.z = wt.baseRotZ + sway;
-        wt.group.rotation.x = wt.baseRotX + sway * 0.55;
-      } else if (wt.group.matrixAutoUpdate) {
-        wt.group.rotation.z = wt.baseRotZ;
-        wt.group.rotation.x = wt.baseRotX;
-        wt.group.updateMatrix();
-        wt.group.matrixAutoUpdate = false;
+    if (this.frameCounter % 12 === 1 || this.nearWindTrees.length === 0) {
+      this.nearWindTrees.length = 0;
+      for (const wt of this.windTrees) {
+        const dx = wt.group.position.x - px;
+        const dz = wt.group.position.z - pz;
+        if (dx * dx + dz * dz <= 7225) {
+          if (!wt.group.matrixAutoUpdate) wt.group.matrixAutoUpdate = true;
+          this.nearWindTrees.push(wt);
+        } else if (wt.group.matrixAutoUpdate) {
+          wt.group.rotation.z = wt.baseRotZ;
+          wt.group.rotation.x = wt.baseRotX;
+          wt.group.updateMatrix();
+          wt.group.matrixAutoUpdate = false;
+        }
       }
+    }
+    for (let i = 0; i < this.nearWindTrees.length; i++) {
+      const wt = this.nearWindTrees[i];
+      const sway = Math.sin(this.elapsed * 1.35 + wt.phase) * 0.022 * wt.gustMult * stormWind;
+      wt.group.rotation.z = wt.baseRotZ + sway;
+      wt.group.rotation.x = wt.baseRotX + sway * 0.55;
     }
 
     // Moving 3D Volumetric Cloud Layer
@@ -12177,6 +12718,9 @@ export class BattleEngine {
       inStorm,
       stormShrinking: this.stormShrinking,
       busProgress: this.busProgress,
+      waitingTimer: Math.max(0, Math.ceil(this.waitingTimer)),
+      waitingMaxTimer: this.waitingMaxTimer,
+      waitingJoinedPlayers: this.waitingJoinedPlayers,
       altitude: Math.max(0, Math.round(this.player.y)),
       playerX: focusActor.x,
       playerY: focusActor.y,

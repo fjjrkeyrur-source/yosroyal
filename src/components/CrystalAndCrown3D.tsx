@@ -71,9 +71,8 @@ export const CrystalAndCrown3D: React.FC<{
         emissiveIntensity: 0.45,
         metalness: 0.25,
         roughness: 0.08,
-        transmission: 0.28,
         transparent: true,
-        opacity: 0.94,
+        opacity: 0.86,
         clearcoat: 1,
       });
       const gemMesh = new THREE.Mesh(crystalGeo, crystalMat);

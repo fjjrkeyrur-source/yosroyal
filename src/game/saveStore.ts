@@ -9,8 +9,7 @@ import {
   PROFANITY_FILTER,
   xpForLevel,
 } from './data';
-
-export const OWNER_ACCOUNT_EMAIL = 'fjjrkeyrur@gmail.com';
+import { VAULT_50_SKINS } from './vault50Catalog';
 import {
   AdminReportEntry,
   GameModeId,
@@ -21,13 +20,119 @@ import {
   QuestItem,
 } from './types';
 
+export const OWNER_ACCOUNT_EMAIL = 'fjjrkeyrur@gmail.com';
+const CODE_SKINS_PURGE_KEY = 'yosbros_code_skins_purged_v1';
+
+export const REDEEM_CODE_SKIN_IDS = new Set<string>([
+  // 10 Mythic Skin Codes + accessories
+  'skin_skeleton_god',
+  'pick_skeleton_reaper',
+  'glider_dark_wings',
+  'back_skeleton_skull',
+  'emote_bone_transform',
+  'skin_omega_void',
+  'back_void_core',
+  'pick_dimension_breaker',
+  'glider_cosmic_wings',
+  'emote_universe_collapse',
+  'wrap_void_matrix',
+  'skin_infernus_dragon',
+  'back_infernus_wings',
+  'pick_dragon_fang',
+  'glider_infernus_wyvern',
+  'emote_dragon_roar',
+  'emote_flame_transform',
+  'wrap_dragon_magma',
+  'skin_chronovex',
+  'back_time_core',
+  'pick_chrono_destroyer',
+  'glider_eternal_gate',
+  'emote_stop_universe',
+  'emote_time_rewind',
+  'wrap_time_matrix',
+  'skin_null_x',
+  'back_cyber_core',
+  'pick_system_breaker',
+  'glider_digital_wings',
+  'emote_take_control',
+  'wrap_black_matrix',
+  'skin_bloodbyte_x',
+  'back_war_core',
+  'pick_blood_reaper',
+  'glider_apocalyptic_wings',
+  'emote_total_domination',
+  'wrap_bloodbyte_matrix',
+  'skin_phantom_elite',
+  'back_phantom_core',
+  'pick_silent_edge',
+  'glider_night_veil',
+  'emote_ghost_protocol',
+  'wrap_shadow_matrix',
+  'skin_phantom_hood',
+  'back_hacker_pack',
+  'pick_cyber_violet_blade',
+  'glider_shadow_violet',
+  'emote_cyber_arm_holo',
+  'wrap_matte_violet',
+  'skin_ban_zero',
+  'back_ban_core',
+  'pick_ban_hammer',
+  'glider_digital_reaper',
+  'emote_unbanned',
+  'wrap_zero_matrix',
+  'skin_frost_reaper',
+  'skin_solar_titan',
+  // YOSKIRO Code Bundle
+  'skin_yoskiro',
+  'skin_yoskiro_queen',
+  // YOS HIP HOP LEGEND Code Bundle
+  'skin_hiphop_legend',
+  'back_yos_street_pack',
+  'pick_yos_beatshot',
+  'glider_hiphop_board',
+  'emote_yos_legend_dance',
+  'emote_the_king_pose',
+  'wrap_yos_street_style',
+  // All 50 Vault Unreleased Code Skins
+  ...VAULT_50_SKINS.map((s) => s.id),
+]);
+
+export function stripUnredeemedCodeSkins(save: PlayerSave): { nextSave: PlayerSave; removedCount: number } {
+  const filtered = save.ownedCosmetics.filter((id) => !REDEEM_CODE_SKIN_IDS.has(id));
+  const removedCount = save.ownedCosmetics.length - filtered.length;
+  const ensured = filtered.length > 0 ? filtered : ['skin_nova_vibe', 'pick_photon', 'glider_comet', 'back_wings_mini', 'emote_victory_wave', 'wrap_neon_violet'];
+  const nextEq = { ...save.equipped };
+  let eqChanged = false;
+  if (REDEEM_CODE_SKIN_IDS.has(nextEq.skinId)) { nextEq.skinId = 'skin_nova_vibe'; eqChanged = true; }
+  if (REDEEM_CODE_SKIN_IDS.has(nextEq.pickaxeId)) { nextEq.pickaxeId = 'pick_photon'; eqChanged = true; }
+  if (REDEEM_CODE_SKIN_IDS.has(nextEq.gliderId)) { nextEq.gliderId = 'glider_comet'; eqChanged = true; }
+  if (REDEEM_CODE_SKIN_IDS.has(nextEq.backblingId)) { nextEq.backblingId = 'back_wings_mini'; eqChanged = true; }
+  if (REDEEM_CODE_SKIN_IDS.has(nextEq.emoteId)) { nextEq.emoteId = 'emote_victory_wave'; eqChanged = true; }
+  if (REDEEM_CODE_SKIN_IDS.has(nextEq.wrapId)) { nextEq.wrapId = 'wrap_neon_violet'; eqChanged = true; }
+  if (removedCount === 0 && !eqChanged) {
+    return { nextSave: save, removedCount: 0 };
+  }
+  const nextParty = save.partyMembers.map((m) =>
+    m.id === 'self' && REDEEM_CODE_SKIN_IDS.has(m.skinId) ? { ...m, skinId: nextEq.skinId } : m,
+  );
+  return {
+    removedCount,
+    nextSave: {
+      ...save,
+      ownedCosmetics: ensured,
+      equipped: nextEq,
+      partyMembers: nextParty,
+    },
+  };
+}
+
 const STORAGE_KEY = 'yosbros_royale_save_v1';
 
 export const DEFAULT_SETTINGS: GameSettings = {
   language: 'ar',
   graphicsQuality: 'high',
   resolutionScale: 1,
-  targetFps: 60,
+  targetFps: 0,
   fullscreen: false,
   cameraSensitivity: 1.0,
   aimSensitivity: 1.0,
@@ -83,66 +188,12 @@ export function createInitialSave(): PlayerSave {
     creativePresetId: 'free_build',
     ownedCosmetics: [
       'skin_nova_vibe',
-      'skin_skeleton_god',
-      'skin_omega_void',
+      'skin_crimson_fang',
       'pick_photon',
-      'pick_skeleton_reaper',
-      'pick_dimension_breaker',
       'glider_comet',
-      'glider_dark_wings',
-      'glider_cosmic_wings',
       'back_wings_mini',
-      'back_skeleton_skull',
-      'back_void_core',
       'emote_victory_wave',
-      'emote_bone_transform',
-      'emote_universe_collapse',
       'wrap_neon_violet',
-      'wrap_void_matrix',
-      'skin_infernus_dragon',
-      'back_infernus_wings',
-      'pick_dragon_fang',
-      'glider_infernus_wyvern',
-      'emote_dragon_roar',
-      'emote_flame_transform',
-      'wrap_dragon_magma',
-      'skin_chronovex',
-      'back_time_core',
-      'pick_chrono_destroyer',
-      'glider_eternal_gate',
-      'emote_stop_universe',
-      'emote_time_rewind',
-      'wrap_time_matrix',
-      'skin_null_x',
-      'back_cyber_core',
-      'pick_system_breaker',
-      'glider_digital_wings',
-      'emote_take_control',
-      'wrap_black_matrix',
-      'skin_bloodbyte_x',
-      'back_war_core',
-      'pick_blood_reaper',
-      'glider_apocalyptic_wings',
-      'emote_total_domination',
-      'wrap_bloodbyte_matrix',
-      'skin_phantom_elite',
-      'back_phantom_core',
-      'pick_silent_edge',
-      'glider_night_veil',
-      'emote_ghost_protocol',
-      'wrap_shadow_matrix',
-      'skin_phantom_hood',
-      'back_hacker_pack',
-      'pick_cyber_violet_blade',
-      'glider_shadow_violet',
-      'emote_cyber_arm_holo',
-      'wrap_matte_violet',
-      'skin_ban_zero',
-      'back_ban_core',
-      'pick_ban_hammer',
-      'glider_digital_reaper',
-      'emote_unbanned',
-      'wrap_zero_matrix',
     ],
     equipped: {
       skinId: 'skin_nova_vibe',
@@ -260,59 +311,8 @@ export function loadSave(): PlayerSave {
       const n = Number(val);
       return Number.isFinite(n) && n >= 0 ? n : fallback;
     };
-    const defaultMythics = [
-      'skin_omega_void',
-      'back_void_core',
-      'pick_dimension_breaker',
-      'glider_cosmic_wings',
-      'emote_universe_collapse',
-      'wrap_void_matrix',
-      'skin_infernus_dragon',
-      'back_infernus_wings',
-      'pick_dragon_fang',
-      'glider_infernus_wyvern',
-      'emote_dragon_roar',
-      'emote_flame_transform',
-      'wrap_dragon_magma',
-      'skin_chronovex',
-      'back_time_core',
-      'pick_chrono_destroyer',
-      'glider_eternal_gate',
-      'emote_stop_universe',
-      'emote_time_rewind',
-      'wrap_time_matrix',
-      'skin_null_x',
-      'back_cyber_core',
-      'pick_system_breaker',
-      'glider_digital_wings',
-      'emote_take_control',
-      'wrap_black_matrix',
-      'skin_bloodbyte_x',
-      'back_war_core',
-      'pick_blood_reaper',
-      'glider_apocalyptic_wings',
-      'emote_total_domination',
-      'wrap_bloodbyte_matrix',
-      'skin_phantom_elite',
-      'back_phantom_core',
-      'pick_silent_edge',
-      'glider_night_veil',
-      'emote_ghost_protocol',
-      'wrap_shadow_matrix',
-      'skin_phantom_hood',
-      'back_hacker_pack',
-      'pick_cyber_violet_blade',
-      'glider_shadow_violet',
-      'emote_cyber_arm_holo',
-      'wrap_matte_violet',
-      'skin_ban_zero',
-      'back_ban_core',
-      'pick_ban_hammer',
-      'glider_digital_reaper',
-      'emote_unbanned',
-      'wrap_zero_matrix',
-    ];
-    const mergedOwned = Array.isArray(parsed.ownedCosmetics)
+    const defaultMythics = ['skin_crimson_fang'];
+    const rawOwned = Array.isArray(parsed.ownedCosmetics)
       ? Array.from(
           new Set([
             ...parsed.ownedCosmetics.filter((id) => typeof id === 'string' && id.length > 0),
@@ -320,6 +320,13 @@ export function loadSave(): PlayerSave {
           ]),
         )
       : base.ownedCosmetics;
+    const needsCodeSkinPurge = localStorage.getItem(CODE_SKINS_PURGE_KEY) !== '1';
+    const mergedOwned = needsCodeSkinPurge
+      ? rawOwned.filter((id) => !REDEEM_CODE_SKIN_IDS.has(id))
+      : rawOwned;
+    if (needsCodeSkinPurge) {
+      localStorage.setItem(CODE_SKINS_PURGE_KEY, '1');
+    }
     const mergedFree = Array.isArray(parsed.claimedFreeTiers)
       ? Array.from(new Set(parsed.claimedFreeTiers.map((t) => Number(t)).filter((t) => Number.isFinite(t) && t >= 1)))
       : [];
@@ -367,13 +374,36 @@ export function loadSave(): PlayerSave {
       rankedSeason3Claimed: Array.isArray(parsed.rankedSeason3Claimed) ? parsed.rankedSeason3Claimed.filter((x) => typeof x === 'string') : [],
       season3IntroSeen: Boolean(parsed.season3IntroSeen),
       creativePresetId: typeof parsed.creativePresetId === 'string' ? parsed.creativePresetId : 'free_build',
-      equipped: { ...base.equipped, ...(parsed.equipped ?? {}) },
+      equipped: (() => {
+        const eq = { ...base.equipped, ...(parsed.equipped ?? {}) };
+        if (needsCodeSkinPurge) {
+          if (REDEEM_CODE_SKIN_IDS.has(eq.skinId)) eq.skinId = 'skin_nova_vibe';
+          if (REDEEM_CODE_SKIN_IDS.has(eq.pickaxeId)) eq.pickaxeId = 'pick_photon';
+          if (REDEEM_CODE_SKIN_IDS.has(eq.gliderId)) eq.gliderId = 'glider_comet';
+          if (REDEEM_CODE_SKIN_IDS.has(eq.backblingId)) eq.backblingId = 'back_wings_mini';
+          if (REDEEM_CODE_SKIN_IDS.has(eq.emoteId)) eq.emoteId = 'emote_victory_wave';
+          if (REDEEM_CODE_SKIN_IDS.has(eq.wrapId)) eq.wrapId = 'wrap_neon_violet';
+        }
+        return eq;
+      })(),
       stats: mergedStats,
-      settings: {
-        ...base.settings,
-        ...(parsed.settings ?? {}),
-        keybinds: { ...base.settings.keybinds, ...(parsed.settings?.keybinds ?? {}) },
-      },
+      settings: (() => {
+        const mergedSettings = {
+          ...base.settings,
+          ...(parsed.settings ?? {}),
+          keybinds: { ...base.settings.keybinds, ...(parsed.settings?.keybinds ?? {}) },
+        };
+        if (
+          typeof localStorage !== 'undefined' &&
+          localStorage.getItem('yosbros_uncap_fps_v1') !== '1'
+        ) {
+          localStorage.setItem('yosbros_uncap_fps_v1', '1');
+          if (mergedSettings.targetFps === 60) {
+            mergedSettings.targetFps = 0;
+          }
+        }
+        return mergedSettings;
+      })(),
       ownedCosmetics: mergedOwned.length > 0 ? mergedOwned : base.ownedCosmetics,
       quests: mergedQuests.length > 0 ? mergedQuests : base.quests,
       friends: Array.isArray(parsed.friends) ? parsed.friends : base.friends,
@@ -734,7 +764,9 @@ export function ensureOwnerAccountCosmetics(
     return { nextSave: save, addedCount: 0 };
   }
   const ownedSet = new Set(save.ownedCosmetics);
-  const missingIds = COSMETICS.map((c) => c.id).filter((id) => !ownedSet.has(id));
+  const missingIds = COSMETICS.map((c) => c.id).filter(
+    (id) => !ownedSet.has(id) && !REDEEM_CODE_SKIN_IDS.has(id),
+  );
   if (missingIds.length === 0) {
     return { nextSave: save, addedCount: 0 };
   }

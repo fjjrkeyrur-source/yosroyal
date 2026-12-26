@@ -18,8 +18,11 @@ export type ScreenId =
   | 'partners'
   | 'redeem'
   | 'yoskiro'
+  | 'itachi'
+  | 'naruto'
   | 'hiphop'
   | 'vault50'
+  | 'luck_royale'
   | 'lab'
   | 'admin'
   | 'playing';
@@ -50,7 +53,18 @@ export type GameModeId =
   | 'blitz_royale'
   | 'training';
 
-export type PlayerClassId = 'assault' | 'defender' | 'medic' | 'scout' | 'engineer';
+export type PlayerClassId =
+  | 'assault'
+  | 'defender'
+  | 'medic'
+  | 'scout'
+  | 'engineer'
+  | 'layla_dash'
+  | 'nora_pulse'
+  | 'sara_scan'
+  | 'karim_shield'
+  | 'omar_rage'
+  | 'zaid_tech';
 
 export type Rarity = 'common' | 'uncommon' | 'rare' | 'epic' | 'legendary' | 'mythic' | 'exclusive';
 
@@ -68,6 +82,10 @@ export interface CharacterCustomization {
   bootStyle?: GearStyleId;
   accentOverride?: string;
   expression?: FacialExpression;
+  mixHeadSkinId?: string;
+  mixTopSkinId?: string;
+  mixPantsSkinId?: string;
+  mixShoesSkinId?: string;
   skinStyleVariant?:
     | 'dark_legend'
     | 'purple_god'
@@ -117,7 +135,13 @@ export interface CharacterCustomization {
     | 'hiphop_ice'
     | 'hiphop_fire'
     | 'hiphop_toxic'
-    | 'hiphop_chrome';
+    | 'hiphop_chrome'
+    | 'itachi_black'
+    | 'itachi_white'
+    | 'naruto_normal'
+    | 'naruto_sage'
+    | 'naruto_kurama'
+    | 'naruto_baryon';
   hiphopShades?: boolean;
 }
 
@@ -220,6 +244,11 @@ export interface PlayerClassDef {
   buildDiscount: number;
   healBoost: number;
   color: string;
+  gender?: 'male' | 'female';
+  isActiveCharacter?: boolean;
+  activeSkillName?: LocalizedText;
+  activeSkillDesc?: LocalizedText;
+  cooldownSec?: number;
 }
 
 export type MythicAbilityType =
@@ -458,7 +487,7 @@ export interface GameSettings {
   language: Language;
   graphicsQuality: 'low' | 'medium' | 'high' | 'ultra' | 'auto';
   resolutionScale: number; // 0.65 - 1.0
-  targetFps: 30 | 60 | 120;
+  targetFps: 0 | 30 | 60 | 120 | 144 | 240;
   fullscreen: boolean;
   cameraSensitivity: number; // 0.3 - 2.5
   aimSensitivity: number; // 0.3 - 2.5
@@ -650,6 +679,9 @@ export interface HudSnapshot {
   inStorm: boolean;
   stormShrinking: boolean;
   busProgress: number;
+  waitingTimer: number;
+  waitingMaxTimer: number;
+  waitingJoinedPlayers: number;
   altitude: number;
   playerX: number;
   playerY: number;

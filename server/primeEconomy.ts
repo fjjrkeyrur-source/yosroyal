@@ -62,7 +62,10 @@ export type TransactionKind =
   | 'sandbox_topup'
   | 'partner_reward'
   | 'partner_code'
-  | 'partner_mission';
+  | 'partner_mission'
+  | 'lucky_royale_spin'
+  | 'lucky_royale_ticket'
+  | 'lucky_royale_reward';
 
 export interface YosTransactionRecord {
   id: string;
@@ -652,6 +655,25 @@ const OWNER_GRANTS: Array<{ key: string; amount: number; ar: string; en: string 
   },
 ];
 
+const OWNER_COSMETIC_GRANTS: Array<{ key: string; cosmeticId: string }> = [
+  { key: 'owner_skin_crimson_fang_', cosmeticId: 'skin_crimson_fang' },
+  { key: 'owner_skin_itachi_', cosmeticId: 'skin_itachi' },
+  { key: 'owner_back_crow_spirit_', cosmeticId: 'back_crow_spirit' },
+  { key: 'owner_pick_totsuka_blade_', cosmeticId: 'pick_totsuka_blade' },
+  { key: 'owner_glider_crow_storm_', cosmeticId: 'glider_crow_storm' },
+  { key: 'owner_emote_mangekyo_', cosmeticId: 'emote_mangekyo_awakening' },
+  { key: 'owner_emote_susanoo_', cosmeticId: 'emote_susanoo_awakening' },
+  { key: 'owner_wrap_akatsuki_', cosmeticId: 'wrap_akatsuki_flame' },
+  { key: 'owner_skin_naruto_', cosmeticId: 'skin_naruto' },
+  { key: 'owner_back_sage_scroll_', cosmeticId: 'back_sage_scroll' },
+  { key: 'owner_pick_truth_staff_', cosmeticId: 'pick_truth_staff' },
+  { key: 'owner_glider_kurama_wings_', cosmeticId: 'glider_kurama_wings' },
+  { key: 'owner_emote_sage_awakening_', cosmeticId: 'emote_sage_awakening' },
+  { key: 'owner_emote_kurama_link_', cosmeticId: 'emote_kurama_link' },
+  { key: 'owner_emote_baryon_', cosmeticId: 'emote_baryon_awakening' },
+  { key: 'owner_wrap_kurama_flare_', cosmeticId: 'wrap_kurama_flare' },
+];
+
 function ensureOwnerGemGrant(store: EconomyStore, player: EconPlayerRecord): boolean {
   if (!player.email || player.email.trim().toLowerCase() !== OWNER_ACCOUNT_EMAIL) {
     return false;
@@ -683,6 +705,25 @@ function ensureOwnerGemGrant(store: EconomyStore, player: EconPlayerRecord): boo
       flaggedAnomaly: false,
       meta: { email: OWNER_ACCOUNT_EMAIL, ownerGrant: true },
       createdAt: now,
+    });
+    appliedAny = true;
+  }
+  for (const skinGrant of OWNER_COSMETIC_GRANTS) {
+    const idemKey = `${skinGrant.key}${player.playerId}`;
+    const alreadyOwned = store.purchases.some(
+      (p) =>
+        p.idempotencyKey === idemKey ||
+        ((p.recipientPlayerId || p.playerId) === player.playerId && p.cosmeticId === skinGrant.cosmeticId),
+    );
+    if (alreadyOwned) continue;
+    store.purchases.unshift({
+      id: `pur_owner_${crypto.randomBytes(5).toString('hex')}`,
+      idempotencyKey: idemKey,
+      playerId: player.playerId,
+      shopItemId: 'owner_skin_grant',
+      cosmeticId: skinGrant.cosmeticId,
+      priceGems: 0,
+      createdAt: new Date().toISOString(),
     });
     appliedAny = true;
   }
@@ -849,7 +890,10 @@ function buildPlayerSnapshot(store: EconomyStore, playerId: string, displayName?
   const { player, wallet, changed } = ensurePlayerAndWallet(store, playerId, displayName, email);
   const grantedOwner = ensureOwnerGemGrant(store, player);
   if (changed || grantedOwner) {
-    persistStore(store, grantedOwner ? ['players', 'wallets', 'transactions'] : ['players', 'wallets']);
+    persistStore(
+      store,
+      grantedOwner ? ['players', 'wallets', 'transactions', 'purchases'] : ['players', 'wallets'],
+    );
   }
   const effectiveEmail = (email || player.email || '').trim().toLowerCase() || undefined;
   if (effectiveEmail) {
@@ -2127,3 +2171,51 @@ export function listEconomyPlayersBasic(): Array<{ playerId: string; displayName
     };
   });
 }
+
+export function getYosWalletBalance(playerId: string, displayName?: string, email?: string): YosWalletRecord {
+  const store = loadStore();
+  const { player, wallet, changed } = ensurePlayerAndWallet(store, playerId, displayName, email);
+  const granted = ensureOwnerGemGrant(store, player);
+  if (changed || granted) {
+    persistStore(
+      store,
+      granted ? ['players', 'wallets', 'transactions', 'purchases'] : ['players', 'wallets'],
+    );
+  }
+  return { ...wallet };
+}
+
+export function debitYosWalletAtomic(params: {
+  playerId: string;
+  displayName?: string;
+  email?: string;
+  amount: number;
+  kind: TransactionKind;
+  description: BilingualText;
+  idempotencyKey: string;
+  actor: string;
+  meta?: Record<string, string | number | boolean>;
+}): { tx: YosTransactionRecord; wallet: YosWalletRecord; duplicated: boolean } {
+  const debitAmount = Math.trunc(params.amount);
+  if (debitAmount < 0) throw new Error('INVALID_DEBIT_AMOUNT');
+  const store = loadStore();
+  const { player, changed } = ensurePlayerAndWallet(store, params.playerId, params.displayName, params.email);
+  const granted = ensureOwnerGemGrant(store, player);
+  if (granted) {
+    persistStore(store, ['players', 'wallets', 'transactions', 'purchases']);
+  }
+  const result = recordTx(store, {
+    playerId: params.playerId,
+    kind: params.kind,
+    amount: -debitAmount,
+    description: params.description,
+    idempotencyKey: params.idempotencyKey,
+    actor: params.actor,
+    meta: params.meta,
+  });
+  if (!result.duplicated || changed) {
+    persistStore(store, ['players', 'wallets', 'transactions']);
+  }
+  return result;
+}
+

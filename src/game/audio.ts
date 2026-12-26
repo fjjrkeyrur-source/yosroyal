@@ -708,6 +708,60 @@ class YosAudioEngine {
     });
     window.setTimeout(() => this.playHipHopBeat(), 520);
   }
+
+  public playWheelOpen() {
+    // Cinematic neon-green lightning swell + metallic vault unlock
+    this.playNoise(0.28, 1600, 0.16);
+    this.playTone(90, 260, 0.42, 'sawtooth', 0.14);
+    window.setTimeout(() => this.playTone(523.25, 659.25, 0.24, 'triangle', 0.16), 120);
+    window.setTimeout(() => this.playTone(783.99, 1046.5, 0.32, 'sine', 0.16), 240);
+  }
+
+  public playWheelStart() {
+    // Turbine spin-up + electric charge
+    this.playTone(140, 680, 0.38, 'sawtooth', 0.16);
+    this.playNoise(0.18, 2800, 0.14);
+    this.playTone(220, 440, 0.22, 'triangle', 0.14);
+  }
+
+  public playWheelTick(pitchBoost = 0) {
+    // Crisp mechanical peg click like a physical prize wheel
+    const base = 680 + Math.min(480, Math.max(0, pitchBoost * 320));
+    this.playTone(base, base * 0.42, 0.032, 'triangle', 0.18);
+    this.playNoise(0.014, 4200, 0.08);
+  }
+
+  public playWheelWin(isBig = false) {
+    // Crisp celebratory chime chord
+    const notes = isBig ? [523.25, 659.25, 783.99, 1046.5, 1318.5] : [440, 554.37, 659.25];
+    notes.forEach((f, idx) => {
+      window.setTimeout(() => {
+        this.playTone(f, f * 1.005, isBig ? 0.45 : 0.28, 'triangle', isBig ? 0.22 : 0.16);
+      }, idx * 75);
+    });
+    if (isBig) {
+      this.playTone(130, 55, 0.5, 'sine', 0.3);
+      this.playNoise(0.24, 2400, 0.18);
+    }
+  }
+
+  public playWheelMythicReveal() {
+    // Dramatic lightning strike + emerald-gold mythic fanfare
+    this.playNoise(0.42, 2100, 0.28);
+    this.playTone(120, 38, 0.8, 'sine', 0.4);
+    const fanfare = [293.66, 440, 587.33, 739.99, 880, 1174.66];
+    fanfare.forEach((f, idx) => {
+      window.setTimeout(() => {
+        this.playTone(f, f * 1.01, 0.58, idx >= 3 ? 'triangle' : 'sawtooth', 0.18);
+      }, 90 + idx * 80);
+    });
+    window.setTimeout(() => this.playTone(1480, 1760, 0.55, 'sine', 0.14), 620);
+  }
+
+  public playTokenConvert() {
+    this.playTone(720, 1080, 0.12, 'sine', 0.16);
+    window.setTimeout(() => this.playTone(1080, 1440, 0.16, 'triangle', 0.15), 75);
+  }
 }
 
 export const yosAudio = new YosAudioEngine();

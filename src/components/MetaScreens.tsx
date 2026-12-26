@@ -1430,12 +1430,15 @@ export const SettingsScreen: React.FC<{
               <span>{lang === 'ar' ? 'معدل الإطارات' : 'Target FPS'}</span>
               <select
                 value={settings.targetFps}
-                onChange={(e) => set('targetFps', Number(e.target.value) as 30 | 60 | 120)}
+                onChange={(e) => set('targetFps', Number(e.target.value) as 0 | 30 | 60 | 120 | 144 | 240)}
                 className="bg-[#140529] border border-white/20 rounded px-2 py-1 text-white"
               >
-                <option value={30}>30</option>
-                <option value={60}>60</option>
-                <option value={120}>120</option>
+                <option value={0}>{lang === 'ar' ? 'مفتوح (تجاوز 60 FPS)' : 'Unlimited (Max Hz)'}</option>
+                <option value={240}>240 FPS</option>
+                <option value={144}>144 FPS</option>
+                <option value={120}>120 FPS</option>
+                <option value={60}>60 FPS</option>
+                <option value={30}>30 FPS</option>
               </select>
             </label>
           </div>

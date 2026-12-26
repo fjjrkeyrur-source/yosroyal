@@ -8,6 +8,7 @@ import {
 } from 'firebase/firestore';
 import type { PlayerSave } from '../game/types';
 import { GRANDMASTER_MIN_POINTS } from '../game/data';
+import { REDEEM_CODE_SKIN_IDS } from '../game/saveStore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 
 const MAX_COSMETICS = 200;
@@ -66,7 +67,7 @@ export interface CloudSavePayload {
     language: 'ar' | 'en';
     graphicsQuality: 'low' | 'medium' | 'high' | 'ultra' | 'auto';
     resolutionScale: number;
-    targetFps: 30 | 60 | 120;
+    targetFps: 0 | 30 | 60 | 120 | 144 | 240;
     cameraSensitivity: number;
     aimSensitivity: number;
     buildSensitivity: number;
@@ -97,8 +98,11 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
     new Set((save.claimedPremiumTiers || []).map((t) => clampInt(t, 1, 500))),
   ).slice(0, MAX_TIERS);
 
-  const targetFps: 30 | 60 | 120 =
-    save.settings.targetFps === 30 || save.settings.targetFps === 120 ? save.settings.targetFps : 60;
+  const rawFps = save.settings.targetFps;
+  const targetFps: 0 | 30 | 60 | 120 | 144 | 240 =
+    rawFps === 0 || rawFps === 30 || rawFps === 60 || rawFps === 120 || rawFps === 144 || rawFps === 240
+      ? rawFps
+      : 0;
 
   return {
     ownerId: uid,
@@ -355,19 +359,26 @@ export function mergeCloudIntoLocal(
         ...(Array.isArray(localSave.claimedPremiumTiers) ? localSave.claimedPremiumTiers : []),
       ]),
     ).slice(0, MAX_TIERS),
-    ownedCosmetics: Array.from(
-      new Set([
-        ...(Array.isArray(cloud.ownedCosmetics) ? cloud.ownedCosmetics : []),
-        ...(Array.isArray(localSave.ownedCosmetics) ? localSave.ownedCosmetics : []),
-      ]),
-    ).slice(0, MAX_COSMETICS),
+    ownedCosmetics: (() => {
+      const merged = Array.from(
+        new Set([
+          ...(Array.isArray(cloud.ownedCosmetics) ? cloud.ownedCosmetics : []),
+          ...(Array.isArray(localSave.ownedCosmetics) ? localSave.ownedCosmetics : []),
+        ]),
+      ).slice(0, MAX_COSMETICS);
+      if (typeof localStorage !== 'undefined' && localStorage.getItem('yosbros_code_skins_cloud_purged_v1') !== '1') {
+        localStorage.setItem('yosbros_code_skins_cloud_purged_v1', '1');
+        return merged.filter((id) => !REDEEM_CODE_SKIN_IDS.has(id));
+      }
+      return merged;
+    })(),
     equipped: {
-      skinId: cloud.equipped.skinId || localSave.equipped.skinId,
-      pickaxeId: cloud.equipped.pickaxeId || localSave.equipped.pickaxeId,
-      gliderId: cloud.equipped.gliderId || localSave.equipped.gliderId,
-      backblingId: cloud.equipped.backblingId || localSave.equipped.backblingId,
-      emoteId: cloud.equipped.emoteId || localSave.equipped.emoteId,
-      wrapId: cloud.equipped.wrapId || localSave.equipped.wrapId,
+      skinId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.skinId) ? 'skin_nova_vibe' : (cloud.equipped.skinId || localSave.equipped.skinId),
+      pickaxeId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.pickaxeId) ? 'pick_photon' : (cloud.equipped.pickaxeId || localSave.equipped.pickaxeId),
+      gliderId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.gliderId) ? 'glider_comet' : (cloud.equipped.gliderId || localSave.equipped.gliderId),
+      backblingId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.backblingId) ? 'back_wings_mini' : (cloud.equipped.backblingId || localSave.equipped.backblingId),
+      emoteId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.emoteId) ? 'emote_victory_wave' : (cloud.equipped.emoteId || localSave.equipped.emoteId),
+      wrapId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.wrapId) ? 'wrap_neon_violet' : (cloud.equipped.wrapId || localSave.equipped.wrapId),
       classId: (cloud.equipped.classId as PlayerSave['equipped']['classId']) || localSave.equipped.classId,
       custom: cloud.equipped.custom
         ? { ...(localSave.equipped.custom ?? {}), ...cloud.equipped.custom }
