@@ -37,12 +37,14 @@ import {
   X,
 } from 'lucide-react';
 import { ISLAND_POIS, RARITY_COLORS, WEAPON_MAP } from '../game/data';
+import { getBakedMinimapDataUrl } from '../game/threeUtils';
 import { ProMobileControls } from './ProMobileControls';
 import { t } from '../game/i18n';
 import {
   BuildMaterial,
   BuildPieceType,
   DevPanelConfig,
+  GameModeId,
   HudSnapshot,
   Language,
   MatchResultSummary,
@@ -115,144 +117,162 @@ const mapWorldPt = (x: number, z: number, size: number, span = 1140) => {
   };
 };
 
+const MAP_GRID_COLS = ['B', 'C', 'D', 'E', 'F', 'G', 'H'];
+const MAP_GRID_ROWS = ['J', 'K', 'L', 'M', 'N', 'O', 'P'];
+
 const StaticMapTerrain = React.memo(
-  ({ size, full, lang, span }: { size: number; full: boolean; lang: Language; span: number }) => {
+  ({
+    size,
+    full,
+    lang,
+    span,
+    modeId,
+  }: {
+    size: number;
+    full: boolean;
+    lang: Language;
+    span: number;
+    modeId: GameModeId;
+  }) => {
     const isMega = span >= 1000;
+    const bakedUrl = React.useMemo(() => getBakedMinimapDataUrl(modeId, span), [modeId, span]);
     const megaCityPt = mapWorldPt(198, -32, size, span);
-    const darkCitadelPt = mapWorldPt(-192, -168, size, span);
     const auroraPt = mapWorldPt(32, -228, size, span);
     const solarisPt = mapWorldPt(98, 212, size, span);
-    const royalPt = mapWorldPt(-222, 178, size, span);
     const emeraldPt = mapWorldPt(0, -395, size, span);
     const ironvalePt = mapWorldPt(-405, 16, size, span);
-    const coralPt = mapWorldPt(395, 255, size, span);
     const titanPt = mapWorldPt(235, 345, size, span);
     const bridgeStart = mapWorldPt(-118, 94, size, span);
     const bridgeEnd = mapWorldPt(-182, 146, size, span);
     const coralBrStart = mapWorldPt(292, 198, size, span);
     const coralBrEnd = mapWorldPt(355, 232, size, span);
     const peakPt = mapWorldPt(0, 0, size, span);
-    const lakePt = mapWorldPt(-12, -88, size, span);
-    const desertPt = mapWorldPt(0, 95, size, span);
     const ringRadiusPx = (154 / span) * size;
     const outerRingRadiusPx = (335 / span) * size;
 
     return (
       <>
-        {/* Continent Mass */}
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={isMega ? size * 0.415 : size * 0.40}
-          fill="#34562c"
-          stroke="#d4c096"
-          strokeWidth={full ? 4.5 : 2}
-        />
+        {bakedUrl ? (
+          <image href={bakedUrl} x={0} y={0} width={size} height={size} preserveAspectRatio="none" />
+        ) : (
+          <rect x={0} y={0} width={size} height={size} fill="#0a5380" />
+        )}
 
+        {/* Bermuda-inspired crisp white-concrete highways & connecting island bridges */}
         {isMega && (
           <>
-            {/* Strait Bays separating Royal Island & Coral Isles */}
-            <ellipse cx={royalPt.cx + size * 0.06} cy={royalPt.cy - size * 0.04} rx={size * 0.07} ry={size * 0.06} fill="#082f44" />
-            <ellipse cx={coralPt.cx - size * 0.06} cy={coralPt.cy - size * 0.04} rx={size * 0.07} ry={size * 0.055} fill="#082f44" />
-
-            {/* Detached Royal Island + Bridge */}
-            <circle cx={royalPt.cx} cy={royalPt.cy} r={size * 0.056} fill="#2e6f40" stroke="#e5d7b8" strokeWidth={full ? 3 : 1.5} />
-            <line
-              x1={bridgeStart.cx}
-              y1={bridgeStart.cy}
-              x2={bridgeEnd.cx}
-              y2={bridgeEnd.cy}
-              stroke="#facc15"
-              strokeWidth={full ? 3.5 : 1.8}
-              strokeLinecap="round"
-            />
-
-            {/* Detached Coral Isles Satellite + Trestle Bridge */}
-            <circle cx={coralPt.cx} cy={coralPt.cy} r={size * 0.062} fill="#2f7a49" stroke="#efe2c0" strokeWidth={full ? 3 : 1.5} />
-            <line
-              x1={coralBrStart.cx}
-              y1={coralBrStart.cy}
-              x2={coralBrEnd.cx}
-              y2={coralBrEnd.cy}
-              stroke="#38bdf8"
-              strokeWidth={full ? 3.2 : 1.6}
-              strokeLinecap="round"
-            />
-
-            {/* Outer Biomes: Emerald Woods, Ironvale Village, Titan Harbor */}
-            <circle cx={emeraldPt.cx} cy={emeraldPt.cy} r={size * 0.078} fill="#1f4226" />
-            <circle cx={ironvalePt.cx} cy={ironvalePt.cy} r={size * 0.058} fill="#57534e" stroke="#a8a29e" strokeWidth={1.2} />
-            <rect
-              x={titanPt.cx - size * 0.048}
-              y={titanPt.cy - size * 0.04}
-              width={size * 0.096}
-              height={size * 0.08}
-              rx={3}
-              fill="#334155"
-            />
-
-            {/* Mega World Biomes */}
-            <ellipse cx={auroraPt.cx} cy={auroraPt.cy} rx={size * 0.068} ry={size * 0.052} fill="#cbd5e1" opacity={0.9} />
-            <circle cx={auroraPt.cx} cy={auroraPt.cy} r={size * 0.016} fill="#38bdf8" />
-            <circle cx={darkCitadelPt.cx} cy={darkCitadelPt.cy} r={size * 0.06} fill="#1e1b26" stroke="#991b1b" strokeWidth={1.2} />
-            <ellipse cx={solarisPt.cx} cy={solarisPt.cy} rx={size * 0.062} ry={size * 0.05} fill="#c9945a" />
-            <rect
-              x={megaCityPt.cx - size * 0.046}
-              y={megaCityPt.cy - size * 0.046}
-              width={size * 0.092}
-              height={size * 0.092}
-              rx={3}
-              fill="#1b202b"
-              stroke="#22d3ee"
-              strokeWidth={1.1}
-            />
-
-            {/* Inner Biomes — Legendary PEAK Central High-Ground Plateau */}
-            <ellipse cx={desertPt.cx} cy={desertPt.cy} rx={size * 0.048} ry={size * 0.036} fill="#bfa06f" />
-            <circle cx={lakePt.cx} cy={lakePt.cy} r={size * 0.028} fill="#1b5e73" />
-            <circle
-              cx={peakPt.cx}
-              cy={peakPt.cy}
-              r={size * 0.056}
-              fill="#4d7c0f"
-              stroke="#78350f"
-              strokeWidth={full ? 2.2 : 1.1}
-            />
-            <circle
-              cx={peakPt.cx}
-              cy={peakPt.cy}
-              r={size * 0.032}
-              fill="#c2410c"
-              stroke="#facc15"
-              strokeWidth={full ? 2.0 : 1.2}
-            />
-
-            {/* Dual Ring Highways & Radial Expressways */}
             <circle
               cx={size / 2}
               cy={size / 2}
               r={ringRadiusPx}
               fill="none"
-              stroke="#64748b"
-              strokeWidth={full ? 1.8 : 1.0}
-              strokeDasharray="5 3"
-              opacity={0.75}
+              stroke="#eef2f6"
+              strokeWidth={full ? 2.8 : 1.4}
+              strokeOpacity={0.86}
             />
             <circle
               cx={size / 2}
               cy={size / 2}
               r={outerRingRadiusPx}
               fill="none"
-              stroke="#64748b"
-              strokeWidth={full ? 2.0 : 1.1}
-              strokeDasharray="6 3"
-              opacity={0.7}
+              stroke="#eef2f6"
+              strokeWidth={full ? 3.2 : 1.5}
+              strokeOpacity={0.8}
             />
-            <line x1={peakPt.cx} y1={peakPt.cy} x2={megaCityPt.cx} y2={megaCityPt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
-            <line x1={auroraPt.cx} y1={auroraPt.cy} x2={emeraldPt.cx} y2={emeraldPt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
-            <line x1={peakPt.cx} y1={peakPt.cy} x2={ironvalePt.cx} y2={ironvalePt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
-            <line x1={solarisPt.cx} y1={solarisPt.cy} x2={titanPt.cx} y2={titanPt.cy} stroke="#64748b" strokeWidth={full ? 1.8 : 1} opacity={0.75} />
+            {/* Radial expressways connecting Peak & outer landmarks */}
+            <g stroke="#e8edf2" strokeWidth={full ? 2.4 : 1.2} strokeOpacity={0.82} strokeLinecap="round">
+              <line x1={peakPt.cx} y1={peakPt.cy} x2={megaCityPt.cx} y2={megaCityPt.cy} />
+              <line x1={auroraPt.cx} y1={auroraPt.cy} x2={emeraldPt.cx} y2={emeraldPt.cy} />
+              <line x1={peakPt.cx} y1={peakPt.cy} x2={ironvalePt.cx} y2={ironvalePt.cy} />
+              <line x1={solarisPt.cx} y1={solarisPt.cy} x2={titanPt.cx} y2={titanPt.cy} />
+              <line x1={peakPt.cx} y1={peakPt.cy} x2={solarisPt.cx} y2={solarisPt.cy} />
+            </g>
+            {/* Iconic white coastal bridges linking Royal Island & Coral Isles */}
+            <line
+              x1={bridgeStart.cx}
+              y1={bridgeStart.cy}
+              x2={bridgeEnd.cx}
+              y2={bridgeEnd.cy}
+              stroke="#475569"
+              strokeWidth={full ? 6.0 : 3.2}
+              strokeLinecap="round"
+            />
+            <line
+              x1={bridgeStart.cx}
+              y1={bridgeStart.cy}
+              x2={bridgeEnd.cx}
+              y2={bridgeEnd.cy}
+              stroke="#fef08a"
+              strokeWidth={full ? 3.4 : 1.8}
+              strokeLinecap="round"
+            />
+            <line
+              x1={coralBrStart.cx}
+              y1={coralBrStart.cy}
+              x2={coralBrEnd.cx}
+              y2={coralBrEnd.cy}
+              stroke="#334155"
+              strokeWidth={full ? 6.0 : 3.2}
+              strokeLinecap="round"
+            />
+            <line
+              x1={coralBrStart.cx}
+              y1={coralBrStart.cy}
+              x2={coralBrEnd.cx}
+              y2={coralBrEnd.cy}
+              stroke="#ffffff"
+              strokeWidth={full ? 3.4 : 1.8}
+              strokeLinecap="round"
+            />
           </>
+        )}
+
+        {/* Tactical Grid Overlay (B-H / J-P) on Full Map */}
+        {full && (
+          <g pointerEvents="none">
+            {MAP_GRID_COLS.map((letter, idx) => {
+              const x = ((idx + 1) / (MAP_GRID_COLS.length + 1)) * size;
+              return (
+                <g key={letter}>
+                  <line x1={x} y1={0} x2={x} y2={size} stroke="rgba(255,255,255,0.16)" strokeWidth={1} />
+                  <text
+                    x={x}
+                    y={13}
+                    textAnchor="middle"
+                    fill="rgba(255,255,255,0.72)"
+                    fontSize={9}
+                    fontWeight="800"
+                    stroke="rgba(5,20,38,0.65)"
+                    strokeWidth={2}
+                    paintOrder="stroke"
+                  >
+                    {letter}
+                  </text>
+                </g>
+              );
+            })}
+            {MAP_GRID_ROWS.map((letter, idx) => {
+              const y = ((idx + 1) / (MAP_GRID_ROWS.length + 1)) * size;
+              return (
+                <g key={letter}>
+                  <line x1={0} y1={y} x2={size} y2={y} stroke="rgba(255,255,255,0.16)" strokeWidth={1} />
+                  <text
+                    x={10}
+                    y={y + 3}
+                    textAnchor="middle"
+                    fill="rgba(255,255,255,0.72)"
+                    fontSize={9}
+                    fontWeight="800"
+                    stroke="rgba(5,20,38,0.65)"
+                    strokeWidth={2}
+                    paintOrder="stroke"
+                  >
+                    {letter}
+                  </text>
+                </g>
+              );
+            })}
+          </g>
         )}
 
         {full &&
@@ -266,11 +286,11 @@ const StaticMapTerrain = React.memo(
                 x={p.cx}
                 y={p.cy}
                 textAnchor="middle"
-                fill={isPeak ? '#facc15' : '#f8fafc'}
-                stroke="#090d16"
-                strokeWidth={isPeak ? 3.2 : 2.5}
+                fill={isPeak ? '#fef08a' : '#ffffff'}
+                stroke="#071a2b"
+                strokeWidth={isPeak ? 3.5 : 2.8}
                 paintOrder="stroke"
-                fontSize={isPeak ? 10.5 : 8.5}
+                fontSize={isPeak ? 11 : 8.5}
                 fontWeight="900"
               >
                 {poi.name[lang]}
@@ -385,8 +405,8 @@ export const MatchHud: React.FC<MatchHudProps> = ({
     const nextR = (hud.nextStormRadius / hudMapSpan) * size;
 
     return (
-      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="bg-[#082f44] rounded-xl block">
-        <StaticMapTerrain size={size} full={full} lang={lang} span={hudMapSpan} />
+      <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} className="bg-[#0a5380] rounded-xl block">
+        <StaticMapTerrain size={size} full={full} lang={lang} span={hudMapSpan} modeId={hud.modeId} />
 
         {/* Storm Circle */}
         {hud.modeId !== 'training' &&

@@ -141,7 +141,11 @@ export interface CharacterCustomization {
     | 'naruto_normal'
     | 'naruto_sage'
     | 'naruto_kurama'
-    | 'naruto_baryon';
+    | 'naruto_baryon'
+    | 'white444_crimson'
+    | 'white444_violet'
+    | 'white444_toxic'
+    | 'white444_frost';
   hiphopShades?: boolean;
 }
 

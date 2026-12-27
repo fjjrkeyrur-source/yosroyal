@@ -136,7 +136,9 @@ export const PrimeAndGemsScreen: React.FC<PrimeAndGemsScreenProps> = ({
   }, [save.ownedCosmetics, snapshot?.unlockedCosmetics]);
 
   const filteredShop = useMemo(() => {
-    let list = catalog?.shopItems ? [...catalog.shopItems] : [];
+    let list = catalog?.shopItems
+      ? catalog.shopItems.filter((i) => !(i.slot === 'skin' && i.rarity === 'rare'))
+      : [];
     if (slotFilter !== 'all') list = list.filter((i) => i.slot === slotFilter);
     if (rarityFilter !== 'all') list = list.filter((i) => i.rarity === rarityFilter);
     if (primeOnly) list = list.filter((i) => Boolean(i.requiredPrimeTier));

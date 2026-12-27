@@ -133,6 +133,118 @@ export const PurchaseConfirmModal: React.FC<{
 };
 
 // ---------------------------------------------------------------------------
+// GOLDEN LOW-POLY CRYSTAL "CONGRATULATIONS" BANNER (MATCHES REFERENCE)
+// ---------------------------------------------------------------------------
+const RARE_SPLASH_TIERS = new Set<string>([
+  'rare',
+  'epic',
+  'legendary',
+  'mythic',
+  'evo',
+  'ultra_mythic',
+]);
+
+const CongratsCrystalBanner: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
+  <div
+    className={`relative w-full flex items-center justify-center overflow-visible ${
+      compact ? 'h-16 sm:h-[72px]' : 'h-24 sm:h-32 md:h-36'
+    }`}
+  >
+    {/* Full-width golden glow ribbon stretching edge-to-edge */}
+    <div
+      className={`absolute inset-x-0 ${compact ? 'h-12 sm:h-14' : 'h-20 sm:h-24 md:h-28'} ${
+        compact ? '' : 'animate-congrats-ribbon'
+      }`}
+      style={{
+        background:
+          'linear-gradient(90deg, rgba(161,98,7,0) 0%, rgba(217,119,6,0.52) 18%, rgba(245,158,11,0.72) 50%, rgba(217,119,6,0.52) 82%, rgba(161,98,7,0) 100%)',
+        borderTop: '2px solid rgba(254, 240, 138, 0.85)',
+        borderBottom: '2px solid rgba(254, 240, 138, 0.85)',
+        boxShadow: '0 0 38px rgba(245, 158, 11, 0.55)',
+      }}
+    />
+
+    {/* Diagonal shard glow behind center prism */}
+    {!compact && (
+      <svg
+        viewBox="0 0 800 220"
+        className="pointer-events-none absolute w-[680px] sm:w-[820px] max-w-[98vw] h-auto opacity-80"
+        aria-hidden="true"
+      >
+        <polygon points="390,10 315,110 355,110" fill="#facc15" fillOpacity="0.45" />
+        <polygon points="410,10 485,110 445,110" fill="#f59e0b" fillOpacity="0.38" />
+        <polygon points="240,195 360,112 315,112" fill="#f59e0b" fillOpacity="0.35" />
+        <polygon points="560,195 440,112 485,112" fill="#fbbf24" fillOpacity="0.35" />
+        <circle cx="290" cy="48" r="3" fill="#fef9c3" />
+        <circle cx="520" cy="54" r="2.5" fill="#fde047" />
+        <circle cx="430" cy="184" r="3" fill="#fef08a" />
+        <circle cx="330" cy="176" r="2" fill="#fef9c3" />
+        <circle cx="600" cy="145" r="2.5" fill="#fde047" />
+        <circle cx="205" cy="148" r="2.5" fill="#fef08a" />
+      </svg>
+    )}
+
+    {/* Center faceted low-poly golden trapezoid prism */}
+    <svg
+      viewBox="0 0 700 132"
+      preserveAspectRatio="none"
+      className={`relative z-10 ${
+        compact
+          ? 'w-[92%] max-w-[560px] h-14 sm:h-[62px]'
+          : 'w-[92vw] max-w-[780px] h-[88px] sm:h-[112px] md:h-[128px] animate-congrats-prism'
+      } drop-shadow-[0_4px_24px_rgba(245,158,11,0.75)]`}
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id="cgGoldEdge" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#fde047" />
+          <stop offset="50%" stopColor="#fef9c3" />
+          <stop offset="100%" stopColor="#fde047" />
+        </linearGradient>
+      </defs>
+      {/* Base trapezoid body */}
+      <polygon points="56,2 644,2 698,130 2,130" fill="#f59e0b" />
+      {/* Sharp low-poly crystal facets matching reference */}
+      <polygon points="56,2 195,2 130,78 2,130" fill="#facc15" />
+      <polygon points="56,2 130,78 38,68" fill="#fef08a" fillOpacity="0.65" />
+      <polygon points="130,78 2,130 175,130" fill="#ea580c" fillOpacity="0.58" />
+      <polygon points="195,2 130,78 265,98" fill="#fbbf24" />
+      <polygon points="195,2 350,2 265,98" fill="#f59e0b" />
+      <polygon points="130,78 265,98 175,130" fill="#facc15" />
+      <polygon points="350,2 440,86 265,98" fill="#fde047" fillOpacity="0.88" />
+      <polygon points="265,98 440,86 385,130 175,130" fill="#d97706" fillOpacity="0.72" />
+      <polygon points="350,2 515,2 440,86" fill="#fbbf24" />
+      <polygon points="515,2 590,74 440,86" fill="#f59e0b" />
+      <polygon points="440,86 590,74 545,130 385,130" fill="#facc15" />
+      <polygon points="515,2 644,2 590,74" fill="#fde047" />
+      <polygon points="644,2 698,130 590,74" fill="#ea580c" fillOpacity="0.72" />
+      <polygon points="590,74 698,130 545,130" fill="#fbbf24" />
+      {/* Subtle diagonal glass sheen highlight */}
+      <polygon points="180,2 238,2 182,130 132,130" fill="#ffffff" fillOpacity="0.16" />
+      {/* Crisp glowing top & bottom bevel lines */}
+      <line x1="56" y1="2" x2="644" y2="2" stroke="url(#cgGoldEdge)" strokeWidth="3.5" />
+      <line x1="2" y1="130" x2="698" y2="130" stroke="url(#cgGoldEdge)" strokeWidth="3.5" />
+    </svg>
+
+    {/* Crisp bold italic white CONGRATULATIONS lettering */}
+    <span
+      className={`absolute z-20 select-none font-display font-black uppercase text-white whitespace-nowrap ${
+        compact
+          ? 'text-2xl sm:text-3xl tracking-[0.08em] -skew-x-10'
+          : 'text-3xl sm:text-5xl md:text-[62px] tracking-[0.09em] animate-congrats-text'
+      }`}
+      style={{
+        textShadow:
+          '0 3px 0 rgba(180,83,9,0.75), 0 6px 20px rgba(120,53,15,0.65), 0 0 18px rgba(255,255,255,0.35)',
+        transform: 'skewX(-10deg)',
+      }}
+    >
+      CONGRATULATIONS
+    </span>
+  </div>
+);
+
+// ---------------------------------------------------------------------------
 // CONGRATULATIONS CELEBRATION MODAL (SINGLE & 10+1 GRID)
 // ---------------------------------------------------------------------------
 export const CongratulationsModal: React.FC<{
@@ -163,6 +275,15 @@ export const CongratulationsModal: React.FC<{
     const order = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, evo: 7, ultra_mythic: 8 };
     return (order[b.rarity] || 0) - (order[a.rarity] || 0);
   })[0];
+  const isRareOrHigher = Boolean(bestItem && RARE_SPLASH_TIERS.has(bestItem.rarity));
+  const [showSplash, setShowSplash] = useState(isRareOrHigher);
+
+  useEffect(() => {
+    if (!showSplash) return;
+    const id = window.setTimeout(() => setShowSplash(false), 1850);
+    return () => window.clearTimeout(id);
+  }, [showSplash]);
+
   const rMeta = RARITY_META[bestItem?.rarity || 'common'];
   const bestCosmetic = bestItem?.cosmeticId ? COSMETIC_MAP[bestItem.cosmeticId] : null;
   const equippableBest = results.find(
@@ -172,18 +293,39 @@ export const CongratulationsModal: React.FC<{
       !r.wasDuplicate,
   ) || results.find((r) => r.cosmeticId && ['skin', 'emote', 'glider', 'pickaxe', 'backbling', 'wrap'].includes(r.slot));
 
+  // STAGE 1: Dramatic Full-Width Golden Crystal "CONGRATULATIONS" Splash for Rare+ Wheel Drops
+  if (showSplash) {
+    return (
+      <button
+        type="button"
+        onClick={() => setShowSplash(false)}
+        aria-label="CONGRATULATIONS"
+        className="fixed inset-0 z-[85] bg-black/80 flex flex-col items-center justify-center p-0 cursor-pointer border-0"
+      >
+        <CongratsCrystalBanner />
+        <div
+          className="mt-6 text-xs sm:text-sm font-black tracking-[0.2em] uppercase"
+          style={{ color: rMeta.color, textShadow: `0 0 14px ${rMeta.glow}` }}
+        >
+          {rMeta[lang]} · {bestItem?.rewardName[lang]}
+        </div>
+        <div className="mt-3 text-[11px] font-semibold text-amber-200/75">
+          {lang === 'ar' ? 'اضغط للمتابعة' : 'Tap to continue'}
+        </div>
+      </button>
+    );
+  }
+
   return (
     <div className="fixed inset-0 z-[80] bg-black/85 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
       <div
         className="w-full max-w-4xl rounded-3xl overflow-hidden border border-amber-400/50 bg-[#080f0d] relative"
         style={{ boxShadow: `0 0 80px ${rMeta.glow}` }}
       >
-        {/* Top Glowing Header Banner */}
-        <div className="relative py-5 px-6 text-center bg-gradient-to-b from-amber-500/20 via-emerald-500/10 to-transparent border-b border-amber-400/30">
-          <div className="text-3xl sm:text-4xl font-display font-black tracking-widest text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-emerald-300">
-            {lang === 'ar' ? 'مبروك! CONGRATULATIONS' : 'CONGRATULATIONS'}
-          </div>
-          <div className="mt-1 text-xs font-bold text-emerald-200/90 flex items-center justify-center gap-3">
+        {/* Top Golden Crystal Banner Header */}
+        <div className="relative pt-4 pb-3 text-center bg-gradient-to-b from-amber-500/20 via-amber-500/5 to-transparent border-b border-amber-400/30">
+          <CongratsCrystalBanner compact />
+          <div className="mt-2 text-xs font-bold text-amber-200/95 flex items-center justify-center gap-3">
             <span>{isMulti ? (lang === 'ar' ? `${results.length} جوائز` : `${results.length} REWARDS`) : rMeta[lang]}</span>
             {totalTokensEarned > 0 && (
               <>

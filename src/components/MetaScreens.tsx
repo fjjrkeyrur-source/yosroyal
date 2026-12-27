@@ -26,6 +26,7 @@ import { PRIME_TIER_STYLE, type PlayerEconomySnapshot } from '../game/primeApi';
 import { squadClient, SquadClientState } from '../game/squadClient';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
+import { RankBadge } from './RankBadge';
 import { exportSaveToCode, importSaveFromCode } from '../game/saveStore';
 import { GameModeId, GameSettings, PlayerSave } from '../game/types';
 
@@ -65,7 +66,7 @@ export const RankedScreen: React.FC<{
       <div className="pointer-events-auto flex-1 max-w-6xl w-full mx-auto rounded-2xl yos-panel-strong flex flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4 border-b border-purple-300/20">
           <div className="flex items-center gap-3">
-            <Trophy className="w-6 h-6" style={{ color: currentRank.color }} />
+            <RankBadge rank={currentRank.id} points={save.rankPoints} size={46} />
             <div>
               <h2 className="font-extrabold text-xl text-white flex flex-wrap items-center gap-1.5">
                 <span>{t(lang, 'navRanked')} —</span>
@@ -140,6 +141,7 @@ export const RankedScreen: React.FC<{
                         : 'bg-[#1d083b] border-white/10'
                   }`}
                 >
+                  <RankBadge rank={tier.id} size={42} className="mx-auto mb-1" />
                   <div className="font-extrabold text-xs inline-flex items-center justify-center gap-1" style={{ color: tier.color }}>
                     <span>{tier.name[lang]}</span>
                     {isGrandmaster && active && (
@@ -200,7 +202,8 @@ export const RankedScreen: React.FC<{
                           </span>
                         </td>
                         <td className="py-2.5 px-3 font-bold" style={{ color: tier.color }}>
-                          <span className="inline-flex items-center gap-1">
+                          <span className="inline-flex items-center gap-1.5">
+                            <RankBadge rank={r.rank} points={r.points} size={22} />
                             <span>{tier.name[lang]}</span>
                             {r.rank === 'grandmaster' && (
                               <span className="inline-flex items-center gap-0.5 text-amber-300 font-num font-black">
@@ -974,9 +977,13 @@ export const ProfileScreen: React.FC<{
                   </span>
                 )}
               </div>
-              <p className="text-xs text-purple-200/80 flex flex-wrap items-center gap-1">
+              <p className="text-xs text-purple-200/80 flex flex-wrap items-center gap-1.5">
                 <span>
-                  {t(lang, 'level')} {save.level} · {save.xp}/{nextXp} XP · {rank.name[lang]}
+                  {t(lang, 'level')} {save.level} · {save.xp}/{nextXp} XP ·
+                </span>
+                <RankBadge rank={rank.id} points={save.rankPoints} size={20} />
+                <span style={{ color: rank.color }} className="font-bold">
+                  {rank.name[lang]}
                 </span>
                 {rank.id === 'grandmaster' && (
                   <span className="inline-flex items-center gap-0.5 text-amber-300 font-num font-black">

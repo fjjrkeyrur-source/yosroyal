@@ -147,12 +147,39 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
-// Classic deterministic mega-island heightfield (preserves all classic POIs inside r <= 125 & expands 4.4x around them)
+function hash2(ix: number, iz: number): number {
+  const n = Math.sin(ix * 127.1 + iz * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function vnoise2(x: number, z: number): number {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uz = fz * fz * (3 - 2 * fz);
+  const a = hash2(ix, iz);
+  const b = hash2(ix + 1, iz);
+  const c = hash2(ix, iz + 1);
+  const d = hash2(ix + 1, iz + 1);
+  return a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz;
+}
+
+function fbm2(x: number, z: number): number {
+  return (
+    vnoise2(x, z) * 0.54 +
+    vnoise2(x * 2.03 + 17.1, z * 2.03 - 9.4) * 0.30 +
+    vnoise2(x * 4.11 - 5.7, z * 4.11 + 21.3) * 0.16
+  );
+}
+
+// Classic deterministic mega-island heightfield (preserves all classic POIs & bridges while enriching coastline, beaches & tropical hill relief)
 function classicGroundHeightAt(x: number, z: number): number {
   const dist = Math.hypot(x, z);
   const ang = Math.atan2(z, x);
 
-  // Inner flat center for classic NEON CITY (0, 0)
+  // Inner flat center for classic NEON CITY / PEAK approaches
   const flatCenter = Math.max(0, Math.min(1, (dist - 36) / 38));
 
   // Classic inner rolling waves + Star Lake + NW Ridge + South Desert
@@ -173,39 +200,47 @@ function classicGroundHeightAt(x: number, z: number): number {
   const duneDist = Math.hypot(x, z - 95);
   const duneWave = duneDist < 48 ? Math.sin(x * 0.12) * 1.4 + (1 - duneDist / 48) * 2.5 : 0;
 
-  // Expanded 8.0 mega-continent coastline (445m–488m radius), carving scenic bays toward Royal Island & Coral Isles
+  // Natural Bermuda-inspired mega-island coastline with sandy coves, lagoons & scenic peninsulas
+  const coastNoise = (fbm2(Math.cos(ang) * 2.6 + 5.2, Math.sin(ang) * 2.6 + 8.4) - 0.5) * 34;
   const coastRipple =
     Math.sin(ang * 3 + 0.6) * 18 +
     Math.cos(ang * 5 - 1.1) * 13 +
-    Math.sin(ang * 8) * 7;
+    Math.sin(ang * 8) * 7 +
+    coastNoise;
   const swStraitAngleDiff = Math.atan2(Math.sin(ang - 2.46), Math.cos(ang - 2.46));
-  const straitCarve = Math.exp(-(swStraitAngleDiff * swStraitAngleDiff) / 0.14) * 168;
+  const straitCarve = Math.exp(-(swStraitAngleDiff * swStraitAngleDiff) / 0.145) * 172;
   const seBayDiff = Math.atan2(Math.sin(ang - 0.56), Math.cos(ang - 0.56));
-  const seCarve = Math.exp(-(seBayDiff * seBayDiff) / 0.11) * 145;
-  const mainCoastR = 458 + coastRipple - straitCarve - seCarve;
+  const seCarve = Math.exp(-(seBayDiff * seBayDiff) / 0.115) * 148;
+  // Subtle northern inlet cove (reminiscent of Shipyard/Riverside canal mouth)
+  const nCoveDiff = Math.atan2(Math.sin(ang + 1.42), Math.cos(ang + 1.42));
+  const nCoveCarve = Math.exp(-(nCoveDiff * nCoveDiff) / 0.016) * 44;
+  const mainCoastR = 460 + coastRipple - straitCarve - seCarve - nCoveCarve;
 
-  const mainLandMask = 1 - smoothstep(mainCoastR - 46, mainCoastR + 18, dist);
+  // Broader gentle shallow sandbar shelf (-58..+24) for gorgeous crystal-turquoise beaches
+  const mainLandMask = 1 - smoothstep(mainCoastR - 54, mainCoastR + 22, dist);
 
-  // Outer multi-octave terrain character (keeps inner r < 245 intact!)
+  // Outer multi-octave natural terrain character
   const outerBlend = smoothstep(115, 165, dist);
   const farValleyBlend = smoothstep(255, 345, dist);
+  const organicDetail = (fbm2(x * 0.013 + 3.1, z * 0.013 - 2.4) - 0.5) * 4.4;
   const outerWaves =
-    Math.sin(x * 0.022) * Math.cos(z * 0.024) * 7.5 +
-    Math.sin(x * 0.052 - z * 0.041) * 2.8 +
-    (Math.sin(x * 0.014 + z * 0.016) * 8.5 + Math.cos(x * 0.031 - z * 0.027) * 3.4) * farValleyBlend;
+    Math.sin(x * 0.022) * Math.cos(z * 0.024) * 7.2 +
+    Math.sin(x * 0.052 - z * 0.041) * 2.5 +
+    organicDetail +
+    (Math.sin(x * 0.014 + z * 0.016) * 8.2 + Math.cos(x * 0.031 - z * 0.027) * 3.2) * farValleyBlend;
 
-  let h = 0.6 + (ridge * flatCenter + peak + duneWave) * (1 - smoothstep(195, 490, dist) * 0.25) + lakeDip;
+  let h = 0.75 + (ridge * flatCenter + peak + duneWave) * (1 - smoothstep(195, 490, dist) * 0.25) + lakeDip;
   h += outerWaves * outerBlend;
 
-  // LEGENDARY PEAK (0, 0) — Elevated Free Fire high-ground plateau commanding the central island
-  if (dist < 68) {
-    const peakPlateau = 1 - smoothstep(30, 64, dist);
+  // LEGENDARY PEAK (0, 0) — Elevated Free Fire Bermuda-style central plateau with sweeping grassy slopes
+  if (dist < 72) {
+    const peakPlateau = 1 - smoothstep(30, 68, dist);
     const plateauH = 13.8 + Math.sin(x * 0.08) * Math.cos(z * 0.08) * 0.35;
     h = h * (1 - peakPlateau) + plateauH * peakPlateau;
   }
 
-  // Submerge mainland past coastline
-  h = h * mainLandMask + (1 - mainLandMask) * -6.6;
+  // Submerge mainland past coastline with bright sandy underwater shelf
+  h = h * mainLandMask + (1 - mainLandMask) * -6.4;
 
   // 1. MEGA CITY (198, -32) — Engineered level coastal metropolis plateau
   const megaCityDist = Math.hypot(x - 198, z + 32);
@@ -246,21 +281,22 @@ function classicGroundHeightAt(x: number, z: number): number {
     h = h * (1 - desertMask) + canyonH * desertMask;
   }
 
-  // 5. ROYAL ISLAND (-222, 178) — Detached luxury resort island across the Royal Strait
+  // 5. ROYAL ISLAND (-222, 178) — Detached tropical resort island across the turquoise Royal Strait
   const royalDist = Math.hypot(x + 222, z - 178);
-  if (royalDist < 76) {
-    const islandShape = 58 + Math.sin(Math.atan2(z - 178, x + 222) * 4) * 4.5;
-    const royalMask = 1 - smoothstep(islandShape - 18, islandShape + 8, royalDist);
-    const royalH = 2.1 + Math.sin(x * 0.08) * Math.cos(z * 0.08) * 0.45 * smoothstep(26, 44, royalDist);
-    h = Math.max(h, -6.2 * (1 - royalMask) + royalH * royalMask);
+  if (royalDist < 84) {
+    const rAng = Math.atan2(z - 178, x + 222);
+    const islandShape = 60 + Math.sin(rAng * 4) * 5.2 + Math.cos(rAng * 3 + 0.9) * 3.5;
+    const royalMask = 1 - smoothstep(islandShape - 20, islandShape + 10, royalDist);
+    const royalH = 2.2 + Math.sin(x * 0.08) * Math.cos(z * 0.08) * 0.5 * smoothstep(26, 44, royalDist);
+    h = Math.max(h, -6.0 * (1 - royalMask) + royalH * royalMask);
   }
 
-  // 6. EMERALD WOODS (0, -395) — Giant woodland basin & forest river ridge
+  // 6. EMERALD WOODS (0, -395) — Giant sunlit woodland basin & forest river ridge
   const emeraldDist = Math.hypot(x, z + 395);
   if (emeraldDist < 95) {
     const emMask = 1 - smoothstep(64, 95, emeraldDist);
-    const forestRolling = 3.2 + Math.sin(x * 0.045) * Math.cos(z * 0.045) * 3.6;
-    const streamDip = Math.exp(-Math.pow((x - 12) / 13, 2)) * 2.4;
+    const forestRolling = 3.2 + Math.sin(x * 0.045) * Math.cos(z * 0.045) * 3.4;
+    const streamDip = Math.exp(-Math.pow((x - 12) / 13, 2)) * 2.6;
     h = h * (1 - emMask) + (forestRolling - streamDip) * emMask;
   }
 
@@ -279,34 +315,44 @@ function classicGroundHeightAt(x: number, z: number): number {
     h = h * (1 - tFlat) + 1.8 * tFlat;
   }
 
-  // 9. CORAL ISLES (395, 255) — Satellite tropical coral island across the SE lagoon
-  const coralDist = Math.hypot(x - 395, z - 255);
-  if (coralDist < 88) {
-    const shape = 64 + Math.sin(Math.atan2(z - 255, x - 395) * 5) * 6.0;
-    const cMask = 1 - smoothstep(shape - 20, shape + 10, coralDist);
-    const ch = 2.4 + Math.sin(x * 0.07) * Math.cos(z * 0.07) * 1.4;
-    h = Math.max(h, -6.4 * (1 - cMask) + ch * cMask);
+  // 9. CORAL ISLES (395, 255) — Elongated crescent Sentosa-inspired tropical coral island across SE lagoon
+  const coralDist = Math.hypot((x - 395) * 0.92, (z - 255) * 1.08);
+  if (coralDist < 94) {
+    const cAng = Math.atan2(z - 255, x - 395);
+    const shape = 67 + Math.sin(cAng * 5) * 6.2 + Math.cos(cAng * 2 - 0.7) * 8.5;
+    const cMask = 1 - smoothstep(shape - 22, shape + 11, coralDist);
+    const ch = 2.45 + Math.sin(x * 0.07) * Math.cos(z * 0.07) * 1.35;
+    h = Math.max(h, -6.2 * (1 - cMask) + ch * cMask);
   }
 
   // 10. NORTHERN SATELLITE ISLE (-345, -355) — Misty northern pine outpost isle
   const northIsleDist = Math.hypot(x + 345, z + 355);
-  if (northIsleDist < 74) {
-    const nShape = 54 + Math.cos(Math.atan2(z + 355, x + 345) * 4) * 5;
-    const nMask = 1 - smoothstep(nShape - 18, nShape + 8, northIsleDist);
+  if (northIsleDist < 76) {
+    const nShape = 55 + Math.cos(Math.atan2(z + 355, x + 345) * 4) * 5.2;
+    const nMask = 1 - smoothstep(nShape - 19, nShape + 9, northIsleDist);
     const nh = 3.2 + (nShape - northIsleDist) * 0.08;
-    h = Math.max(h, -6.4 * (1 - nMask) + nh * nMask);
+    h = Math.max(h, -6.2 * (1 - nMask) + nh * nMask);
+  }
+
+  // 11. Scenic northern lagoon sandbar islet (72, -492) echoing Bermuda's iconic tiny north islet
+  const miniNorthDist = Math.hypot(x - 72, z + 492);
+  if (miniNorthDist < 40) {
+    const mnShape = 24 + Math.sin(Math.atan2(z + 492, x - 72) * 3) * 4;
+    const mnMask = 1 - smoothstep(mnShape - 10, mnShape + 6, miniNorthDist);
+    const mnh = 2.8 + (1 - miniNorthDist / 36) * 2.4;
+    h = Math.max(h, -6.2 * (1 - mnMask) + mnh * mnMask);
   }
 
   // Gentle highway grading along Inner Ring Road (r ≈ 154) & Outer Expressway Ring (r ≈ 335)
   const ringDist = Math.abs(dist - 154);
-  if (ringDist < 9 && h > 0.2) {
-    const roadGrade = 1 - smoothstep(3.5, 9, ringDist);
-    h = h * (1 - roadGrade * 0.65) + 1.8 * (roadGrade * 0.65);
+  if (ringDist < 10 && h > 0.2) {
+    const roadGrade = 1 - smoothstep(3.8, 10, ringDist);
+    h = h * (1 - roadGrade * 0.72) + 1.8 * (roadGrade * 0.72);
   }
   const outerRingDist = Math.abs(dist - 335);
-  if (outerRingDist < 10 && h > 0.2) {
-    const oGrade = 1 - smoothstep(4.0, 10, outerRingDist);
-    h = h * (1 - oGrade * 0.65) + 2.4 * (oGrade * 0.65);
+  if (outerRingDist < 11 && h > 0.2) {
+    const oGrade = 1 - smoothstep(4.2, 11, outerRingDist);
+    h = h * (1 - oGrade * 0.72) + 2.4 * (oGrade * 0.72);
   }
 
   return h;
@@ -320,88 +366,189 @@ export function groundHeightAt(x: number, z: number): number {
   return classicGroundHeightAt(x, z);
 }
 
+const _cA = new THREE.Color();
+const _cB = new THREE.Color();
+const _cRock = new THREE.Color('#8e8577');
+const _cSandWet = new THREE.Color('#c8b68c');
+const _cSandDry = new THREE.Color('#e8d9b0');
+const _cSandShelf = new THREE.Color('#a8d8d4');
+const _cSeabed = new THREE.Color('#1f566e');
+const _cGrassMeadow = new THREE.Color('#6ea048');
+const _cGrassSunlit = new THREE.Color('#8ab054');
+const _cGrassForest = new THREE.Color('#3f7035');
+const _cGrassDry = new THREE.Color('#b6a56d');
+
 function classicGetZoneColor(x: number, z: number, h: number): THREE.Color {
   const c = new THREE.Color();
-  if (h < -0.45) return c.set('#b8a482'); // wet coastal sand & golden resort shoreline
 
-  // LEGENDARY PEAK (0, 0) — Terracotta courtyards, cobblestone paths, manicured lawns & mountain slopes
+  // Underwater bathymetry seabed — bright sunlit aqua sandbars fading smoothly to deep sea
+  if (h < -0.55) {
+    const shallowT = smoothstep(-5.8, -0.55, h);
+    c.copy(_cSeabed).lerp(_cSandShelf, shallowT * 0.65).lerp(_cSandWet, smoothstep(-2.4, -0.55, h));
+    return c;
+  }
+
+  // Natural multi-scale noise for organic biome/meadow variation (zero harsh circle edges!)
+  const nMacro = fbm2(x * 0.012 + 4.3, z * 0.012 - 7.1);
+  const nMicro = fbm2(x * 0.055 - 1.9, z * 0.055 + 3.7);
   const peakCenterDist = Math.hypot(x, z);
-  if (peakCenterDist < 64) {
-    if (peakCenterDist < 16) {
-      // Mansion front courtyard & fountain plaza (terracotta paving with warm stone patterns)
+
+  // Base sunlit tropical Bermuda meadow palette (bright sage-emerald + sunlit lime + warm dirt paths + rich forest groves)
+  c.copy(_cGrassMeadow);
+  c.lerp(_cGrassSunlit, smoothstep(0.36, 0.78, nMacro));
+  c.lerp(_cGrassForest, smoothstep(0.55, 0.85, nMicro * (z < -60 ? 1.15 : 0.78)));
+  c.lerp(_cGrassDry, smoothstep(0.62, 0.92, fbm2(x * 0.02 + 12.0, z * 0.02 + 5.0)) * 0.42);
+
+  // Soft warm sandy road shoulders along Inner Ring (r=154) & Outer Expressway (r=335)
+  const ringShoulder = Math.min(Math.abs(peakCenterDist - 154), Math.abs(peakCenterDist - 335));
+  if (ringShoulder < 10.5 && h > 0.8) {
+    c.lerp(_cA.set('#c6ba98'), (1 - smoothstep(4.2, 10.5, ringShoulder)) * 0.58);
+  }
+
+  // Coastal & Lagoon Beaches — warm cream-gold tropical sand hugging shoreline smoothly
+  const beachT = 1 - smoothstep(0.0, 2.35 + (nMacro - 0.5) * 1.1, h);
+  if (beachT > 0.01) {
+    const sandCol = _cA.copy(_cSandWet).lerp(_cSandDry, smoothstep(-0.3, 1.3, h));
+    c.lerp(sandCol, beachT * 0.96);
+  }
+
+  // Compute local terrain slope using central height differences for crisp cliff rock strata
+  const eps = 3.2;
+  const dhx = (classicGroundHeightAt(x + eps, z) - classicGroundHeightAt(x - eps, z)) / (eps * 2);
+  const dhz = (classicGroundHeightAt(x, z + eps) - classicGroundHeightAt(x, z - eps)) / (eps * 2);
+  const slope = Math.hypot(dhx, dhz);
+
+  // Warm sunlit cliff rock / granite blending on steep slopes (never stretched grass!)
+  const rockMask = smoothstep(0.24, 0.56, slope);
+  if (rockMask > 0.01) {
+    const strata = 0.86 + Math.sin(h * 1.35 + nMacro * 3.0) * 0.14;
+    _cA.copy(_cRock).multiplyScalar(strata);
+    if (h > 11.5) _cA.lerp(_cB.set('#b8bec7'), 0.45);
+    c.lerp(_cA, rockMask * 0.88);
+  }
+
+  // LEGENDARY PEAK (0, 0) — Bright sunlit Bermuda hilltop lawn, warm cobblestone/terracotta courtyard & dirt hillside tracks
+  if (peakCenterDist < 68) {
+    const pEdge = 1 - smoothstep(50, 68, peakCenterDist);
+    let pCol = _cA.set('#7eae4f').lerp(_cB.set('#96bf63'), nMicro * 0.65);
+    if (peakCenterDist < 17) {
       const checker = (Math.floor(x * 0.7) + Math.floor(z * 0.7)) % 2 === 0;
-      return c.set(checker ? '#c2410c' : '#9a3412');
+      pCol = _cA.set(checker ? '#d47c46' : '#bd6738');
+    } else if (peakCenterDist < 38) {
+      const isRoadWay = (Math.abs(x) < 4.4 && z > -18 && z < 32) || (Math.abs(z - 16) < 4.0 && x > -28 && x < 28);
+      if (isRoadWay) pCol = _cA.set('#b8bec4');
+      else pCol = _cA.set('#84b553').lerp(_cB.set('#a8ba75'), smoothstep(0.55, 0.88, nMacro) * 0.55);
+    } else {
+      const trailMask = smoothstep(0.32, 0.55, Math.abs(Math.sin(Math.atan2(z, x) * 3.0 + nMacro * 1.2)));
+      pCol = _cA.set('#629140').lerp(_cB.set('#a5966a'), (1 - trailMask) * 0.45);
+      pCol.lerp(_cRock, smoothstep(0.28, 0.55, slope) * 0.68);
     }
-    if (peakCenterDist < 36) {
-      // Main plateau grounds: cobblestone driveway corridors and lush Bermuda lawn
-      const isRoadWay = (Math.abs(x) < 4.2 && z > -18 && z < 32) || (Math.abs(z - 16) < 3.8 && x > -28 && x < 28);
-      if (isRoadWay) return c.set('#64748b'); // stone paved driveway
-      return c.set('#4d7c0f'); // vibrant hilltop grass
-    }
-    // Hillside slopes descending from the plateau
-    const slopeNoise = Math.sin(x * 0.15) * Math.cos(z * 0.15);
-    if (slopeNoise > 0.45) return c.set('#78350f'); // exposed rocky reddish earth
-    return c.set('#365314'); // rugged slope turf
+    c.lerp(pCol, pEdge);
   }
 
-  // Mega City (198, -32) — Sleek futuristic slate/obsidian metropolis
+  // Mega City (198, -32) — Crisp modern sunlit light-slate concrete metropolis
   const megaDist = Math.hypot(x - 198, z + 32);
-  if (megaDist < 56) {
-    const checker = ((Math.floor((x + 400) / 14) + Math.floor((z + 400) / 14)) % 2 === 0);
-    return c.set(checker ? '#242a36' : '#1b202b');
+  if (megaDist < 62) {
+    const mMask = 1 - smoothstep(48, 62, megaDist);
+    const checker = (Math.floor((x + 400) / 14) + Math.floor((z + 400) / 14)) % 2 === 0;
+    c.lerp(_cA.set(checker ? '#525b68' : '#3f4754'), mMask);
   }
 
-  // Royal Island (-222, 178) — Emerald resort turf & travertine marble plaza
+  // Royal Island (-222, 178) — Bright Rim Nam / resort emerald grass, travertine plaza & white sand
   const royalDist = Math.hypot(x + 222, z - 178);
-  if (royalDist < 62) {
-    if (royalDist < 22) return c.set('#d8cfc0'); // royal marble plaza
-    if (h < 0.8) return c.set('#dfd1b2'); // white luxury beach sand
-    return c.set('#2e6f40'); // lush tropical resort grass
+  if (royalDist < 70) {
+    const rMask = 1 - smoothstep(54, 70, royalDist);
+    const rCol =
+      royalDist < 22
+        ? _cA.set('#ede4d3')
+        : h < 1.35
+          ? _cA.set('#f1e6c6')
+          : _cA.set('#4c9a55').lerp(_cB.set('#73b55e'), nMicro * 0.5);
+    c.lerp(rCol, rMask);
   }
 
-  // Dark Citadel (-192, -168) — Volcanic obsidian & glowing ember fissures
+  // Dark Citadel (-192, -168) — Volcanic obsidian & glowing ember fissures with smooth edge blend
   const darkDist = Math.hypot(x + 192, z + 168);
-  if (darkDist < 64) {
+  if (darkDist < 70) {
+    const dMask = 1 - smoothstep(46, 70, darkDist);
     const fissure = Math.sin(x * 0.25 + z * 0.18) * Math.cos(x * 0.14 - z * 0.27);
-    if (fissure > 0.78 && darkDist > 18) return c.set('#991b1b'); // glowing volcanic fissure seam
-    if (h > 11) return c.set('#29252c'); // jagged dark basalt spire slope
-    return c.set('#1c1922'); // obsidian volcanic ground
+    const dCol =
+      fissure > 0.78 && darkDist > 18
+        ? _cA.set('#b91c1c')
+        : h > 11
+          ? _cA.set('#3f3a47')
+          : _cA.set('#2c2836');
+    c.lerp(dCol, dMask);
   }
 
-  // Aurora Glacier (32, -228) — Ice, snowfields, and frozen lake
+  // Aurora Glacier (32, -228) — Crisp bright snowfields & glacial turquoise ice basin
   const auroraDist = Math.hypot(x - 32, z + 228);
-  if (auroraDist < 68) {
-    if (auroraDist < 16) return c.set('#7dd3fc'); // glacial ice sheet
-    if (h > 6.5) return c.set('#e2e8f0'); // deep alpine snow
-    return c.set('#94a3b8'); // frost rock & permafrost
+  if (auroraDist < 72) {
+    const aMask = 1 - smoothstep(48, 72, auroraDist);
+    const aCol =
+      auroraDist < 16
+        ? _cA.set('#7dd3fc')
+        : h > 6.2
+          ? _cA.set('#f1f5f9')
+          : _cA.set('#b4c2d1');
+    c.lerp(aCol, aMask);
   }
 
-  // Solaris Canyon (98, 212) — Red-rock sandstone & desert oasis
+  // Solaris Canyon (98, 212) — Warm sunlit sandstone canyon, terracotta mesas & emerald oasis
   const solarDist = Math.hypot(x - 98, z - 212);
-  if (solarDist < 66) {
-    if (solarDist < 10) return c.set('#0f766e'); // oasis emerald bank
-    if (h > 6.5) return c.set('#9a3412'); // canyon red sandstone cliff
-    return c.set('#c9945a'); // warm desert canyon sand
+  if (solarDist < 72) {
+    const sMask = 1 - smoothstep(48, 72, solarDist);
+    const sCol =
+      solarDist < 11
+        ? _cA.set('#14998b')
+        : h > 6.2
+          ? _cA.set('#c26836')
+          : _cA.set('#dfb070');
+    c.lerp(sCol, sMask);
   }
 
-  // Mega Nature 8.0 Outer Biomes
-  if (Math.hypot(x, z + 395) < 92) return c.set('#234229'); // Emerald Woods deep redwood moss floor
-  if (Math.hypot(x + 405, z - 16) < 62) return c.set(Math.hypot(x + 405, z - 16) < 26 ? '#57534e' : '#4a613a'); // Ironvale Village stone & pasture
-  if (Math.hypot(x - 395, z - 255) < 76) return c.set(h < 1.1 ? '#efe2c0' : '#2f7a49'); // Coral Isles white beach & jungle
-  if (Math.hypot(x - 235, z - 345) < 62) return c.set('#374151'); // Titan Harbor tarmac
+  // Outer 8.0 Biomes — Smoothly blended sunlit natural regions
+  const emeraldDist = Math.hypot(x, z + 395);
+  if (emeraldDist < 102) {
+    const eMask = 1 - smoothstep(70, 102, emeraldDist);
+    c.lerp(_cA.set('#3d753b').lerp(_cB.set('#5a9144'), nMicro * 0.6), eMask * 0.9);
+  }
+  const ironDist = Math.hypot(x + 405, z - 16);
+  if (ironDist < 72) {
+    const iMask = 1 - smoothstep(46, 72, ironDist);
+    c.lerp(ironDist < 26 ? _cA.set('#8c867c') : _cA.set('#7a9454'), iMask);
+  }
+  const coralDist = Math.hypot(x - 395, z - 255);
+  if (coralDist < 84) {
+    const coMask = 1 - smoothstep(64, 84, coralDist);
+    c.lerp(h < 1.65 ? _cA.set('#f5ebd0') : _cA.set('#4c9e57').lerp(_cB.set('#7bc260'), nMicro * 0.55), coMask);
+  }
+  const titanDist = Math.hypot(x - 235, z - 345);
+  if (titanDist < 68) {
+    const tMask = 1 - smoothstep(46, 68, titanDist);
+    c.lerp(_cA.set('#66707c'), tMask);
+  }
 
-  // Classic Inner Biomes preserved!
-  if (z > 62 && Math.abs(x) < 62) return c.set('#bfa06f'); // Storm Valley desert dunes
-  if (x < -55 && x > -135 && z > 35 && z < 115) return c.set('#4a5058'); // Royal Outpost tarmac
-  if (x > 50 && x < 130 && z > 35 && z < 115) return c.set('#4b453f'); // Lost Harbor foundry soil
-  if (h > 13.5) return c.set('#c4ccd6'); // high alpine rock & snow dusting
-  if (h > 7.5) return c.set('#59606a'); // weathered granite slope
-  if (x > 30 && z < -20 && peakCenterDist < 145) return c.set('#2c4429'); // Deep pine ridge floor
+  // Inner classic biomes smoothly blended
+  if (z > 62 && Math.abs(x) < 62) {
+    const desertM = (1 - smoothstep(40, 62, Math.abs(x))) * smoothstep(62, 82, z) * (1 - smoothstep(130, 152, z));
+    c.lerp(_cA.set('#dcc088'), desertM * 0.85);
+  }
+  if (x < -52 && x > -138 && z > 32 && z < 118) {
+    const outM =
+      smoothstep(-138, -120, x) * (1 - smoothstep(-68, -52, x)) * smoothstep(32, 46, z) * (1 - smoothstep(102, 118, z));
+    c.lerp(_cA.set('#8e949c'), outM * 0.65);
+  }
+  if (x > 48 && x < 132 && z > 32 && z < 118) {
+    const harM =
+      smoothstep(48, 62, x) * (1 - smoothstep(116, 132, x)) * smoothstep(32, 46, z) * (1 - smoothstep(102, 118, z));
+    c.lerp(_cA.set('#8d7c66'), harM * 0.65);
+  }
 
-  // Temperate meadows, rural pastures & outer forest micro-variation
-  const patch = Math.sin(x * 0.11) * Math.cos(z * 0.11) * 0.045;
-  c.set(z < -110 ? '#2b4a2f' : z > 180 ? '#5c6b3a' : '#3d582e');
-  c.offsetHSL(patch * 0.22, 0, patch);
+  // Subtle sunlit elevation lift on ridges & cool shade in low valleys
+  if (h > 14.5) c.lerp(_cA.set('#d4dce6'), smoothstep(14.5, 21.0, h) * 0.48);
+  const microShade = (nMicro - 0.5) * 0.06;
+  c.offsetHSL(microShade * 0.14, 0, microShade);
   return c;
 }
 
@@ -614,51 +761,83 @@ export function createAsphaltTexture(withMarkings = false): PbrTextureSet {
   bumpCanvas.height = size;
   const bCtx = bumpCanvas.getContext('2d')!;
 
-  ctx.fillStyle = '#252930';
-  ctx.fillRect(0, 0, size, size);
-  bCtx.fillStyle = '#707070';
-  bCtx.fillRect(0, 0, size, size);
-
-  const rnd = deterministicNoise(909);
-  for (let i = 0; i < 6500; i++) {
-    const x = rnd() * size;
-    const y = rnd() * size;
-    const v = 26 + Math.floor(rnd() * 34);
-    ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`;
-    ctx.fillRect(x, y, 2, 2);
-    const bv = 90 + Math.floor(rnd() * 90);
-    bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
-    bCtx.fillRect(x, y, 2, 2);
-  }
-
-  // Subtle concrete slab joints
-  ctx.strokeStyle = 'rgba(10,12,16,0.55)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(2, 2, size - 4, size - 4);
-  ctx.beginPath();
-  ctx.moveTo(0, size / 2);
-  ctx.lineTo(size, size / 2);
-  ctx.moveTo(size / 2, 0);
-  ctx.lineTo(size / 2, size);
-  ctx.stroke();
-
   if (withMarkings) {
-    ctx.strokeStyle = 'rgba(234, 179, 8, 0.72)';
-    ctx.lineWidth = 6;
-    ctx.setLineDash([24, 18]);
-    ctx.strokeRect(20, 20, size - 40, size - 40);
+    // Sunlit coastal paved highway (matches crisp light-concrete Bermuda roads)
+    ctx.fillStyle = '#9aa3ac';
+    ctx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#787878';
+    bCtx.fillRect(0, 0, size, size);
+
+    // Subtle stone aggregate grain
+    const rnd = deterministicNoise(909);
+    for (let i = 0; i < 6500; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const v = 115 + Math.floor(rnd() * 68);
+      ctx.fillStyle = `rgba(${v}, ${v + 3}, ${v + 6}, 0.45)`;
+      ctx.fillRect(x, y, 2, 2);
+      const bv = 95 + Math.floor(rnd() * 80);
+      bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+      bCtx.fillRect(x, y, 2, 2);
+    }
+
+    // Bright concrete curb shoulders on both edges (zero extra meshes needed!)
+    ctx.fillStyle = '#dde3e8';
+    ctx.fillRect(0, 0, 38, size);
+    ctx.fillRect(size - 38, 0, 38, size);
+    ctx.fillStyle = '#6f7984';
+    ctx.fillRect(38, 0, 5, size);
+    ctx.fillRect(size - 43, 0, 5, size);
+
+    // Subtle inner white edge lines
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.85)';
+    ctx.fillRect(58, 0, 8, size);
+    ctx.fillRect(size - 66, 0, 8, size);
+
+    // Clean dashed center lane divider
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+    for (let y = 16; y < size; y += 64) {
+      ctx.fillRect(size / 2 - 5, y, 10, 34);
+    }
+  } else {
+    ctx.fillStyle = '#252930';
+    ctx.fillRect(0, 0, size, size);
+    bCtx.fillStyle = '#707070';
+    bCtx.fillRect(0, 0, size, size);
+
+    const rnd = deterministicNoise(909);
+    for (let i = 0; i < 6500; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const v = 26 + Math.floor(rnd() * 34);
+      ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`;
+      ctx.fillRect(x, y, 2, 2);
+      const bv = 90 + Math.floor(rnd() * 90);
+      bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+      bCtx.fillRect(x, y, 2, 2);
+    }
+
+    ctx.strokeStyle = 'rgba(10,12,16,0.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(2, 2, size - 4, size - 4);
+    ctx.beginPath();
+    ctx.moveTo(0, size / 2);
+    ctx.lineTo(size, size / 2);
+    ctx.moveTo(size / 2, 0);
+    ctx.lineTo(size / 2, size);
+    ctx.stroke();
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 4;
+  map.anisotropy = 8;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.anisotropy = 4;
+  bumpMap.anisotropy = 8;
 
   const res = { map, bumpMap };
   _asphaltCache.set(withMarkings, res);
@@ -672,34 +851,50 @@ export function createTerrainDetailTexture(): THREE.CanvasTexture {
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#cfcfcf';
+  // Bright balanced base so vertex biome colors shine cleanly without muddying
+  ctx.fillStyle = '#ecebe6';
   ctx.fillRect(0, 0, size, size);
 
   const rnd = deterministicNoise(404);
-  // Natural soil strata & grass micro-blades
-  for (let i = 0; i < 6000; i++) {
-    const x = rnd() * size;
-    const y = rnd() * size;
-    const l = 165 + Math.floor(rnd() * 75);
-    ctx.fillStyle = `rgba(${l}, ${l}, ${l}, 0.48)`;
-    ctx.fillRect(x, y, 2 + rnd() * 2, 2 + rnd() * 2);
+  // Soft sunlit organic grass & soil patches (seamless toroidal tiling via wrapped stamps)
+  for (let i = 0; i < 240; i++) {
+    const cx = rnd() * size;
+    const cy = rnd() * size;
+    const r = 18 + rnd() * 44;
+    const bright = rnd() > 0.45;
+    const col = bright ? 'rgba(255, 255, 240, 0.14)' : 'rgba(155, 160, 140, 0.13)';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        if (cx + ox + r < 0 || cx + ox - r > size || cy + oy + r < 0 || cy + oy - r > size) continue;
+        const grad = ctx.createRadialGradient(cx + ox, cy + oy, 2, cx + ox, cy + oy, r);
+        grad.addColorStop(0, col);
+        grad.addColorStop(1, 'rgba(236, 235, 230, 0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx + ox, cy + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
   }
-  for (let i = 0; i < 900; i++) {
+  // Fine tactile grass strokes & tiny sunlit pebbles (crisp up close, smooth from afar)
+  for (let i = 0; i < 2600; i++) {
     const x = rnd() * size;
     const y = rnd() * size;
-    ctx.strokeStyle = rnd() > 0.5 ? 'rgba(255,255,255,0.22)' : 'rgba(40,40,40,0.18)';
-    ctx.lineWidth = 1;
+    const len = 3 + rnd() * 6;
+    const tilt = (rnd() - 0.5) * 4;
+    ctx.strokeStyle = rnd() > 0.5 ? 'rgba(255,255,244,0.22)' : 'rgba(110,120,96,0.18)';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.lineTo(x + (rnd() - 0.5) * 5, y + 2 + rnd() * 3);
+    ctx.lineTo(x + tilt, y + len);
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(92, 92);
-  tex.anisotropy = 4;
+  tex.repeat.set(56, 56);
+  tex.anisotropy = 8;
   _terrainDetailCache = tex;
   return tex;
 }
@@ -715,19 +910,32 @@ export function createTerrainBumpTexture(): THREE.CanvasTexture {
   ctx.fillRect(0, 0, size, size);
 
   const rnd = deterministicNoise(606);
-  for (let i = 0; i < 2200; i++) {
+  for (let i = 0; i < 160; i++) {
+    const cx = rnd() * size;
+    const cy = rnd() * size;
+    const r = 8 + rnd() * 20;
+    const lum = 92 + Math.floor(rnd() * 76);
+    const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, r);
+    grad.addColorStop(0, `rgba(${lum},${lum},${lum},0.35)`);
+    grad.addColorStop(1, 'rgba(128,128,128,0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 1600; i++) {
     const x = rnd() * size;
     const y = rnd() * size;
-    const lum = 80 + Math.floor(rnd() * 130);
-    const r = 1.5 + rnd() * 2.4;
-    ctx.fillStyle = `rgba(${lum}, ${lum}, ${lum}, 0.45)`;
+    const lum = 90 + Math.floor(rnd() * 110);
+    const r = 1.2 + rnd() * 2.0;
+    ctx.fillStyle = `rgba(${lum}, ${lum}, ${lum}, 0.36)`;
     ctx.fillRect(x, y, r, r);
   }
   const tex = new THREE.CanvasTexture(canvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(92, 92);
-  tex.anisotropy = 4;
+  tex.repeat.set(56, 56);
+  tex.anisotropy = 8;
   _terrainBumpCache = tex;
   return tex;
 }
@@ -880,12 +1088,12 @@ export function createRealisticSkyTexture(preset: WeatherPreset = 'golden'): THR
 
   const grad = ctx.createLinearGradient(0, 0, 0, 512);
   if (preset === 'golden') {
-    grad.addColorStop(0, '#182b49');
-    grad.addColorStop(0.28, '#36557a');
-    grad.addColorStop(0.52, '#7c8ba1');
-    grad.addColorStop(0.68, '#d99b66');
-    grad.addColorStop(0.84, '#e5b887');
-    grad.addColorStop(1, '#334155');
+    grad.addColorStop(0, '#1e5c99');
+    grad.addColorStop(0.28, '#468fc9');
+    grad.addColorStop(0.54, '#8ec2e6');
+    grad.addColorStop(0.70, '#c8e4f5');
+    grad.addColorStop(0.84, '#f5e1bf');
+    grad.addColorStop(1, '#5882a6');
   } else if (preset === 'overcast_rain') {
     grad.addColorStop(0, '#1f2833');
     grad.addColorStop(0.35, '#37424f');
@@ -1050,4 +1258,105 @@ export function prewarmWorldTextures(): void {
   createTreeBarkTexture();
   createBuildingFacadeTexture('#38bdf8');
   createWaterBumpTexture();
+}
+
+const _minimapCache = new Map<string, string>();
+
+// Renders a crisp sunlit top-down painted Battle Royale map straight from the real terrain heightfield (Bermuda-inspired aesthetic)
+export function getBakedMinimapDataUrl(modeId: GameModeId, span: number): string {
+  const key = `${modeId}:${span}`;
+  const cached = _minimapCache.get(key);
+  if (cached) return cached;
+  if (typeof document === 'undefined') return '';
+
+  const profile = getMapProfile(modeId);
+  const res = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = res;
+  canvas.height = res;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return '';
+
+  const img = ctx.createImageData(res, res);
+  const data = img.data;
+  const wl = profile.waterLevel;
+  const deepCol = new THREE.Color(profile.deepWaterColor);
+  const shallowCol = new THREE.Color(profile.shallowWaterColor);
+  const foamCol = new THREE.Color(profile.foamColor);
+  const deepEdgeCol = new THREE.Color(profile.waterTintDark).multiplyScalar(0.85);
+  const halfSpan = span * 0.5;
+  const step = span / res;
+  const sunX = -0.6;
+  const sunY = 0.65;
+  const sunZ = -0.46;
+
+  // Pre-sample height grid for fast accurate hillshading & coastal surf foam
+  const hGrid = new Float32Array(res * res);
+  for (let py = 0; py < res; py++) {
+    const wz = -halfSpan + (py + 0.5) * step;
+    for (let px = 0; px < res; px++) {
+      const wx = -halfSpan + (px + 0.5) * step;
+      hGrid[py * res + px] = profile.heightFn(wx, wz, classicGroundHeightAt);
+    }
+  }
+
+  const tmp = new THREE.Color();
+  for (let py = 0; py < res; py++) {
+    const wz = -halfSpan + (py + 0.5) * step;
+    for (let px = 0; px < res; px++) {
+      const idx = py * res + px;
+      const wx = -halfSpan + (px + 0.5) * step;
+      const h = hGrid[idx];
+      const di = idx * 4;
+
+      if (h < wl) {
+        const depth = wl - h;
+        const shallowT = 1 - smoothstep(0.0, 4.4, depth);
+        const edgeDist = Math.min(1, Math.hypot(wx, wz) / (span * 0.68));
+        tmp.copy(deepCol).lerp(deepEdgeCol, edgeDist * 0.35).lerp(shallowCol, shallowT * 0.88);
+        // Subtle coastal wave shimmer & bright shoreline foam band
+        const foamBand = 1 - smoothstep(0.0, 0.72, depth);
+        tmp.lerp(foamCol, foamBand * 0.72);
+        // Subtle ocean depth contour shimmer
+        const wave = Math.sin(wx * 0.055 + wz * 0.045) * 0.02;
+        data[di] = Math.min(255, Math.max(0, Math.round((tmp.r + wave) * 255)));
+        data[di + 1] = Math.min(255, Math.max(0, Math.round((tmp.g + wave) * 255)));
+        data[di + 2] = Math.min(255, Math.max(0, Math.round((tmp.b + wave * 1.2) * 255)));
+        data[di + 3] = 255;
+      } else {
+        const col = profile.colorFn(wx, wz, h, classicGetZoneColor);
+        const hL = hGrid[py * res + Math.max(0, px - 1)];
+        const hR = hGrid[py * res + Math.min(res - 1, px + 1)];
+        const hU = hGrid[Math.max(0, py - 1) * res + px];
+        const hD = hGrid[Math.min(res - 1, py + 1) * res + px];
+        const nx = (hL - hR) * 0.28;
+        const nz = (hU - hD) * 0.28;
+        const ny = 1.0;
+        const nLen = Math.hypot(nx, ny, nz);
+        const ndotl = Math.max(0, (nx * sunX + ny * sunY + nz * sunZ) / nLen);
+        let shade = 0.74 + ndotl * 0.44;
+        // Subtle painted tree canopy dappling over lush green inland zones
+        const isGreen = col.g > col.r * 1.04 && col.g > col.b * 1.08 && h > wl + 2.2 && h < 13.4;
+        if (isGreen) {
+          const speck = hash2(px * 3 + 7, py * 3 + 11);
+          if (speck > 0.72) shade *= 0.80;
+          else if (speck < 0.14) shade *= 1.08;
+        }
+        // Crisp warm coastal beach lip highlight
+        const lip = 1 - smoothstep(wl, wl + 1.1, h);
+        const r = Math.min(1, col.r * shade + lip * 0.12);
+        const g = Math.min(1, col.g * shade + lip * 0.10);
+        const b = Math.min(1, col.b * shade + lip * 0.06);
+        data[di] = Math.round(r * 255);
+        data[di + 1] = Math.round(g * 255);
+        data[di + 2] = Math.round(b * 255);
+        data[di + 3] = 255;
+      }
+    }
+  }
+
+  ctx.putImageData(img, 0, 0);
+  const url = canvas.toDataURL('image/png');
+  _minimapCache.set(key, url);
+  return url;
 }

@@ -22,6 +22,7 @@ import { t } from '../game/i18n';
 import { PRIME_TIER_STYLE, type PrimeTierId } from '../game/primeApi';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
+import { RankBadge } from './RankBadge';
 import { PlayerClassId, PlayerSave, ScreenId } from '../game/types';
 
 interface LobbyOverlayProps {
@@ -101,6 +102,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
               </button>
             )}
             <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-num font-bold" style={{ color: rank.color }}>
+              <RankBadge rank={rank.id} points={save.rankPoints} size={18} />
               <span>{rank.name[lang]}</span>
               {rank.id === 'grandmaster' && (
                 <span

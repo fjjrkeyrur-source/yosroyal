@@ -383,6 +383,12 @@ export class BattleEngine {
   private playerOxygen = 100;
   private swimWakeAccum = 0;
   private bubbleAccum = 0;
+  private kuramaTrailAccum = 0;
+  private kuramaLandRing: THREE.Mesh | null = null;
+  private kuramaLandRingMat: THREE.MeshBasicMaterial | null = null;
+  private kuramaLandWave2: THREE.Mesh | null = null;
+  private kuramaLandWave2Mat: THREE.MeshBasicMaterial | null = null;
+  private kuramaLandRingAge = -1;
   private savedFogColor = new THREE.Color('#889aad');
   private savedFogDensity = 0.0017;
   private savedBgColor = new THREE.Color('#7f94ab');
@@ -734,8 +740,8 @@ export class BattleEngine {
             : 'high'
         : this.settings.graphicsQuality;
     this.scene.fog = new THREE.FogExp2(
-      '#889aad',
-      resolvedQ === 'ultra' ? 0.00105 : resolvedQ === 'low' ? 0.00165 : 0.00125,
+      '#a8cfe8',
+      resolvedQ === 'ultra' ? 0.00072 : resolvedQ === 'low' ? 0.00118 : 0.00088,
     );
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -750,11 +756,11 @@ export class BattleEngine {
       resolvedQ === 'low' ? 1250 : 1650,
     );
 
-    // Three-point realistic outdoor lighting (shadow frustum dynamically tracks player across Mega Map)
-    this.hemiLight = new THREE.HemisphereLight('#c8dcf0', '#38362c', 0.95);
+    // Three-point realistic sunlit tropical outdoor lighting (shadow frustum dynamically tracks player across Mega Map)
+    this.hemiLight = new THREE.HemisphereLight('#cce8ff', '#5b7246', 1.08);
     this.scene.add(this.hemiLight);
 
-    this.sunLight = new THREE.DirectionalLight('#ffe4bd', resolvedQ === 'ultra' ? 2.55 : 2.35);
+    this.sunLight = new THREE.DirectionalLight('#fff1cf', resolvedQ === 'ultra' ? 2.55 : 2.35);
     this.sunLight.position.set(85, 110, 55);
     this.sunLight.castShadow = !this.isSoftwareGl && resolvedQ !== 'low';
     const smRes = resolvedQ === 'ultra' ? 1536 : resolvedQ === 'high' ? 1024 : 768;
@@ -1247,13 +1253,18 @@ export class BattleEngine {
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy();
+    const tDetail = createTerrainDetailTexture();
+    const tBump = createTerrainBumpTexture();
+    tDetail.anisotropy = maxAniso;
+    tBump.anisotropy = maxAniso;
     this.terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      map: createTerrainDetailTexture(),
-      bumpMap: createTerrainBumpTexture(),
-      bumpScale: 0.14,
-      roughness: 0.88,
-      metalness: 0.04,
+      map: tDetail,
+      bumpMap: tBump,
+      bumpScale: 0.24,
+      roughness: 0.9,
+      metalness: 0.01,
     });
     const terrain = new THREE.Mesh(geo, this.terrainMat);
     terrain.receiveShadow = true;
@@ -1261,12 +1272,13 @@ export class BattleEngine {
     terrain.matrixAutoUpdate = false;
     this.scene.add(terrain);
 
-    // Shared high-detail natural & architectural materials
+    // Shared high-detail natural & architectural materials (vibrant sunlit tropical palette)
     const barkPbr = createTreeBarkTexture();
     this.sharedBarkMat = new THREE.MeshStandardMaterial({
       map: barkPbr.map,
       bumpMap: barkPbr.bumpMap,
       bumpScale: 0.08,
+      color: '#8f6b47',
       roughness: 0.92,
       metalness: 0.02,
     });
@@ -1274,30 +1286,32 @@ export class BattleEngine {
       map: barkPbr.map,
       bumpMap: barkPbr.bumpMap,
       bumpScale: 0.04,
-      color: '#d6d3cb',
+      color: '#e5dfd3',
       roughness: 0.84,
       metalness: 0.02,
     });
-    this.sharedPineLeafMat = new THREE.MeshStandardMaterial({ color: '#1b3d24', roughness: 0.84, metalness: 0.02 });
-    this.sharedOakLeafMat = new THREE.MeshStandardMaterial({ color: '#2f5e2a', roughness: 0.78, metalness: 0.02 });
-    this.sharedDeepCanopyMat = new THREE.MeshStandardMaterial({ color: '#224a24', roughness: 0.82, metalness: 0.02 });
-    this.sharedBirchLeafMat = new THREE.MeshStandardMaterial({ color: '#648f32', roughness: 0.76, metalness: 0.02 });
-    this.sharedPalmLeafMat = new THREE.MeshStandardMaterial({ color: '#3b7330', roughness: 0.7, side: THREE.DoubleSide });
-    this.sharedPineSnowMat = new THREE.MeshStandardMaterial({ color: '#dce8f2', roughness: 0.65, metalness: 0.04 });
+    this.sharedPineLeafMat = new THREE.MeshStandardMaterial({ color: '#2f6e3b', roughness: 0.82, metalness: 0.02 });
+    this.sharedOakLeafMat = new THREE.MeshStandardMaterial({ color: '#4c8e3d', roughness: 0.76, metalness: 0.02 });
+    this.sharedDeepCanopyMat = new THREE.MeshStandardMaterial({ color: '#397336', roughness: 0.8, metalness: 0.02 });
+    this.sharedBirchLeafMat = new THREE.MeshStandardMaterial({ color: '#86b849', roughness: 0.74, metalness: 0.02 });
+    this.sharedPalmLeafMat = new THREE.MeshStandardMaterial({ color: '#589e43', roughness: 0.68, side: THREE.DoubleSide });
+    this.sharedPineSnowMat = new THREE.MeshStandardMaterial({ color: '#e8f1f8', roughness: 0.62, metalness: 0.04 });
 
     // =========================================================================
     // 🏛️ LEGENDARY PEAK COMPLEX (0, 0) — Free Fire Inspired Central High-Ground Hotspot
     // =========================================================================
     const stonePbr = createPbrMaterialTextures('stone');
     const roadTex = createAsphaltTexture(true);
-    roadTex.map.repeat.set(1, 16);
-    roadTex.bumpMap.repeat.set(1, 16);
+    roadTex.map.repeat.set(1, 2);
+    roadTex.bumpMap.repeat.set(1, 2);
+    roadTex.map.anisotropy = maxAniso;
+    roadTex.bumpMap.anisotropy = maxAniso;
     const roadMat = new THREE.MeshStandardMaterial({
       map: roadTex.map,
       bumpMap: roadTex.bumpMap,
-      bumpScale: 0.035,
-      roughness: 0.72,
-      metalness: 0.08,
+      bumpScale: 0.03,
+      roughness: 0.78,
+      metalness: 0.04,
     });
     const towerFacadeTex = createBuildingFacadeTexture('#38bdf8');
     const towerConcreteMat = new THREE.MeshStandardMaterial({
@@ -3606,15 +3620,17 @@ export class BattleEngine {
       const inEmerald = Math.hypot(gx, gz + 395) < 92;
       const inFrost = (gx > 35 && gz < -25) || gy > 9.5;
       if (inSolaris) {
-        tint.set(i % 4 === 0 ? '#b78d48' : '#8b803d');
+        tint.set(i % 4 === 0 ? '#cfb062' : '#afa352');
       } else if (inEmerald) {
-        tint.set(i % 3 === 0 ? '#2b6b2b' : '#3d8234');
+        tint.set(i % 3 === 0 ? '#3f873c' : '#58a346');
       } else if (inFrost) {
-        tint.set('#5a7a5c');
+        tint.set('#7fa382');
+      } else if (gy < 1.35) {
+        tint.set('#b8b86a');
       } else {
-        tint.set(i % 4 === 0 ? '#5b8c38' : '#437530');
+        tint.set(i % 4 === 0 ? '#89b852' : '#6ca346');
       }
-      tint.offsetHSL(0, 0, (Math.random() - 0.5) * 0.09);
+      tint.offsetHSL(0, 0, (Math.random() - 0.5) * 0.08);
       grassInst.setColorAt(placedGrass, tint);
       placedGrass++;
 
@@ -5052,6 +5068,71 @@ export class BattleEngine {
     return true;
   }
 
+  private isKuramaDropActive(): boolean {
+    return (
+      Boolean(this.player?.rig?.isNaruto) ||
+      this.save.equipped.gliderId === 'glider_kurama_wings'
+    );
+  }
+
+  private isKuramaBaryonDrop(): boolean {
+    return (
+      Boolean(this.player?.rig?.isNaruto) &&
+      this.player.rig.narutoRefs?.form === 'naruto_baryon'
+    );
+  }
+
+  private triggerKuramaLandingWave(x: number, y: number, z: number) {
+    const isBaryon = this.isKuramaBaryonDrop();
+    const primaryHex = isBaryon ? 0xef4444 : 0xfbbf24;
+    const coreHex = isBaryon ? 0xfef08a : 0xfffbeb;
+    if (!this.kuramaLandRing) {
+      this.kuramaLandRingMat = new THREE.MeshBasicMaterial({
+        color: primaryHex,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      this.kuramaLandRing = new THREE.Mesh(
+        new THREE.TorusGeometry(1.4, 0.22, 8, 40),
+        this.kuramaLandRingMat,
+      );
+      this.kuramaLandRing.rotation.x = Math.PI / 2;
+      this.scene.add(this.kuramaLandRing);
+
+      this.kuramaLandWave2Mat = new THREE.MeshBasicMaterial({
+        color: coreHex,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      this.kuramaLandWave2 = new THREE.Mesh(
+        new THREE.RingGeometry(0.9, 1.55, 36),
+        this.kuramaLandWave2Mat,
+      );
+      this.kuramaLandWave2.rotation.x = -Math.PI / 2;
+      this.scene.add(this.kuramaLandWave2);
+    }
+    this.kuramaLandRingMat!.color.setHex(primaryHex);
+    this.kuramaLandWave2Mat!.color.setHex(coreHex);
+    this.kuramaLandRing.position.set(x, y + 0.16, z);
+    this.kuramaLandRing.scale.setScalar(0.8);
+    this.kuramaLandRing.visible = true;
+    this.kuramaLandWave2!.position.set(x, y + 0.12, z);
+    this.kuramaLandWave2!.scale.setScalar(0.9);
+    this.kuramaLandWave2!.visible = true;
+    this.kuramaLandRingAge = 0;
+
+    this.spawnBurst(x, y + 0.35, z, isBaryon ? '#ef4444' : '#fbbf24', 16);
+    this.spawnBurst(x, y + 0.75, z, isBaryon ? '#f97316' : '#fef08a', 12);
+    this.shakeAmp = Math.max(this.shakeAmp, 0.36);
+    yosAudio.playExplosion();
+  }
+
   // ---- PUBLIC UI ACTIONS ----
   public dropFromBus() {
     if (this.phase !== 'bus') return;
@@ -5061,6 +5142,18 @@ export class BattleEngine {
     this.player.gliding = true;
     this.player.grounded = false;
     this.player.vy = -5.5;
+    this.kuramaTrailAccum = 0;
+    if (this.isKuramaDropActive()) {
+      const isBaryon = this.isKuramaBaryonDrop();
+      this.spawnBurst(
+        this.player.x,
+        this.player.y - 0.6,
+        this.player.z,
+        isBaryon ? '#ef4444' : '#fbbf24',
+        16,
+      );
+      this.shakeAmp = Math.max(this.shakeAmp, 0.24);
+    }
     yosAudio.playClick();
   }
 
@@ -7582,14 +7675,14 @@ export class BattleEngine {
     (this.skyMesh.material as THREE.MeshBasicMaterial).needsUpdate = true;
 
     if (next === 'golden') {
-      this.scene.background = new THREE.Color('#7f94ab');
-      this.scene.fog = new THREE.FogExp2('#889aad', 0.00125);
-      this.sunLight.color.set('#ffe4bd');
+      this.scene.background = new THREE.Color('#8ec2e6');
+      this.scene.fog = new THREE.FogExp2('#a8cfe8', 0.00088);
+      this.sunLight.color.set('#fff1cf');
       this.baseSunIntensity = 2.35;
       this.sunLight.position.set(85, 110, 55);
-      this.hemiLight.color.set('#c8dcf0');
-      this.hemiLight.groundColor.set('#38362c');
-      this.hemiLight.intensity = 0.95;
+      this.hemiLight.color.set('#cce8ff');
+      this.hemiLight.groundColor.set('#5b7246');
+      this.hemiLight.intensity = 1.08;
       if (this.terrainMat) this.terrainMat.roughness = 0.9;
     } else if (next === 'overcast_rain') {
       this.scene.background = new THREE.Color('#4a5563');
@@ -10755,9 +10848,28 @@ export class BattleEngine {
           if (this.player.gliding) {
             this.player.gliding = false;
             this.phase = 'active';
+            if (this.isKuramaDropActive()) {
+              this.triggerKuramaLandingWave(this.player.x, supportY, this.player.z);
+            }
           }
         } else {
           this.player.grounded = false;
+        }
+        if (this.player.gliding && this.isKuramaDropActive()) {
+          this.kuramaTrailAccum += dt;
+          if (this.kuramaTrailAccum >= 0.07) {
+            this.kuramaTrailAccum = 0;
+            const isBaryon = this.isKuramaBaryonDrop();
+            const backX = Math.sin(this.player.yaw);
+            const backZ = Math.cos(this.player.yaw);
+            this.spawnBurst(
+              this.player.x - backX * 1.4,
+              this.player.y - 0.75,
+              this.player.z - backZ * 1.4,
+              isBaryon ? '#ef4444' : '#fbbf24',
+              2,
+            );
+          }
         }
       }
 
@@ -12143,13 +12255,16 @@ export class BattleEngine {
     const speed = Math.hypot(focusActor.vx, focusActor.vz);
     const isMovingFast = !isSpectating && !this.player.gliding && !this.activeVehicle && speed > 7.2;
 
+    const kuramaGlideFrame = this.player.gliding && this.isKuramaDropActive();
     // Target distance, shoulder offset, and height based on stance & state
     const targetDist = isTourneyFinale
       ? 9.2
       : isSpectating
         ? 10.6
-        : this.player.gliding
-          ? 11.4
+        : kuramaGlideFrame
+          ? 13.8
+          : this.player.gliding
+            ? 11.4
           : this.activeVehicle
             ? 10.8 + Math.min(2.2, speed * 0.06)
             : isSniperAds
@@ -12180,8 +12295,10 @@ export class BattleEngine {
       ? 3.2
       : this.activeVehicle
         ? 3.1
-        : this.player.gliding
-          ? 2.6
+        : kuramaGlideFrame
+          ? 1.68
+          : this.player.gliding
+            ? 2.6
           : isSniperAds
             ? 1.72
             : this.mobileAiming
@@ -12277,8 +12394,10 @@ export class BattleEngine {
         ? 30
         : this.mobileAiming
           ? 44
-          : this.player.gliding
-            ? 69
+          : kuramaGlideFrame
+            ? 72
+            : this.player.gliding
+              ? 69
             : this.activeVehicle
               ? 64 + Math.min(8, speed * 0.22)
               : isSliding
@@ -12298,15 +12417,17 @@ export class BattleEngine {
       focusActor.y +
       (isSpectating
         ? 1.55
-        : this.playerProne
-          ? 0.78
-          : this.playerCrouch
-            ? 1.32
-            : isSliding
-              ? 1.08
-              : this.mobileAiming
-                ? 1.65
-                : 1.82);
+        : kuramaGlideFrame
+          ? 0.32
+          : this.playerProne
+            ? 0.78
+            : this.playerCrouch
+              ? 1.32
+              : isSliding
+                ? 1.08
+                : this.mobileAiming
+                  ? 1.65
+                  : 1.82);
 
     if (!this.camReady || !Number.isFinite(this.camera.position.x) || !Number.isFinite(this.camera.position.y) || !Number.isFinite(this.camera.position.z)) {
       this.camera.position.set(desiredX, desiredY, desiredZ);
@@ -12347,6 +12468,23 @@ export class BattleEngine {
 
   private updateEffects(dt: number) {
     this.updateTournamentCelebration(dt);
+    if (this.kuramaLandRingAge >= 0 && this.kuramaLandRing && this.kuramaLandRingMat) {
+      this.kuramaLandRingAge += dt;
+      const t = this.kuramaLandRingAge / 0.72;
+      if (t >= 1) {
+        this.kuramaLandRing.visible = false;
+        if (this.kuramaLandWave2) this.kuramaLandWave2.visible = false;
+        this.kuramaLandRingAge = -1;
+      } else {
+        const ease = 1 - Math.pow(1 - t, 3);
+        this.kuramaLandRing.scale.setScalar(0.8 + ease * 10.5);
+        this.kuramaLandRingMat.opacity = (1 - t) * 0.88;
+        if (this.kuramaLandWave2 && this.kuramaLandWave2Mat) {
+          this.kuramaLandWave2.scale.setScalar(0.9 + ease * 13.5);
+          this.kuramaLandWave2Mat.opacity = (1 - t) * 0.65;
+        }
+      }
+    }
     if (this.muzzleFlashTimer > 0) {
       this.muzzleFlashTimer -= dt;
       if (this.muzzleFlashTimer <= 0) this.muzzleFlashLight.intensity = 0;

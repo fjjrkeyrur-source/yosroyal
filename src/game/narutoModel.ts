@@ -36,9 +36,27 @@ export interface NarutoRigRefs {
   magatamaRing: THREE.Group;
   kuramaAvatarGroup: THREE.Group;
   kuramaAvatarHead: THREE.Group;
+  kuramaAvatarJaw: THREE.Group;
+  kuramaAvatarArms: THREE.Group[];
+  kuramaAvatarLegs: THREE.Group[];
   kuramaAvatarTails: THREE.Group[];
   kuramaAvatarMat: THREE.MeshStandardMaterial;
+  kuramaAvatarEdgeMat: THREE.MeshBasicMaterial;
+  kuramaAvatarEyeMat: THREE.MeshBasicMaterial;
+  kuramaDropVfxGroup: THREE.Group;
+  kuramaDropHaloOuter: THREE.Mesh;
+  kuramaDropHaloInner: THREE.Mesh;
+  kuramaDropFootSeal: THREE.Mesh;
+  kuramaDropPulseRings: THREE.Mesh[];
+  kuramaDropRibbons: THREE.Mesh[];
+  kuramaDropMat: THREE.MeshBasicMaterial;
+  kuramaDropEdgeMat: THREE.MeshBasicMaterial;
   kuramaAvatarScale: number;
+  kuramaDropBlend: number;
+  kuramaDropActive: boolean;
+  kuramaAvatarOffsetY: number;
+  kuramaAvatarOffsetZ: number;
+  kuramaAvatarRotX: number;
   rasenganGroup: THREE.Group;
   rasenganCore: THREE.Mesh;
   rasenganShellA: THREE.Mesh;
@@ -323,12 +341,32 @@ function getNarutoTextures(): NarutoTextures {
   return cachedNarutoTextures;
 }
 
-function buildKuramaAvatar(): {
+export interface KuramaAvatarHandles {
   kuramaAvatarGroup: THREE.Group;
   kuramaAvatarHead: THREE.Group;
+  kuramaAvatarJaw: THREE.Group;
+  kuramaAvatarArms: THREE.Group[];
+  kuramaAvatarLegs: THREE.Group[];
   kuramaAvatarTails: THREE.Group[];
   kuramaAvatarMat: THREE.MeshStandardMaterial;
-} {
+  kuramaAvatarEdgeMat: THREE.MeshBasicMaterial;
+  kuramaAvatarEyeMat: THREE.MeshBasicMaterial;
+  kuramaDropVfxGroup: THREE.Group;
+  kuramaDropHaloOuter: THREE.Mesh;
+  kuramaDropHaloInner: THREE.Mesh;
+  kuramaDropFootSeal: THREE.Mesh;
+  kuramaDropPulseRings: THREE.Mesh[];
+  kuramaDropRibbons: THREE.Mesh[];
+  kuramaDropMat: THREE.MeshBasicMaterial;
+  kuramaDropEdgeMat: THREE.MeshBasicMaterial;
+  kuramaAvatarScale: number;
+  kuramaDropBlend: number;
+  kuramaAvatarOffsetY: number;
+  kuramaAvatarOffsetZ: number;
+  kuramaAvatarRotX: number;
+}
+
+export function buildKuramaAvatar(): KuramaAvatarHandles {
   const kuramaAvatarGroup = new THREE.Group();
   kuramaAvatarGroup.position.set(0, 0.15, -1.25);
   kuramaAvatarGroup.scale.setScalar(0.001);
@@ -341,81 +379,430 @@ function buildKuramaAvatar(): {
     transparent: true,
     opacity: 0.44,
     roughness: 0.16,
-    metalness: 0.25,
+    metalness: 0.28,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
 
-  const darkEdgeMat = new THREE.MeshBasicMaterial({
+  const kuramaAvatarEdgeMat = new THREE.MeshBasicMaterial({
     color: 0xfffbeb,
     transparent: true,
     opacity: 0.72,
     depthWrite: false,
+    blending: THREE.AdditiveBlending,
   });
 
-  const eyeGlowMat = new THREE.MeshBasicMaterial({ color: 0xff3b30 });
+  const kuramaAvatarEyeMat = new THREE.MeshBasicMaterial({
+    color: 0xff3b30,
+  });
 
-  // Radiant Nine-Tails Fox Torso
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 0.68, 2.0, 8), kuramaAvatarMat);
-  torso.position.y = 1.55;
+  // Broad Muscular Nine-Tails Fox Torso + Chest + Spine Flame Crest
+  const torso = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 0.66, 2.15, 8), kuramaAvatarMat);
+  torso.scale.set(1.08, 1.0, 0.88);
+  torso.position.y = 1.52;
   kuramaAvatarGroup.add(torso);
 
-  // Fox Head & Swept Long Ears
+  const chestMane = new THREE.Mesh(new THREE.DodecahedronGeometry(0.98, 0), kuramaAvatarMat);
+  chestMane.scale.set(1.18, 0.72, 0.92);
+  chestMane.position.set(0, 2.24, 0.2);
+  kuramaAvatarGroup.add(chestMane);
+
+  const spineFinGeo = new THREE.ConeGeometry(0.18, 0.65, 4);
+  for (let s = 0; s < 4; s++) {
+    const fin = new THREE.Mesh(spineFinGeo, kuramaAvatarEdgeMat);
+    fin.position.set(0, 2.18 - s * 0.46, -0.78 + s * 0.04);
+    fin.rotation.x = -Math.PI * 0.68;
+    kuramaAvatarGroup.add(fin);
+  }
+
+  // Fierce Fox Head, Cheek Fluff, Roaring Jaw, Swept Long Ears & Chakra Forehead Crest
   const kuramaAvatarHead = new THREE.Group();
-  kuramaAvatarHead.position.set(0, 2.85, 0.18);
-  const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.66, 0), kuramaAvatarMat);
-  cranium.scale.set(1.05, 0.92, 1.15);
+  kuramaAvatarHead.position.set(0, 2.92, 0.22);
+
+  const cranium = new THREE.Mesh(new THREE.DodecahedronGeometry(0.68, 0), kuramaAvatarMat);
+  cranium.scale.set(1.12, 0.9, 1.18);
   kuramaAvatarHead.add(cranium);
 
-  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.78, 5), kuramaAvatarMat);
+  const snout = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.9, 5), kuramaAvatarMat);
   snout.rotation.x = Math.PI / 2;
-  snout.position.set(0, -0.06, 0.72);
+  snout.position.set(0, -0.02, 0.76);
   kuramaAvatarHead.add(snout);
 
+  // Articulated Lower Jaw (opens into fierce roar while descending!)
+  const kuramaAvatarJaw = new THREE.Group();
+  kuramaAvatarJaw.position.set(0, -0.18, 0.25);
+  const jawMesh = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.72, 5), kuramaAvatarMat);
+  jawMesh.rotation.x = Math.PI / 2;
+  jawMesh.position.set(0, -0.04, 0.44);
+  const fangGeo = new THREE.ConeGeometry(0.05, 0.18, 4);
+  for (const fs of [-1, 1] as const) {
+    const fang = new THREE.Mesh(fangGeo, kuramaAvatarEdgeMat);
+    fang.position.set(fs * 0.12, 0.04, 0.56);
+    kuramaAvatarJaw.add(fang);
+  }
+  kuramaAvatarJaw.add(jawMesh);
+  kuramaAvatarHead.add(kuramaAvatarJaw);
+
+  const browCrest = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.55, 4), kuramaAvatarEdgeMat);
+  browCrest.position.set(0, 0.52, 0.26);
+  browCrest.rotation.x = -0.58;
+  kuramaAvatarHead.add(browCrest);
+
   for (const s of [-1, 1] as const) {
-    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.25, 5), kuramaAvatarMat);
-    ear.position.set(s * 0.44, 0.78, -0.35);
-    ear.rotation.set(-0.62, 0, s * -0.32);
-    const earEdge = new THREE.Mesh(new THREE.ConeGeometry(0.11, 1.2, 4), darkEdgeMat);
+    const ear = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.48, 5), kuramaAvatarMat);
+    ear.position.set(s * 0.46, 0.86, -0.36);
+    ear.rotation.set(-0.68, 0, s * -0.34);
+    const earEdge = new THREE.Mesh(new THREE.ConeGeometry(0.11, 1.38, 4), kuramaAvatarEdgeMat);
     earEdge.position.copy(ear.position);
     earEdge.rotation.copy(ear.rotation);
     kuramaAvatarHead.add(ear, earEdge);
 
-    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.08, 0.12), eyeGlowMat);
-    eye.position.set(s * 0.24, 0.12, 0.58);
-    eye.rotation.z = s * 0.26;
+    // Swept iconic fox cheek spikes
+    const cheek = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.92, 4), kuramaAvatarMat);
+    cheek.position.set(s * 0.68, -0.08, -0.14);
+    cheek.rotation.set(-0.22, s * -0.35, s * -1.32);
+    const cheekEdge = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.82, 4), kuramaAvatarEdgeMat);
+    cheekEdge.position.copy(cheek.position);
+    cheekEdge.rotation.copy(cheek.rotation);
+    kuramaAvatarHead.add(cheek, cheekEdge);
+
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.085, 0.14), kuramaAvatarEyeMat);
+    eye.position.set(s * 0.27, 0.14, 0.59);
+    eye.rotation.set(0, s * 0.24, s * 0.28);
     kuramaAvatarHead.add(eye);
   }
   kuramaAvatarGroup.add(kuramaAvatarHead);
 
-  // Chakra Claws Framing Naruto
+  // Articulated Forelimbs & Paws with Blazing Claws
+  const kuramaAvatarArms: THREE.Group[] = [];
   for (const s of [-1, 1] as const) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.18, 1.65, 6), kuramaAvatarMat);
-    arm.position.set(s * 1.28, 1.9, 0.32);
-    arm.rotation.set(-0.45, 0, s * -0.35);
-    kuramaAvatarGroup.add(arm);
+    const armPivot = new THREE.Group();
+    armPivot.position.set(s * 1.18, 2.18, 0.16);
+    armPivot.rotation.set(-0.45, 0, s * -0.35);
+
+    const shoulder = new THREE.Mesh(new THREE.DodecahedronGeometry(0.36, 0), kuramaAvatarMat);
+    armPivot.add(shoulder);
+    const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.2, 1.55, 6), kuramaAvatarMat);
+    upper.position.set(0, -0.78, 0.12);
+    upper.rotation.x = 0.15;
+    armPivot.add(upper);
+    const paw = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), kuramaAvatarMat);
+    paw.scale.set(1.15, 0.72, 1.38);
+    paw.position.set(0, -1.56, 0.34);
+    armPivot.add(paw);
+    for (let c = -1; c <= 1; c++) {
+      const claw = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.44, 4), kuramaAvatarEdgeMat);
+      claw.position.set(c * 0.12, -1.66, 0.58);
+      claw.rotation.x = Math.PI * 0.62;
+      armPivot.add(claw);
+    }
+
+    kuramaAvatarGroup.add(armPivot);
+    kuramaAvatarArms.push(armPivot);
   }
 
-  // 9 Colossal Swirling Golden Tails
+  // Articulated Hind Haunches / Legs (stretched powerfully behind during soaring dive)
+  const kuramaAvatarLegs: THREE.Group[] = [];
+  for (const s of [-1, 1] as const) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(s * 0.78, 0.76, -0.1);
+    const thigh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.38, 0), kuramaAvatarMat);
+    thigh.scale.set(0.95, 1.25, 1.05);
+    thigh.position.set(0, -0.26, -0.05);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.14, 1.12, 6), kuramaAvatarMat);
+    shin.position.set(0, -0.92, -0.28);
+    shin.rotation.x = 0.42;
+    const hindPaw = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 5), kuramaAvatarEdgeMat);
+    hindPaw.position.set(0, -1.48, -0.34);
+    hindPaw.rotation.x = Math.PI * 0.68;
+    legPivot.add(thigh, shin, hindPaw);
+    kuramaAvatarGroup.add(legPivot);
+    kuramaAvatarLegs.push(legPivot);
+  }
+
+  // 9 Colossal Swirling Golden/Crimson Tails
   const kuramaAvatarTails: THREE.Group[] = [];
   for (let i = 0; i < 9; i++) {
-    const spread = (i / 8 - 0.5) * 2.35;
+    const spread = (i / 8 - 0.5) * 2.4;
     const tPivot = new THREE.Group();
-    tPivot.position.set(0, 0.85, -0.45);
+    tPivot.position.set(spread * 0.24, 0.86, -0.46);
     tPivot.rotation.set(0.35 + Math.abs(spread) * 0.12, spread * 0.45, -spread * 0.58);
 
-    const segA = new THREE.Mesh(new THREE.ConeGeometry(0.26, 2.3, 6), kuramaAvatarMat);
-    segA.position.set(0, 1.15, -0.45);
+    const segA = new THREE.Mesh(new THREE.ConeGeometry(0.31, 2.55, 6), kuramaAvatarMat);
+    segA.position.set(0, 1.22, -0.45);
     segA.rotation.x = -0.35;
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.15, 6), darkEdgeMat);
-    tip.position.set(0, 2.3, -0.95);
-    tip.rotation.x = Math.PI - 0.45;
-    tPivot.add(segA, tip);
+    const core = new THREE.Mesh(new THREE.ConeGeometry(0.14, 2.25, 5), kuramaAvatarEdgeMat);
+    core.position.set(0, 1.18, -0.42);
+    core.rotation.x = -0.35;
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.38, 6), kuramaAvatarEdgeMat);
+    tip.position.set(0, 2.48, -0.98);
+    tip.rotation.x = Math.PI - 0.46;
+    tPivot.add(segA, core, tip);
     kuramaAvatarGroup.add(tPivot);
     kuramaAvatarTails.push(tPivot);
   }
 
-  return { kuramaAvatarGroup, kuramaAvatarHead, kuramaAvatarTails, kuramaAvatarMat };
+  // Grand Sky-Descent VFX Rig (Wind-break rings, chakra foot seal, slipstream ribbons)
+  const kuramaDropVfxGroup = new THREE.Group();
+  kuramaDropVfxGroup.visible = false;
+
+  const kuramaDropMat = new THREE.MeshBasicMaterial({
+    color: 0xfbbf24,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  const kuramaDropEdgeMat = new THREE.MeshBasicMaterial({
+    color: 0xfffbeb,
+    transparent: true,
+    opacity: 0,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+
+  // Outer wind-break halo encircling Kurama's torso horizontally during dive
+  const kuramaDropHaloOuter = new THREE.Mesh(
+    new THREE.TorusGeometry(2.55, 0.085, 8, 40),
+    kuramaDropMat,
+  );
+  kuramaDropHaloOuter.position.set(0, -1.02, 0.38);
+  kuramaDropHaloOuter.rotation.x = Math.PI / 2 - 0.14;
+  kuramaDropVfxGroup.add(kuramaDropHaloOuter);
+
+  const kuramaDropHaloInner = new THREE.Mesh(
+    new THREE.TorusGeometry(1.75, 0.055, 8, 32),
+    kuramaDropEdgeMat,
+  );
+  kuramaDropHaloInner.position.set(0, -1.25, 0.65);
+  kuramaDropHaloInner.rotation.x = Math.PI / 2 - 0.14;
+  kuramaDropVfxGroup.add(kuramaDropHaloInner);
+
+  // Luminous chakra foot-lock seal directly beneath the player's boots
+  const kuramaDropFootSeal = new THREE.Mesh(
+    new THREE.RingGeometry(0.42, 0.88, 24),
+    kuramaDropEdgeMat,
+  );
+  kuramaDropFootSeal.position.set(0, 0.08, 0.18);
+  kuramaDropFootSeal.rotation.x = -Math.PI / 2;
+  kuramaDropVfxGroup.add(kuramaDropFootSeal);
+
+  // Cyclically expanding shockwave descent rings below Kurama
+  const kuramaDropPulseRings: THREE.Mesh[] = [];
+  for (let i = 0; i < 2; i++) {
+    const pRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.35, 0.06, 6, 32),
+      kuramaDropMat,
+    );
+    pRing.rotation.x = Math.PI / 2 - 0.12;
+    pRing.position.set(0, -1.8, 0.45);
+    kuramaDropVfxGroup.add(pRing);
+    kuramaDropPulseRings.push(pRing);
+  }
+
+  // Upward-streaming slipstream energy ribbons around Kurama & rider
+  const kuramaDropRibbons: THREE.Mesh[] = [];
+  const ribbonGeo = new THREE.CylinderGeometry(0.015, 0.045, 2.25, 4);
+  for (let i = 0; i < 6; i++) {
+    const ang = (i / 6) * Math.PI * 2;
+    const rad = 1.95 + (i % 2) * 0.65;
+    const ribbon = new THREE.Mesh(ribbonGeo, i % 2 === 0 ? kuramaDropEdgeMat : kuramaDropMat);
+    ribbon.position.set(Math.cos(ang) * rad, -0.5, 0.25 + Math.sin(ang) * rad * 0.8);
+    ribbon.userData.ang = ang;
+    ribbon.userData.rad = rad;
+    ribbon.userData.phase = i * 1.07;
+    kuramaDropVfxGroup.add(ribbon);
+    kuramaDropRibbons.push(ribbon);
+  }
+
+  return {
+    kuramaAvatarGroup,
+    kuramaAvatarHead,
+    kuramaAvatarJaw,
+    kuramaAvatarArms,
+    kuramaAvatarLegs,
+    kuramaAvatarTails,
+    kuramaAvatarMat,
+    kuramaAvatarEdgeMat,
+    kuramaAvatarEyeMat,
+    kuramaDropVfxGroup,
+    kuramaDropHaloOuter,
+    kuramaDropHaloInner,
+    kuramaDropFootSeal,
+    kuramaDropPulseRings,
+    kuramaDropRibbons,
+    kuramaDropMat,
+    kuramaDropEdgeMat,
+    kuramaAvatarScale: 0.001,
+    kuramaDropBlend: 0,
+    kuramaAvatarOffsetY: 0.15,
+    kuramaAvatarOffsetZ: -1.25,
+    kuramaAvatarRotX: 0,
+  };
+}
+
+export function updateKuramaAvatar(
+  k: KuramaAvatarHandles,
+  time: number,
+  opts: {
+    showGuardian: boolean;
+    gliding: boolean;
+    inMatchCombat: boolean;
+    aiming?: boolean;
+    isBaryon?: boolean;
+    forceMountOnly?: boolean;
+  },
+) {
+  const isGliding = opts.gliding;
+  const targetDrop = isGliding ? 1.0 : 0.0;
+  k.kuramaDropBlend = THREE.MathUtils.lerp(k.kuramaDropBlend, targetDrop, isGliding ? 0.12 : 0.1);
+
+  const targetScale = isGliding
+    ? 1.38
+    : opts.forceMountOnly
+      ? 0.001
+      : opts.showGuardian
+        ? opts.inMatchCombat
+          ? 0.84
+          : 1.0
+        : 0.001;
+
+  k.kuramaAvatarScale = THREE.MathUtils.lerp(k.kuramaAvatarScale, targetScale, isGliding ? 0.12 : 0.09);
+  k.kuramaAvatarGroup.visible = k.kuramaAvatarScale > 0.025;
+  k.kuramaDropVfxGroup.visible = k.kuramaDropBlend > 0.03;
+
+  if (!k.kuramaAvatarGroup.visible && !k.kuramaDropVfxGroup.visible) return;
+
+  const b = k.kuramaDropBlend;
+  const bob = Math.sin(time * (isGliding ? 4.2 : 2.1)) * (isGliding ? 0.12 : 0.09);
+
+  // Smoothly interpolate Kurama between back-guardian pose and grand under-foot soaring mount!
+  const targetY = isGliding
+    ? -1.62 + bob
+    : (opts.inMatchCombat ? 0.45 : 0.15) + bob;
+  const targetZ = isGliding ? -1.36 : opts.inMatchCombat ? -1.45 : -1.25;
+  const targetRotX = isGliding ? 1.34 + Math.sin(time * 2.8) * 0.035 : 0;
+
+  k.kuramaAvatarOffsetY = THREE.MathUtils.lerp(k.kuramaAvatarOffsetY, targetY, 0.14);
+  k.kuramaAvatarOffsetZ = THREE.MathUtils.lerp(k.kuramaAvatarOffsetZ, targetZ, 0.14);
+  k.kuramaAvatarRotX = THREE.MathUtils.lerp(k.kuramaAvatarRotX, targetRotX, 0.14);
+
+  k.kuramaAvatarGroup.scale.setScalar(k.kuramaAvatarScale);
+  k.kuramaAvatarGroup.position.set(0, k.kuramaAvatarOffsetY, k.kuramaAvatarOffsetZ);
+  k.kuramaAvatarGroup.rotation.set(
+    k.kuramaAvatarRotX,
+    Math.sin(time * 1.4) * 0.04 * b,
+    Math.sin(time * 1.9) * 0.055 * b,
+  );
+
+  // Palette: Baryon fiery crimson vs iconic Nine-Tails molten amber-gold
+  if (opts.isBaryon) {
+    k.kuramaAvatarMat.color.setHex(0xef4444);
+    k.kuramaAvatarMat.emissive.setHex(0xdc2626);
+    k.kuramaAvatarEdgeMat.color.setHex(0xffedd5);
+    k.kuramaAvatarEyeMat.color.setHex(0xfef08a);
+    k.kuramaDropMat.color.setHex(0xf97316);
+    k.kuramaDropEdgeMat.color.setHex(0xfef08a);
+  } else {
+    k.kuramaAvatarMat.color.setHex(0xfbbf24);
+    k.kuramaAvatarMat.emissive.setHex(0xf59e0b);
+    k.kuramaAvatarEdgeMat.color.setHex(0xfffbeb);
+    k.kuramaAvatarEyeMat.color.setHex(0xff3b30);
+    k.kuramaDropMat.color.setHex(0xfbbf24);
+    k.kuramaDropEdgeMat.color.setHex(0xfff7ed);
+  }
+
+  const baseOpacity = opts.aiming && !isGliding ? 0.14 : opts.inMatchCombat ? 0.34 : 0.44;
+  k.kuramaAvatarMat.opacity = THREE.MathUtils.lerp(baseOpacity, 0.72, b);
+  k.kuramaAvatarEdgeMat.opacity = THREE.MathUtils.lerp(0.62, 0.92, b);
+  k.kuramaAvatarMat.emissiveIntensity =
+    THREE.MathUtils.lerp(1.55, 2.15, b) + Math.sin(time * (isGliding ? 7.5 : 5.2)) * 0.32;
+
+  // Head counter-tilts forward proudly during dive, jaw opens in a fierce roar
+  k.kuramaAvatarHead.rotation.x = THREE.MathUtils.lerp(0, -1.18 + Math.sin(time * 3.2) * 0.05, b);
+  k.kuramaAvatarHead.rotation.y = Math.sin(time * (isGliding ? 1.8 : 1.3)) * 0.11;
+  k.kuramaAvatarJaw.rotation.x = THREE.MathUtils.lerp(0.06, 0.38 + Math.sin(time * 6.0) * 0.1, b);
+
+  // Arms lunge forward/downward while soaring; legs stretch powerfully behind
+  for (let i = 0; i < k.kuramaAvatarArms.length; i++) {
+    const s = i === 0 ? -1 : 1;
+    const arm = k.kuramaAvatarArms[i];
+    const combatRx = -0.45;
+    const dropRx = -1.78 + Math.sin(time * 4.5 + i * 0.7) * 0.12;
+    const combatRz = s * -0.35;
+    const dropRz = s * -0.52;
+    arm.rotation.set(
+      THREE.MathUtils.lerp(combatRx, dropRx, b),
+      s * 0.12 * b,
+      THREE.MathUtils.lerp(combatRz, dropRz, b),
+    );
+  }
+  for (let i = 0; i < k.kuramaAvatarLegs.length; i++) {
+    const s = i === 0 ? -1 : 1;
+    const leg = k.kuramaAvatarLegs[i];
+    const dropLx = -0.82 + Math.sin(time * 4.2 + i) * 0.1;
+    leg.rotation.set(
+      THREE.MathUtils.lerp(0.18, dropLx, b),
+      0,
+      THREE.MathUtils.lerp(s * -0.08, s * -0.22, b),
+    );
+  }
+
+  // 9 Colossal tails billow straight back in a majestic wide fan during flight
+  for (let idx = 0; idx < k.kuramaAvatarTails.length; idx++) {
+    const tail = k.kuramaAvatarTails[idx];
+    const spread = (idx / 8 - 0.5) * 2.4;
+    const waveSpeed = isGliding ? 5.6 : 3.0;
+    const combatRx = 0.35 + Math.sin(time * waveSpeed + idx * 0.55) * 0.12;
+    const dropRx = -2.18 + Math.sin(time * waveSpeed + idx * 0.62) * 0.16 + Math.abs(spread) * 0.14;
+    const combatRz = -spread * 0.58 + Math.cos(time * 2.6 + idx * 0.45) * 0.09;
+    const dropRz = -spread * 0.72 + Math.cos(time * 4.3 + idx * 0.52) * 0.14;
+    tail.rotation.x = THREE.MathUtils.lerp(combatRx, dropRx, b);
+    tail.rotation.z = THREE.MathUtils.lerp(combatRz, dropRz, b);
+    tail.rotation.y = THREE.MathUtils.lerp(spread * 0.45, spread * 0.22, b);
+  }
+
+  // Grand Descent VFX Rings & Slipstream Ribbons
+  if (k.kuramaDropVfxGroup.visible) {
+    k.kuramaDropMat.opacity = 0.58 * b;
+    k.kuramaDropEdgeMat.opacity = 0.78 * b;
+
+    k.kuramaDropHaloOuter.rotation.z = time * 3.8;
+    const outerPulse = 1 + Math.sin(time * 6.5) * 0.06;
+    k.kuramaDropHaloOuter.scale.setScalar(outerPulse * (0.7 + 0.3 * b));
+
+    k.kuramaDropHaloInner.rotation.z = -time * 5.2;
+    const innerPulse = 1 + Math.cos(time * 7.8) * 0.07;
+    k.kuramaDropHaloInner.scale.setScalar(innerPulse * (0.7 + 0.3 * b));
+
+    k.kuramaDropFootSeal.rotation.z = time * 4.4;
+    k.kuramaDropFootSeal.scale.setScalar((0.92 + Math.sin(time * 9.0) * 0.08) * b);
+
+    for (let i = 0; i < k.kuramaDropPulseRings.length; i++) {
+      const pRing = k.kuramaDropPulseRings[i];
+      const p = (time * 1.45 + i * 0.5) % 1;
+      const scale = 0.65 + p * 2.1;
+      pRing.scale.setScalar(scale);
+      pRing.position.y = -2.1 + p * 2.1;
+      pRing.rotation.z = time * (i === 0 ? 2.4 : -2.4);
+    }
+
+    for (let i = 0; i < k.kuramaDropRibbons.length; i++) {
+      const r = k.kuramaDropRibbons[i];
+      const ang = Number(r.userData.ang) + time * 1.1;
+      const rad = Number(r.userData.rad);
+      const cyc = (time * 2.8 + Number(r.userData.phase)) % 1;
+      r.position.set(
+        Math.cos(ang) * rad,
+        -2.6 + cyc * 5.8,
+        0.22 + Math.sin(ang) * rad * 0.72,
+      );
+      r.scale.set(1, 0.7 + Math.sin(cyc * Math.PI) * 0.85, 1);
+    }
+  }
 }
 
 export function applyNarutoForm(rig: HeroRig, form: NarutoFormId) {
@@ -1555,10 +1942,10 @@ export function buildNarutoHeroRig(opts: {
   auraRing.position.set(0, 0.04, 0);
   group.add(auraRing);
 
-  // 9. COLOSSAL TRANSLUCENT GOLDEN KURAMA FOX AVATAR
-  const { kuramaAvatarGroup, kuramaAvatarHead, kuramaAvatarTails, kuramaAvatarMat } =
-    buildKuramaAvatar();
-  group.add(kuramaAvatarGroup);
+  // 9. COLOSSAL TRANSLUCENT GOLDEN/CRIMSON KURAMA FOX AVATAR + SKY-DROP VFX
+  const kuramaHandles = buildKuramaAvatar();
+  group.add(kuramaHandles.kuramaAvatarGroup);
+  group.add(kuramaHandles.kuramaDropVfxGroup);
 
   // 10. BACK BLING MOUNT (+ Giant Sage Summoning Scroll!)
   const backblingMount = new THREE.Group();
@@ -1639,11 +2026,29 @@ export function buildNarutoHeroRig(opts: {
     kuramaShroudGroup,
     kuramaTails,
     magatamaRing,
-    kuramaAvatarGroup,
-    kuramaAvatarHead,
-    kuramaAvatarTails,
-    kuramaAvatarMat,
+    kuramaAvatarGroup: kuramaHandles.kuramaAvatarGroup,
+    kuramaAvatarHead: kuramaHandles.kuramaAvatarHead,
+    kuramaAvatarJaw: kuramaHandles.kuramaAvatarJaw,
+    kuramaAvatarArms: kuramaHandles.kuramaAvatarArms,
+    kuramaAvatarLegs: kuramaHandles.kuramaAvatarLegs,
+    kuramaAvatarTails: kuramaHandles.kuramaAvatarTails,
+    kuramaAvatarMat: kuramaHandles.kuramaAvatarMat,
+    kuramaAvatarEdgeMat: kuramaHandles.kuramaAvatarEdgeMat,
+    kuramaAvatarEyeMat: kuramaHandles.kuramaAvatarEyeMat,
+    kuramaDropVfxGroup: kuramaHandles.kuramaDropVfxGroup,
+    kuramaDropHaloOuter: kuramaHandles.kuramaDropHaloOuter,
+    kuramaDropHaloInner: kuramaHandles.kuramaDropHaloInner,
+    kuramaDropFootSeal: kuramaHandles.kuramaDropFootSeal,
+    kuramaDropPulseRings: kuramaHandles.kuramaDropPulseRings,
+    kuramaDropRibbons: kuramaHandles.kuramaDropRibbons,
+    kuramaDropMat: kuramaHandles.kuramaDropMat,
+    kuramaDropEdgeMat: kuramaHandles.kuramaDropEdgeMat,
     kuramaAvatarScale: 0.001,
+    kuramaDropBlend: 0,
+    kuramaDropActive: false,
+    kuramaAvatarOffsetY: 0.15,
+    kuramaAvatarOffsetZ: -1.25,
+    kuramaAvatarRotX: 0,
     rasenganGroup,
     rasenganCore,
     rasenganShellA,
@@ -1755,18 +2160,19 @@ export function animateNarutoRig(
     anim === 'naruto_victory' ||
     anim === 'victory' ||
     state.emote === 'emote_kurama_link';
-  const showKuramaGuardian = isKuramaAwaken || Boolean(state.inMatch);
+  const isGliding = Boolean(state.gliding);
+  const showKuramaGuardian = isKuramaAwaken || Boolean(state.inMatch) || isGliding;
   const isSagePose = anim === 'naruto_sage' || state.emote === 'emote_sage_awakening';
   const isRasengan = anim === 'naruto_rasengan' || isKuramaAwaken;
   const isRun =
     anim === 'naruto_run' || anim === 'run' || anim === 'sprint' || state.speed >= 7.5;
   const isWalk =
     anim === 'naruto_walk' || anim === 'walk' || (state.speed > 0.6 && state.speed < 7.5);
-  const hasWeapon = !state.gliding && rig.weaponMount.children.length > 1;
+  const hasWeapon = !isGliding && rig.weaponMount.children.length > 1;
 
   // Spin Rasengan in hand
-  refs.rasenganGroup.visible = isRasengan;
-  if (isRasengan) {
+  refs.rasenganGroup.visible = isRasengan && !isGliding;
+  if (refs.rasenganGroup.visible) {
     const pulse = 1 + Math.sin(time * 16) * 0.1;
     refs.rasenganGroup.scale.setScalar(pulse);
     refs.rasenganShellA.rotation.z = time * 14;
@@ -1774,16 +2180,27 @@ export function animateNarutoRig(
     refs.rasenganShellB.rotation.x = time * 12;
   }
 
-  // Aura ring
-  refs.auraRing.rotation.z = time * (isBaryonPose ? 2.8 : isKuramaAwaken ? 2.4 : isSagePose ? 1.4 : 0.65);
-  refs.auraRing.scale.setScalar(isBaryonPose ? 1.38 : isKuramaAwaken ? 1.42 : isSagePose ? 1.18 : 0.92);
-  refs.auraMat.opacity = isBaryonPose ? 0.72 : isKuramaAwaken ? 0.78 : isSagePose ? 0.62 : 0.28;
+  // Aura ring (doubles as bright glowing foot-lock seal atop Kurama's back when gliding!)
+  refs.auraRing.rotation.z = time * (isGliding ? 4.2 : isBaryonPose ? 2.8 : isKuramaAwaken ? 2.4 : isSagePose ? 1.4 : 0.65);
+  refs.auraRing.scale.setScalar(isGliding ? 1.28 + Math.sin(time * 8) * 0.06 : isBaryonPose ? 1.38 : isKuramaAwaken ? 1.42 : isSagePose ? 1.18 : 0.92);
+  refs.auraMat.opacity = isGliding ? 0.85 : isBaryonPose ? 0.72 : isKuramaAwaken ? 0.78 : isSagePose ? 0.62 : 0.28;
 
   // Body & Limb Poses
-  if (isBaryonPose) {
+  if (isGliding) {
+    // Heroic Surfing / Shinobi Drop Stance atop Kurama's blazing back!
+    rig.body.position.y = 0.96 + Math.sin(time * 5.2) * 0.032;
+    rig.body.rotation.x = 0.3 + Math.sin(time * 3.1) * 0.04;
+    rig.body.rotation.z = Math.sin(time * 1.9) * 0.055;
+    rig.head.rotation.set(-0.22, Math.sin(time * 1.6) * 0.06, 0);
+    rig.leftArm.rotation.set(0.68, 0.24, -0.7);
+    rig.rightArm.rotation.set(0.84, -0.24, 0.7);
+    rig.leftLeg.rotation.set(-0.36, 0, -0.14);
+    rig.rightLeg.rotation.set(0.46, 0, 0.12);
+  } else if (isBaryonPose) {
     // Calm Composed Hokage Baryon Stance (Right bandaged hand raised in front of chest, matching reference!)
     rig.body.position.y = 1.02 + Math.sin(time * 1.9) * 0.018;
     rig.body.rotation.x = 0.02;
+    rig.body.rotation.z = 0;
     rig.head.rotation.set(-0.02, Math.sin(time * 0.8) * 0.06, 0);
     rig.leftArm.rotation.set(0.08, 0.05, -0.14);
     rig.rightArm.rotation.set(-1.12, 0.34, 0.16);
@@ -1792,6 +2209,7 @@ export function animateNarutoRig(
   } else if (isKuramaAwaken) {
     rig.body.position.y = 1.02 + Math.sin(time * 2.5) * 0.03;
     rig.body.rotation.x = 0.04;
+    rig.body.rotation.z = 0;
     rig.head.rotation.set(-0.08, Math.sin(time * 1.1) * 0.1, 0);
     rig.leftArm.rotation.set(-0.55, 0.22, -0.28);
     rig.rightArm.rotation.set(-1.15, -0.15, 0.22);
@@ -1800,6 +2218,7 @@ export function animateNarutoRig(
   } else if (isRasengan || isSagePose) {
     rig.body.position.y = 1.02 + Math.sin(time * 2.2) * 0.018;
     rig.body.rotation.x = 0.08;
+    rig.body.rotation.z = 0;
     rig.head.rotation.set(-0.05, Math.sin(time * 1.3) * 0.08, 0);
     rig.leftArm.rotation.set(-0.62, 0.45, 0.12);
     rig.rightArm.rotation.set(-1.18, -0.18, 0.16);
@@ -1810,6 +2229,7 @@ export function animateNarutoRig(
     const cycle = time * 12;
     rig.body.position.y = 1.02 + Math.abs(Math.sin(cycle)) * 0.07;
     rig.body.rotation.x = 0.34;
+    rig.body.rotation.z = 0;
     rig.head.rotation.set(-0.28, 0, 0);
     rig.leftArm.rotation.set(1.08, 0, -0.22);
     rig.rightArm.rotation.set(1.08, 0, 0.22);
@@ -1819,6 +2239,7 @@ export function animateNarutoRig(
     const cycle = time * 6.8;
     rig.body.position.y = 1.02 + Math.abs(Math.sin(cycle)) * 0.028;
     rig.body.rotation.x = 0.05;
+    rig.body.rotation.z = 0;
     rig.head.rotation.set(0, Math.sin(time * 1.4) * 0.06, 0);
     rig.leftArm.rotation.set(-Math.sin(cycle) * 0.3, 0, -0.08);
     rig.rightArm.rotation.set(Math.sin(cycle) * 0.3, 0, 0.08);
@@ -1828,19 +2249,20 @@ export function animateNarutoRig(
     // Heroic Confident Naruto Stance
     rig.body.position.y = 1.02 + Math.sin(time * 2.0) * 0.015;
     rig.body.rotation.x = 0;
+    rig.body.rotation.z = 0;
     rig.head.rotation.set(Math.sin(time * 0.9) * 0.025, Math.sin(time * 0.75) * 0.08, 0);
     rig.leftArm.rotation.set(0.08, 0.05, -0.14);
     rig.rightArm.rotation.set(-0.12, -0.05, 0.14);
     rig.leftLeg.rotation.set(0.06, 0, -0.05);
     rig.rightLeg.rotation.set(-0.06, 0, 0.05);
   }
-  if (!isKuramaAwaken && !isBaryonPose && !isRasengan && hasWeapon) {
+  if (!isGliding && !isKuramaAwaken && !isBaryonPose && !isRasengan && hasWeapon) {
     rig.rightArm.rotation.set(-1.32 + (state.aimPitch ?? 0) * 0.7, -0.08, 0.08);
   }
 
-  // Cloth, Coat & Headband Sway
-  const wind = isRun ? 0.38 : isWalk ? 0.14 : 0.05;
-  const flutter = Math.sin(time * (isRun ? 9 : 3.4)) * (isRun ? 0.08 : 0.025);
+  // Cloth, Coat & Headband Sway (whips dramatically in sky-drop slipstream!)
+  const wind = isGliding ? 0.85 : isRun ? 0.38 : isWalk ? 0.14 : 0.05;
+  const flutter = Math.sin(time * (isGliding ? 16 : isRun ? 9 : 3.4)) * (isGliding ? 0.15 : isRun ? 0.08 : 0.025);
   refs.sageCloakPanels.forEach((p, idx) => {
     p.rotation.x = idx === 0 ? wind + Math.abs(flutter) : wind * 0.4 + flutter * 0.35;
   });
@@ -1888,35 +2310,37 @@ export function animateNarutoRig(
     });
   }
 
-  // Colossal Translucent Kurama Avatar Awakening behind Naruto (Auto-summoned in match + full Emote!)
-  const inMatchCombat = Boolean(state.inMatch) && !isKuramaAwaken;
-  const targetKurama = showKuramaGuardian ? (inMatchCombat ? 0.84 : 1.0) : 0.001;
-  refs.kuramaAvatarScale = THREE.MathUtils.lerp(refs.kuramaAvatarScale, targetKurama, 0.09);
-  refs.kuramaAvatarGroup.visible = refs.kuramaAvatarScale > 0.02;
-  if (refs.kuramaAvatarGroup.visible) {
-    refs.kuramaAvatarGroup.scale.setScalar(refs.kuramaAvatarScale);
-    refs.kuramaAvatarGroup.position.y = (inMatchCombat ? 0.45 : 0.15) + Math.sin(time * 2.1) * 0.09;
-    refs.kuramaAvatarGroup.position.z = inMatchCombat ? -1.45 : -1.25;
-    refs.kuramaAvatarMat.opacity = state.aiming ? 0.14 : inMatchCombat ? 0.34 : 0.44;
-    if (refs.form === 'naruto_baryon') {
-      refs.kuramaAvatarMat.color.setHex(0xef4444);
-      refs.kuramaAvatarMat.emissive.setHex(0xea580c);
-    } else {
-      refs.kuramaAvatarMat.color.setHex(0xfbbf24);
-      refs.kuramaAvatarMat.emissive.setHex(0xf59e0b);
-    }
-    refs.kuramaAvatarHead.rotation.y = Math.sin(time * 1.3) * 0.12;
-    refs.kuramaAvatarMat.emissiveIntensity = 1.55 + Math.sin(time * 5.2) * 0.35;
-    refs.kuramaAvatarTails.forEach((tail, idx) => {
-      const spread = (idx / 8 - 0.5) * 2.35;
-      tail.rotation.x = 0.35 + Math.sin(time * 3.0 + idx * 0.55) * 0.12;
-      tail.rotation.z = -spread * 0.58 + Math.cos(time * 2.6 + idx * 0.45) * 0.09;
-    });
-  }
+  // Colossal Translucent Kurama Avatar (Underneath Naruto roaring in flight, or behind in combat/emote!)
+  const inMatchCombat = Boolean(state.inMatch) && !isKuramaAwaken && !isGliding;
+  refs.kuramaDropActive = isGliding;
+  updateKuramaAvatar(refs, time, {
+    showGuardian: showKuramaGuardian,
+    gliding: isGliding,
+    inMatchCombat,
+    aiming: state.aiming,
+    isBaryon: refs.form === 'naruto_baryon',
+  });
 
-  if (state.gliding && refs.kuramaGliderWings) {
-    const gf = Math.sin(time * 4.5) * 0.14;
-    refs.kuramaGliderWings[0].rotation.z = gf;
-    refs.kuramaGliderWings[1].rotation.z = -gf;
+  // Hide contact ground shadow while soaring high on Kurama
+  rig.shadowPlane.visible = !isGliding;
+
+  // Sweep Kurama Chakra Wings from Naruto's back shoulders instead of floating overhead
+  if (isGliding && refs.kuramaGliderWings) {
+    rig.gliderMesh.position.set(0, 1.38, -0.34);
+    rig.gliderMesh.rotation.set(0.28, 0, 0);
+    const gf = Math.sin(time * 6.2) * 0.16;
+    refs.kuramaGliderWings[0].rotation.z = 0.22 + gf;
+    refs.kuramaGliderWings[1].rotation.z = -0.22 - gf;
+    const isBaryonWings = refs.form === 'naruto_baryon';
+    for (const wg of refs.kuramaGliderWings) {
+      for (const ch of wg.children) {
+        const m = (ch as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+        if (m && m.emissive) {
+          m.color.setHex(isBaryonWings ? 0xef4444 : 0xfbbf24);
+          m.emissive.setHex(isBaryonWings ? 0xdc2626 : 0xf59e0b);
+          m.emissiveIntensity = 1.35 + Math.sin(time * 7.0) * 0.25;
+        }
+      }
+    }
   }
 }

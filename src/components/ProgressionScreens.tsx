@@ -440,6 +440,7 @@ export const ShopScreen: React.FC<{
       unreleased: !ov.visible,
     };
   }).filter((c) => {
+    if (c.slot === 'skin' && c.rarity === 'rare') return false;
     const ov = liveMap.get(c.id);
     if (ov) {
       if (!ov.visible || c.price <= 0) return false;
@@ -578,6 +579,41 @@ export const ShopScreen: React.FC<{
 
         {filter !== 'history' && selected && (
           <div className="p-4 border-t border-purple-300/20 bg-[#140529] space-y-2.5">
+            {selected.id === 'skin_white444' && onUpdateCustom && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-red-400/25">
+                <span className="text-[11px] font-black text-amber-200">
+                  {lang === 'ar' ? 'ألوان وايت 444 الأربعة:' : 'WHITE444 — 4 Bunny Styles:'}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {(
+                    [
+                      { id: 'white444_crimson', ar: 'الأحمر الناري', en: 'Crimson', cls: 'from-red-600 to-orange-500 text-white border-orange-200' },
+                      { id: 'white444_violet', ar: 'البنفسجي الرعدي', en: 'Violet', cls: 'from-purple-600 to-fuchsia-500 text-white border-purple-200' },
+                      { id: 'white444_toxic', ar: 'الأصفر السام', en: 'Toxic', cls: 'from-lime-400 to-yellow-300 text-slate-950 border-lime-100' },
+                      { id: 'white444_frost', ar: 'الأزرق الجليدي', en: 'Frost', cls: 'from-sky-400 to-cyan-300 text-slate-950 border-cyan-100' },
+                    ] as const
+                  ).map((st) => {
+                    const variant = save.equipped.custom?.skinStyleVariant;
+                    const activeStyle =
+                      variant === st.id ||
+                      (!String(variant ?? '').startsWith('white444_') && st.id === 'white444_crimson');
+                    return (
+                      <button
+                        key={st.id}
+                        onClick={() => onUpdateCustom({ skinStyleVariant: st.id })}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border transition-all ${
+                          activeStyle
+                            ? `bg-gradient-to-r ${st.cls} shadow`
+                            : 'bg-white/10 text-slate-200 border-white/10 hover:bg-white/20'
+                        }`}
+                      >
+                        {st[lang]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
             {selected.id === 'skin_omega_void' && onUpdateCustom && (
               <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-cyan-400/15">
                 <span className="text-[11px] font-black text-cyan-300">
@@ -1104,6 +1140,16 @@ export const LockerScreen: React.FC<{
         { id: 'naruto_sage', ar: 'طور الناسك', en: 'SAGE MODE' },
         { id: 'naruto_kurama', ar: 'ارتباط مع كوراما', en: 'KURAMA LINK' },
         { id: 'naruto_baryon', ar: 'طور باريون', en: 'BARYON MODE' },
+      ],
+    },
+    skin_white444: {
+      title: lang === 'ar' ? 'وايت 444 — الأنماط الأربعة' : 'WHITE444 — 4 BUNNY STYLES',
+      accent: '#ef4444',
+      styles: [
+        { id: 'white444_crimson', ar: 'الأحمر الناري', en: 'CRIMSON' },
+        { id: 'white444_violet', ar: 'البنفسجي الرعدي', en: 'VIOLET' },
+        { id: 'white444_toxic', ar: 'الأصفر السام', en: 'TOXIC VOLT' },
+        { id: 'white444_frost', ar: 'الأزرق الجليدي', en: 'FROST BLUE' },
       ],
     },
     skin_ban_zero: {

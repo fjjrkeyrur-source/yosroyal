@@ -72,6 +72,8 @@ interface SuperToolsProps {
 }
 
 const SKIN_CATALOG = [
+  { id: 'skin_sahrawi_legend', ar: 'الصحراوي الأسطوري — قناع الأوني المشتعل', en: 'SAHRAWI LEGEND — FLAME ONI' },
+  { id: 'skin_white444', ar: 'وايت 444 — الأرنب الأسطوري (4 ألوان)', en: 'WHITE444 — BUNNY WARRIOR (4 Styles)' },
   { id: 'skin_crown_sovereign', ar: 'الملك المتوّج — CROWN SOVEREIGN (ميثيك جديد)', en: 'CROWN SOVEREIGN (New Mythic)' },
   { id: 'skin_neon_samurai', ar: 'الساموراي الرقمي X — NEON SAMURAI (ميثيك جديد)', en: 'NEON SAMURAI X (New Mythic)' },
   { id: 'skin_galaxy_emperor', ar: 'إمبراطور المجرة — GALAXY EMPEROR (ميثيك جديد)', en: 'GALAXY EMPEROR (New Mythic)' },

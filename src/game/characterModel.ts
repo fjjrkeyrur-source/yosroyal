@@ -17,9 +17,22 @@ import {
 } from './itachiModel';
 import {
   animateNarutoRig,
+  buildKuramaAvatar,
   buildNarutoHeroRig,
+  updateKuramaAvatar,
+  type KuramaAvatarHandles,
   type NarutoRigRefs,
 } from './narutoModel';
+import {
+  animateWhite444Rig,
+  buildWhite444HeroRig,
+  type White444RigRefs,
+} from './white444Model';
+import {
+  animateSahrawiRig,
+  buildSahrawiHeroRig,
+  type SahrawiRigRefs,
+} from './sahrawiModel';
 
 export type CharacterStance = 'stand' | 'crouch' | 'prone' | 'slide' | 'swim' | 'mantle';
 
@@ -252,6 +265,13 @@ export interface HeroRig {
   // NARUTO UZUMAKI — NINE-TAILS LEGEND (3 TRANSFORMATIONS) handles
   isNaruto?: boolean;
   narutoRefs?: NarutoRigRefs | null;
+  // WHITE444 — BUNNY WARRIOR (4 STYLES) handles
+  isWhite444?: boolean;
+  white444Refs?: White444RigRefs | null;
+  // SAHRAWI LEGEND — FLAME ONI CHECKERED WARRIOR handles
+  isSahrawi?: boolean;
+  sahrawiRefs?: SahrawiRigRefs | null;
+  kuramaGliderMount?: KuramaAvatarHandles | null;
   banZeroVariant?: 'banzero_original' | 'banzero_godmode' | 'banzero_shadow';
   banZeroCoreMesh?: THREE.Mesh | null;
   banZeroCoreRing?: THREE.Mesh | null;
@@ -5044,6 +5064,12 @@ export function createHeroRig(opts: {
   }
   if (opts.skinId === 'skin_naruto') {
     return buildNarutoHeroRig(opts);
+  }
+  if (opts.skinId === 'skin_white444') {
+    return buildWhite444HeroRig(opts);
+  }
+  if (opts.skinId === 'skin_sahrawi_legend') {
+    return buildSahrawiHeroRig(opts);
   }
   const skin = COSMETIC_MAP[opts.skinId] ?? COSMETIC_MAP.skin_nova_vibe;
   const back = COSMETIC_MAP[opts.backblingId ?? 'back_wings_mini'] ?? COSMETIC_MAP.back_wings_mini;
@@ -10988,11 +11014,17 @@ export function createHeroRig(opts: {
     backblingMount.add(rucksack, bedroll, strap1, strap2);
   }
 
-  // Aerodynamic Glider
+  // Aerodynamic Glider (or Colossal Under-Foot Kurama Fox Mount!)
+  const isKuramaGlider = glider.id === 'glider_kurama_wings';
   const gliderMesh = new THREE.Group();
-  gliderMesh.position.set(0, 2.55, 0);
+  gliderMesh.position.set(0, isKuramaGlider ? 0 : 2.55, 0);
   gliderMesh.visible = false;
-  if (glider.id === 'glider_shadow_violet') {
+  let kuramaGliderMount: KuramaAvatarHandles | null = null;
+  if (isKuramaGlider) {
+    kuramaGliderMount = buildKuramaAvatar();
+    gliderMesh.add(kuramaGliderMount.kuramaAvatarGroup);
+    gliderMesh.add(kuramaGliderMount.kuramaDropVfxGroup);
+  } else if (glider.id === 'glider_shadow_violet') {
     const svBlackMat = new THREE.MeshPhysicalMaterial({ color: '#11131a', roughness: 0.48, metalness: 0.45, clearcoat: 0.2 });
     const svRibMat = new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.28, metalness: 0.84 });
     const svGlowMat = new THREE.MeshStandardMaterial({ color: '#a855f7', emissive: new THREE.Color('#9333ea'), emissiveIntensity: 1.75, roughness: 0.18 });
@@ -11433,10 +11465,12 @@ export function createHeroRig(opts: {
       gliderMesh.add(riser);
     }
   }
-  const controlBar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.9, 8), gearMat);
-  controlBar.rotation.z = Math.PI / 2;
-  controlBar.position.set(0, -0.78, 0);
-  gliderMesh.add(controlBar);
+  if (!isKuramaGlider) {
+    const controlBar = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.9, 8), gearMat);
+    controlBar.rotation.z = Math.PI / 2;
+    controlBar.position.set(0, -0.78, 0);
+    gliderMesh.add(controlBar);
+  }
   group.add(gliderMesh);
 
   const shadowMat = new THREE.MeshBasicMaterial({
@@ -12562,6 +12596,7 @@ export function createHeroRig(opts: {
     weaponMount,
     weaponCategory: 'ar',
     gliderMesh,
+    kuramaGliderMount,
     backblingMount,
     hitMaterials: [jacketMat, vestMat, accentMat],
     shadowPlane,
@@ -13096,15 +13131,44 @@ export function animateHeroRig(
     aiming?: boolean;
   },
 ) {
-  if (rig.isItachi) {
-    animateItachiRig(rig, time, state);
-    return;
-  }
   if (rig.isNaruto) {
     animateNarutoRig(rig, time, state);
     return;
   }
-  rig.gliderMesh.visible = Boolean(state.gliding);
+  if (rig.kuramaGliderMount) {
+    rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    rig.shadowPlane.visible = !state.gliding;
+    updateKuramaAvatar(rig.kuramaGliderMount, time, {
+      showGuardian: false,
+      gliding: Boolean(state.gliding),
+      inMatchCombat: false,
+      forceMountOnly: true,
+    });
+  }
+  if (rig.isItachi) {
+    animateItachiRig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (rig.isWhite444) {
+    animateWhite444Rig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (rig.isSahrawi) {
+    animateSahrawiRig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (!rig.kuramaGliderMount) {
+    rig.gliderMesh.visible = Boolean(state.gliding);
+  }
   rig.weaponMount.quaternion.identity();
   const stance = state.stance ?? 'stand';
   const recoil = state.recoilKick ?? 0;
@@ -14937,12 +15001,23 @@ export function animateHeroRig(
   }
 
   if (state.gliding) {
-    rig.body.position.y = 1.02;
-    rig.body.rotation.x = 0.24;
-    rig.leftArm.rotation.x = -2.42;
-    rig.rightArm.rotation.x = -2.42;
-    rig.leftLeg.rotation.x = -0.32;
-    rig.rightLeg.rotation.x = 0.22;
+    if (rig.kuramaGliderMount) {
+      rig.body.position.y = 0.96 + Math.sin(time * 5.2) * 0.032;
+      rig.body.rotation.x = 0.3 + Math.sin(time * 3.1) * 0.04;
+      rig.body.rotation.z = Math.sin(time * 1.9) * 0.055;
+      rig.head.rotation.set(-0.22, Math.sin(time * 1.6) * 0.06, 0);
+      rig.leftArm.rotation.set(0.68, 0.24, -0.7);
+      rig.rightArm.rotation.set(0.84, -0.24, 0.7);
+      rig.leftLeg.rotation.set(-0.36, 0, -0.14);
+      rig.rightLeg.rotation.set(0.46, 0, 0.12);
+    } else {
+      rig.body.position.y = 1.02;
+      rig.body.rotation.x = 0.24;
+      rig.leftArm.rotation.x = -2.42;
+      rig.rightArm.rotation.x = -2.42;
+      rig.leftLeg.rotation.x = -0.32;
+      rig.rightLeg.rotation.x = 0.22;
+    }
     return;
   }
 

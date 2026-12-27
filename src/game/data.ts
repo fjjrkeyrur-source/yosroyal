@@ -1116,6 +1116,42 @@ export const WEAPON_MAP: Record<string, WeaponDef> = Object.fromEntries(WEAPONS.
 export const COSMETICS: CosmeticItem[] = [
   // Skins
   {
+    id: 'skin_sahrawi_legend',
+    name: { ar: 'الصحراوي الأسطوري — قناع الأوني المشتعل', en: 'SAHRAWI LEGEND — FLAME ONI' },
+    description: {
+      ar: 'MYTHIC — قناع الأوني الذهبي والأحمر بقرون سوداء، صدر رياضي مشتعل بلهب ذهبي، قفازات حمم متوهجة، بنطال مربعات أخضر وأسود، أجنحة خلفية قرمزية وحذاء أبيض وأصفر.',
+      en: 'MYTHIC — Ornate bronze-and-crimson Oni mask with black curved horns, blazing golden-flame torso, molten obsidian gauntlets, iconic green-and-black checkered trousers, twin crimson back arcs, and yellow-white sneakers.',
+    },
+    slot: 'skin',
+    rarity: 'mythic',
+    price: 3800,
+    primaryColor: '#16a34a',
+    secondaryColor: '#0b0e0c',
+    accentColor: '#facc15',
+    skinStyle: 'phantom',
+    featured: true,
+    limitedTime: true,
+    source: 'shop',
+  },
+  {
+    id: 'skin_white444',
+    name: { ar: 'وايت 444 — الأرنب الأسطوري (4 ألوان)', en: 'WHITE444 — BUNNY WARRIOR (4 STYLES)' },
+    description: {
+      ar: 'MYTHIC — قناع الأرنب الأسود المشتعل بـ 4 أنماط لونية (الأحمر الناري، البنفسجي الرعدي، الأصفر السام، والأزرق الجليدي) مع الوشاح وحزام الصدر التكتيكي.',
+      en: 'MYTHIC — Iconic black Bunny Warrior mask with 4 switchable elemental styles (Crimson Flame, Electric Violet, Toxic Volt, Frost Checkered), flowing scarf, and tactical bandolier.',
+    },
+    slot: 'skin',
+    rarity: 'mythic',
+    price: 4500,
+    primaryColor: '#111827',
+    secondaryColor: '#ef4444',
+    accentColor: '#38bdf8',
+    skinStyle: 'phantom',
+    featured: true,
+    limitedTime: true,
+    source: 'shop',
+  },
+  {
     id: 'skin_itachi',
     name: { ar: 'إيتاتشي — إله الشارينغان', en: 'ITACHI — THE SHARINGAN GOD' },
     description: {
@@ -3364,12 +3400,12 @@ export const RANK_TIERS: RankTierDef[] = [
   { id: 'bronze', name: { ar: 'برونز', en: 'Bronze' }, minPoints: 0, color: '#cd7f32' },
   { id: 'silver', name: { ar: 'فضة', en: 'Silver' }, minPoints: 300, color: '#cbd5e1' },
   { id: 'gold', name: { ar: 'ذهب', en: 'Gold' }, minPoints: 700, color: '#facc15' },
-  { id: 'platinum', name: { ar: 'بلاتينيوم', en: 'Platinum' }, minPoints: 1200, color: '#38bdf8' },
-  { id: 'diamond', name: { ar: 'دايموند', en: 'Diamond' }, minPoints: 1800, color: '#22d3ee' },
-  { id: 'elite', name: { ar: 'إيليت', en: 'Elite' }, minPoints: 2600, color: '#a855f7' },
-  { id: 'champion', name: { ar: 'شامبيون', en: 'Champion' }, minPoints: 3600, color: '#f97316' },
-  { id: 'legend', name: { ar: 'ليجند', en: 'Legend' }, minPoints: 4800, color: '#fde047' },
-  { id: 'grandmaster', name: { ar: 'جراند ماستر', en: 'Grandmaster' }, minPoints: 6500, color: '#f43f5e' },
+  { id: 'platinum', name: { ar: 'بلاتينيوم', en: 'Platinum' }, minPoints: 1200, color: '#a5b4fc' },
+  { id: 'diamond', name: { ar: 'دايموند', en: 'Diamond' }, minPoints: 1800, color: '#c084fc' },
+  { id: 'elite', name: { ar: 'إيليت', en: 'Elite' }, minPoints: 2600, color: '#d8b4fe' },
+  { id: 'champion', name: { ar: 'شامبيون', en: 'Champion' }, minPoints: 3600, color: '#ef4444' },
+  { id: 'legend', name: { ar: 'ليجند', en: 'Legend' }, minPoints: 4800, color: '#f97316' },
+  { id: 'grandmaster', name: { ar: 'جراند ماستر', en: 'Grandmaster' }, minPoints: 6500, color: '#fde047' },
 ];
 
 export const GRANDMASTER_MIN_POINTS = 6500;
