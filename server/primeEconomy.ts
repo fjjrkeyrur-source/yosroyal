@@ -653,6 +653,12 @@ const OWNER_GRANTS: Array<{ key: string; amount: number; ar: string; en: string 
     ar: `منحة المالك الإضافية: +700,000 YOS GEMS لـ ${OWNER_ACCOUNT_EMAIL}`,
     en: `Additional Owner Grant: +700,000 YOS GEMS for ${OWNER_ACCOUNT_EMAIL}`,
   },
+  {
+    key: 'owner_grant_500m_',
+    amount: 500_000_000,
+    ar: `منحة المالك الكبرى: +500,000,000 جوهرة YOS لـ ${OWNER_ACCOUNT_EMAIL}`,
+    en: `Authorized Owner Mega Grant: +500,000,000 YOS GEMS for ${OWNER_ACCOUNT_EMAIL}`,
+  },
 ];
 
 const OWNER_COSMETIC_GRANTS: Array<{ key: string; cosmeticId: string }> = [

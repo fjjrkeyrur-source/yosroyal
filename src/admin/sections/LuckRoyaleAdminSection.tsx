@@ -41,6 +41,7 @@ const RARITY_LIST: LuckRarity[] = [
 
 const CATEGORY_LIST: Array<{ id: LuckCategoryId; ar: string; en: string }> = [
   { id: 'legendary_wheel', ar: 'العجلة الأسطورية', en: 'Legendary Wheel' },
+  { id: 'diamond_royale', ar: 'دايموند رويال', en: 'Diamond Royale' },
   { id: 'evo_vault', ar: 'خزنة EVO', en: 'EVO Vault' },
   { id: 'mythic_royale', ar: 'ميثيك رويال', en: 'Mythic Royale' },
   { id: 'emote_collection', ar: 'مجموعة الرقصات', en: 'Emote Collection' },
@@ -62,6 +63,8 @@ const SLOT_LIST: LuckRewardView['slot'][] = [
   'evo_mat',
   'ticket',
   'coins',
+  'magic_cube',
+  'cube_fragment',
 ];
 
 export const LuckRoyaleAdminSection: React.FC<{

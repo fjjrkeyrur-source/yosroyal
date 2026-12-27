@@ -20,7 +20,7 @@
         },
         "level": {
           "type": "number",
-          "description": "Player level between 1 and 500."
+          "description": "Player level between 1 and 1000."
         },
         "xp": {
           "type": "number",

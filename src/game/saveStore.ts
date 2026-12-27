@@ -189,6 +189,21 @@ export function createInitialSave(): PlayerSave {
     ownedCosmetics: [
       'skin_nova_vibe',
       'skin_crimson_fang',
+      'skin_jallad',
+      'skin_brazili',
+      'skin_qatilo',
+      'skin_motawwer_evo',
+      'skin_criminal_red',
+      'pants_default',
+      'pants_angelic_cream',
+      'pants_angelic_green',
+      'pants_crimson_blaze',
+      'pants_volt_cargo',
+      'pants_violet_phantom',
+      'pants_ice_blue',
+      'pants_angelic_silver',
+      'pants_angelic_tri',
+      'pants_shadow_camo',
       'pick_photon',
       'glider_comet',
       'back_wings_mini',
@@ -197,6 +212,7 @@ export function createInitialSave(): PlayerSave {
     ],
     equipped: {
       skinId: 'skin_nova_vibe',
+      pantsId: 'pants_default',
       pickaxeId: 'pick_photon',
       gliderId: 'glider_comet',
       backblingId: 'back_wings_mini',
@@ -311,7 +327,24 @@ export function loadSave(): PlayerSave {
       const n = Number(val);
       return Number.isFinite(n) && n >= 0 ? n : fallback;
     };
-    const defaultMythics = ['skin_crimson_fang'];
+    const defaultMythics = [
+      'skin_crimson_fang',
+      'skin_jallad',
+      'skin_brazili',
+      'skin_qatilo',
+      'skin_motawwer_evo',
+      'skin_criminal_red',
+      'pants_default',
+      'pants_angelic_cream',
+      'pants_angelic_green',
+      'pants_crimson_blaze',
+      'pants_volt_cargo',
+      'pants_violet_phantom',
+      'pants_ice_blue',
+      'pants_angelic_silver',
+      'pants_angelic_tri',
+      'pants_shadow_camo',
+    ];
     const rawOwned = Array.isArray(parsed.ownedCosmetics)
       ? Array.from(
           new Set([
@@ -356,7 +389,7 @@ export function loadSave(): PlayerSave {
     return {
       ...base,
       ...parsed,
-      level: Math.max(1, Math.min(500, Math.floor(safeNonNeg(parsed.level, base.level)))),
+      level: Math.max(1, Math.min(1000, Math.floor(safeNonNeg(parsed.level, base.level)))),
       xp: safeNonNeg(parsed.xp, base.xp),
       totalXp: safeNonNeg(parsed.totalXp, base.totalXp),
       yosCoins: safeNonNeg(parsed.yosCoins, base.yosCoins),
@@ -395,9 +428,9 @@ export function loadSave(): PlayerSave {
         };
         if (
           typeof localStorage !== 'undefined' &&
-          localStorage.getItem('yosbros_uncap_fps_v1') !== '1'
+          localStorage.getItem('yosbros_uncap_fps_v2') !== '1'
         ) {
-          localStorage.setItem('yosbros_uncap_fps_v1', '1');
+          localStorage.setItem('yosbros_uncap_fps_v2', '1');
           if (mergedSettings.targetFps === 60) {
             mergedSettings.targetFps = 0;
           }
@@ -441,7 +474,7 @@ export function applyXpAndLevel(save: PlayerSave, rawXp: number): { save: Player
   let leveledUp = false;
   const newNotifications = [...save.notifications];
 
-  while (xp >= xpForLevel(level) && level < 500) {
+  while (xp >= xpForLevel(level) && level < 1000) {
     xp -= xpForLevel(level);
     level++;
     coins += 50;
@@ -767,28 +800,36 @@ export function ensureOwnerAccountCosmetics(
   const missingIds = COSMETICS.map((c) => c.id).filter(
     (id) => !ownedSet.has(id) && !REDEEM_CODE_SKIN_IDS.has(id),
   );
-  if (missingIds.length === 0) {
+  const needsLevel600 = save.level < 600;
+  if (missingIds.length === 0 && !needsLevel600) {
     return { nextSave: save, addedCount: 0 };
   }
-  const merged = [...save.ownedCosmetics, ...missingIds];
+  const merged = missingIds.length > 0 ? [...save.ownedCosmetics, ...missingIds] : save.ownedCosmetics;
+  const nextLevel = Math.max(save.level, 600);
+  const nextTotalXp = Math.max(save.totalXp, 1_350_000);
   return {
     addedCount: missingIds.length,
     nextSave: {
       ...save,
+      level: nextLevel,
+      totalXp: nextTotalXp,
       ownedCosmetics: merged,
-      rewardLog: [
-        {
-          id: `rw_owner_skins_${Date.now()}`,
-          text: {
-            ar: `فتح ${missingIds.length} عنصر وسكن مفقود وحصري لحساب المالك`,
-            en: `Unlocked ${missingIds.length} missing & exclusive cosmetics for owner account`,
-          },
-          xp: 0,
-          coins: 0,
-          at: new Date().toISOString(),
-        },
-        ...save.rewardLog.slice(0, 29),
-      ],
+      rewardLog:
+        missingIds.length > 0
+          ? [
+              {
+                id: `rw_owner_skins_${Date.now()}`,
+                text: {
+                  ar: `فتح ${missingIds.length} عنصر وسكن مفقود وحصري لحساب المالك`,
+                  en: `Unlocked ${missingIds.length} missing & exclusive cosmetics for owner account`,
+                },
+                xp: 0,
+                coins: 0,
+                at: new Date().toISOString(),
+              },
+              ...save.rewardLog.slice(0, 29),
+            ]
+          : save.rewardLog,
     },
   };
 }

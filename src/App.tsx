@@ -25,6 +25,7 @@ import { NarutoCollectionScreen } from './components/NarutoCollectionScreen';
 import { HipHopCollectionScreen } from './components/HipHopCollectionScreen';
 import { Vault50Screen } from './components/Vault50Screen';
 import { LuckRoyaleScreen } from './components/LuckRoyaleScreen';
+import { MagicCubeMainScreen } from './components/MagicCubeMainScreen';
 import { YoskiroLobbyIntro } from './components/YoskiroLobbyIntro';
 import { SecretRedPanel } from './components/SecretRedPanel';
 import { ProBuilderPanel } from './components/ProBuilderPanel';
@@ -47,10 +48,11 @@ import {
 } from './game/proBuilderTypes';
 import { isFullscreenActive, subscribeFullscreenChange, toggleAppFullscreen } from './utils/fullscreen';
 import { squadClient, type SquadClientState } from './game/squadClient';
+import { GuildScreen } from './components/GuildScreen';
+import { ProfileScreen } from './components/ProfileScreenFF';
 import {
   AdminPanelScreen,
   EventsNewsScreen,
-  ProfileScreen,
   RankedScreen,
   SettingsScreen,
   SquadFriendsScreen,
@@ -58,13 +60,14 @@ import {
 } from './components/MetaScreens';
 import { FpsCounter } from './components/FpsCounter';
 import { ModePickerModal } from './components/ModePickerModal';
-import { BattlePassScreen, LockerScreen, QuestsScreen, ShopScreen } from './components/ProgressionScreens';
+import { BattlePassScreen, LockerScreen, QuestsScreen } from './components/ProgressionScreens';
 import { yosAudio } from './game/audio';
 import { BattleEngine } from './game/battleEngine';
 import { StudioAnimMode } from './game/characterModel';
 import { BATTLE_PASS_REWARDS, SEASON3_BATTLE_PASS_REWARDS, BOT_NAMES, COSMETIC_MAP, COSMETICS, GAME_MODES, GRANDMASTER_MIN_POINTS } from './game/data';
 import type { SelfAdminAction } from './admin/GodAdminPortal';
 import { LobbyStageController, StudioCameraFocus, StudioLightingPreset } from './game/lobbyScene';
+import { setGlobalTargetFps } from './game/frameScheduler';
 import { prewarmWorldTextures } from './game/threeUtils';
 import {
   addPlayerReport,
@@ -75,7 +78,6 @@ import {
   loadSave,
   OWNER_ACCOUNT_EMAIL,
   persistSave,
-  purchaseCosmetic,
   sanitizeChatText,
   setLoadoutClass,
   stripUnredeemedCodeSkins,
@@ -244,6 +246,15 @@ export default function App() {
     },
     [],
   );
+
+  const handleUnlockCosmeticIds = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    setSave((prev) => {
+      const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
+      if (missing.length === 0) return prev;
+      return { ...prev, ownedCosmetics: [...prev.ownedCosmetics, ...missing] };
+    });
+  }, []);
 
   const refreshPartnerBadges = useCallback(() => {
     partnerApi
@@ -832,7 +843,7 @@ export default function App() {
                 user.emailVerified,
               );
               let savedAt = updatedAtIso || new Date().toISOString();
-              if (addedCount > 0 || removedCount > 0 || cloudPurgeNeeded) {
+              if (addedCount > 0 || ownerSave.level !== purgedSave.level || removedCount > 0 || cloudPurgeNeeded) {
                 const saved = await saveCloudProgress(user, ownerSave);
                 savedAt = saved.savedAtIso;
                 if (removedCount > 0) {
@@ -1030,13 +1041,14 @@ export default function App() {
     try {
       ctrl = new LobbyStageController(lobbyHostRef.current, {
         skinId: shopPreviewSkin ?? saveRef.current.equipped.skinId,
+        pantsId: saveRef.current.equipped.pantsId,
         pickaxeId: saveRef.current.equipped.pickaxeId,
         backblingId: saveRef.current.equipped.backblingId,
         gliderId: saveRef.current.equipped.gliderId,
         wrapId: saveRef.current.equipped.wrapId,
         emote: lobbyEmote,
         partySkins,
-        focusShowcase: screen === 'locker' || screen === 'shop',
+        focusShowcase: screen === 'locker' || screen === 'magic_cube',
         showcaseSide: screen === 'locker' ? 'right' : 'left',
         custom: saveRef.current.equipped.custom,
         cameraFocus: studioFocus,
@@ -1044,6 +1056,8 @@ export default function App() {
         studioAnim,
         expression: studioExpression,
       });
+      setGlobalTargetFps(saveRef.current.settings.targetFps);
+      ctrl.setPerformanceOptions(saveRef.current.settings.targetFps, saveRef.current.settings.resolutionScale);
       lobbyCtrlRef.current = ctrl;
     } catch (err) {
       console.error('[LobbyStageController init error]', err);
@@ -1066,9 +1080,10 @@ export default function App() {
       .filter((m) => m.id !== 'self')
       .slice(0, 3)
       .map((m) => m.skinId);
-    const inStudio = screen === 'locker' || screen === 'shop';
+    const inStudio = screen === 'locker' || screen === 'magic_cube';
     lobbyCtrlRef.current.updateState({
-      skinId: screen === 'shop' && shopPreviewSkin ? shopPreviewSkin : save.equipped.skinId,
+      skinId: screen === 'magic_cube' && shopPreviewSkin ? shopPreviewSkin : save.equipped.skinId,
+      pantsId: save.equipped.pantsId,
       pickaxeId: save.equipped.pickaxeId,
       backblingId: save.equipped.backblingId,
       gliderId: save.equipped.gliderId,
@@ -1206,7 +1221,7 @@ export default function App() {
   const handleNavigate = (s: ScreenId) => {
     yosAudio.unlock();
     yosAudio.playClick();
-    if (s !== 'shop') setShopPreviewSkin(null);
+    if (s !== 'magic_cube') setShopPreviewSkin(null);
     setScreen(s);
     if (s !== 'playing') {
       yosAudio.startMusic('lobby');
@@ -1265,11 +1280,27 @@ export default function App() {
 
   const handleEquip = (itemId: string) => {
     const item = COSMETIC_MAP[itemId];
-    if (!item || !save.ownedCosmetics.includes(itemId)) return;
+    if (!item) return;
+    const isDefaultPantsReset = itemId === 'pants_default';
+    if (!isDefaultPantsReset && !save.ownedCosmetics.includes(itemId)) return;
     yosAudio.playClick();
+    let removedPants = false;
     setSave((prev) => {
       const eq = { ...prev.equipped };
       if (item.slot === 'skin') eq.skinId = itemId;
+      if (item.slot === 'pants') {
+        if (itemId !== 'pants_default' && eq.pantsId === itemId) {
+          eq.pantsId = 'pants_default';
+          removedPants = true;
+        } else {
+          eq.pantsId = itemId;
+          if (itemId === 'pants_default') {
+            removedPants = true;
+          } else if (eq.custom?.mixPantsSkinId) {
+            eq.custom = { ...eq.custom, mixPantsSkinId: undefined };
+          }
+        }
+      }
       if (item.slot === 'pickaxe') eq.pickaxeId = itemId;
       if (item.slot === 'glider') eq.gliderId = itemId;
       if (item.slot === 'backbling') eq.backblingId = itemId;
@@ -1277,40 +1308,11 @@ export default function App() {
       if (item.slot === 'wrap') eq.wrapId = itemId;
       return { ...prev, equipped: eq };
     });
-    showToast(`${item.name[lang]} ✓`);
-  };
-
-  const handleBuy = (itemId: string) => {
-    const baseItem = COSMETIC_MAP[itemId];
-    if (!baseItem) return;
-    const liveShop = (liveConfig?.shopItems ?? []).find((s) => s.id === itemId);
-    const effectivePrice = liveShop ? liveShop.price : baseItem.price;
-    if (liveShop && liveShop.visible) {
-      if (save.ownedCosmetics.includes(itemId)) {
-        showToast(lang === 'ar' ? 'العنصر مملوك مسبقاً' : 'Already owned');
-        return;
-      }
-      if (save.yosCoins < effectivePrice) {
-        showToast(lang === 'ar' ? 'الرصيد غير كافٍ' : 'Insufficient coins');
-        return;
-      }
-      yosAudio.playChest();
-      setSave((prev) => ({
-        ...prev,
-        yosCoins: prev.yosCoins - effectivePrice,
-        ownedCosmetics: [...prev.ownedCosmetics, itemId],
-      }));
-      showToast(lang === 'ar' ? `تم شراء ${baseItem.name.ar}!` : `Purchased ${baseItem.name.en}!`);
-      return;
+    if (removedPants) {
+      showToast(lang === 'ar' ? 'تمت إزالة السروال المخصص ✓' : 'Custom pants removed ✓');
+    } else {
+      showToast(`${item.name[lang]} ✓`);
     }
-    const res = purchaseCosmetic(save, itemId);
-    if (!res.ok) {
-      showToast(lang === 'ar' ? 'الرصيد غير كافٍ أو العنصر مملوك' : 'Insufficient coins or already owned');
-      return;
-    }
-    yosAudio.playChest();
-    setSave(res.save);
-    showToast(lang === 'ar' ? `تم شراء ${baseItem.name.ar}!` : `Purchased ${baseItem.name.en}!`);
   };
 
   const handleClaimQuest = (questId: string) => {
@@ -1402,7 +1404,7 @@ export default function App() {
         msgAr = `تم منح ${delta.toLocaleString()} XP لحسابك!`;
         msgEn = `Granted ${delta.toLocaleString()} XP to your account!`;
       } else if (action.type === 'level') {
-        const targetLv = Math.max(1, Math.min(500, Math.round(Number(action.level) || cur.level)));
+        const targetLv = Math.max(1, Math.min(1000, Math.round(Number(action.level) || cur.level)));
         msgAr = `تم ضبط مستوى حسابك على Lv.${targetLv}!`;
         msgEn = `Your account level set to Lv.${targetLv}!`;
       } else if (action.type === 'battlepass') {
@@ -1469,7 +1471,7 @@ export default function App() {
           return applyXpAndLevel(prev, delta).save;
         }
         if (action.type === 'level') {
-          const targetLv = Math.max(1, Math.min(500, Math.round(Number(action.level) || prev.level)));
+          const targetLv = Math.max(1, Math.min(1000, Math.round(Number(action.level) || prev.level)));
           const minXpForTier = Math.max(prev.totalXp, Math.max(0, targetLv - 1) * 200);
           return { ...prev, level: targetLv, xp: 0, totalXp: minXpForTier };
         }
@@ -1633,6 +1635,8 @@ export default function App() {
 
   const handleUpdateSettings = (nextSettings: GameSettings) => {
     setSave((prev) => ({ ...prev, settings: nextSettings }));
+    setGlobalTargetFps(nextSettings.targetFps);
+    lobbyCtrlRef.current?.setPerformanceOptions(nextSettings.targetFps, nextSettings.resolutionScale);
     battleEngineRef.current?.updateSettings(nextSettings);
   };
 
@@ -2132,22 +2136,16 @@ export default function App() {
         />
       )}
 
-      {screen === 'shop' && (
-        <ShopScreen
+      {screen === 'magic_cube' && (
+        <MagicCubeMainScreen
           save={save}
-          liveConfig={liveConfig}
-          onBuy={handleBuy}
+          cloudEmail={cloudUser?.email ?? null}
+          onEconomyUpdate={(snap, unlocked) => handlePrimeSnapshotUpdate(snap, unlocked)}
+          onCosmeticsUnlocked={handleUnlockCosmeticIds}
           onEquip={handleEquip}
           onPreviewSkin={setShopPreviewSkin}
-          onUpdateCustom={(patch: Partial<CharacterCustomization>, reset?: boolean) => {
-            setSave((prev) => ({
-              ...prev,
-              equipped: {
-                ...prev.equipped,
-                custom: reset ? undefined : { ...(prev.equipped.custom ?? {}), ...patch },
-              },
-            }));
-          }}
+          onOpenLuckRoyale={() => handleNavigate('luck_royale')}
+          onToast={showToast}
           studio={{
             lang,
             cameraFocus: studioFocus,
@@ -2370,6 +2368,38 @@ export default function App() {
         <EventsNewsScreen save={save} tab={screen} onLaunchMode={(m) => handleStartMatch(m)} />
       )}
 
+      {screen === 'guild' && (
+        <GuildScreen
+          save={save}
+          onUpdateGuild={(nextGuild, reward) => {
+            setSave((prev) => {
+              let updated: PlayerSave = { ...prev, guild: nextGuild };
+              if (reward) {
+                updated = applyXpAndLevel(updated, reward.xp).save;
+                updated = {
+                  ...updated,
+                  yosCoins: updated.yosCoins + reward.coins,
+                  rewardLog: [
+                    {
+                      id: `rw_guild_${Date.now()}`,
+                      text: { ar: reward.label, en: reward.label },
+                      xp: reward.xp,
+                      coins: reward.coins,
+                      at: new Date().toISOString(),
+                    },
+                    ...updated.rewardLog.slice(0, 49),
+                  ],
+                };
+              }
+              return updated;
+            });
+          }}
+          onOpenSquad={() => handleNavigate('squad')}
+          onLaunchGuildWar={() => handleStartMatch('clash_squad')}
+          onToast={showToast}
+        />
+      )}
+
       {screen === 'profile' && (
         <ProfileScreen
           save={save}
@@ -2393,6 +2423,20 @@ export default function App() {
           partnerBadge={selfPartnerBadge}
           onOpenPrime={() => handleNavigate('prime')}
           onOpenPartners={() => handleNavigate('partners')}
+          onLikeProfile={() => {
+            setSave((prev) => ({
+              ...prev,
+              profileLikes: (prev.profileLikes ?? 3691) + 1,
+            }));
+          }}
+          onUpdateBio={(bio) => {
+            setSave((prev) => ({ ...prev, profileBio: bio }));
+          }}
+          onUpdateShowcaseWeapons={(ids) => {
+            setSave((prev) => ({ ...prev, showcaseWeaponIds: ids }));
+          }}
+          onOpenGuild={() => handleNavigate('guild')}
+          onToast={showToast}
         />
       )}
 

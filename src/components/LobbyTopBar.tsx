@@ -75,7 +75,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   const nextXp = xpForLevel(save.level);
   const xpPct = Math.min(100, Math.round((save.xp / nextXp) * 100));
 
-  const navItems: Array<{ id: ScreenId; label: string; badge?: number; accent?: 'luck' }> = [
+  const navItems: Array<{ id: ScreenId; label: string; badge?: number; accent?: 'luck' | 'cube' }> = [
     { id: 'lobby', label: t(lang, 'navPlay') },
     { id: 'luck_royale', label: lang === 'ar' ? 'عجلة الحظ' : 'LUCK ROYALE', accent: 'luck' },
     { id: 'prime', label: 'PRIME' },
@@ -83,7 +83,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
     ...((showPartnersTab || partnerBadge) ? [{ id: 'partners' as ScreenId, label: lang === 'ar' ? 'الشركاء' : 'Partners' }] : []),
     { id: 'battlepass', label: t(lang, 'navSeason') },
     { id: 'tournaments', label: lang === 'ar' ? 'البطولات' : 'Tournaments' },
-    { id: 'shop', label: t(lang, 'navShop') },
+    { id: 'magic_cube', label: lang === 'ar' ? 'متجر ماجيك كيوب' : 'Magic Cube Store', accent: 'cube' },
     { id: 'locker', label: t(lang, 'navLocker') },
     { id: 'hiphop', label: lang === 'ar' ? 'الهيب هوب' : 'HIP HOP' },
     { id: 'yoskiro', label: lang === 'ar' ? 'الملك YOSKIRO' : 'YOSKIRO' },
@@ -92,6 +92,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
     { id: 'lab', label: lang === 'ar' ? 'المختبر' : 'Lab' },
     { id: 'events', label: t(lang, 'navEvents') },
     { id: 'squad', label: t(lang, 'navSquad') },
+    { id: 'guild', label: lang === 'ar' ? 'النقابة' : 'Guild' },
     { id: 'quests', label: t(lang, 'navQuests') },
     { id: 'ranked', label: t(lang, 'navRanked') },
     { id: 'profile', label: t(lang, 'navCareer') },
@@ -120,6 +121,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
           {navItems.map((item) => {
             const active = activeScreen === item.id;
             const isLuck = item.accent === 'luck';
+            const isCube = item.accent === 'cube';
             return (
               <button
                 key={item.id}
@@ -128,10 +130,14 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
                   active
                     ? isLuck
                       ? 'bg-emerald-400 text-[#03120a] shadow-[0_0_16px_rgba(16,185,129,0.55)]'
-                      : 'bg-amber-400 text-[#0b0e14] shadow-sm'
+                      : isCube
+                        ? 'bg-sky-400 text-[#041322] shadow-[0_0_16px_rgba(56,189,248,0.55)]'
+                        : 'bg-amber-400 text-[#0b0e14] shadow-sm'
                     : isLuck
                       ? 'bg-emerald-500/15 border border-emerald-400/45 text-emerald-300 hover:bg-emerald-500/25 hover:text-emerald-200'
-                      : 'text-slate-200/90 hover:text-white hover:bg-white/10'
+                      : isCube
+                        ? 'bg-sky-500/15 border border-sky-400/45 text-sky-300 hover:bg-sky-500/25 hover:text-sky-200'
+                        : 'text-slate-200/90 hover:text-white hover:bg-white/10'
                 }`}
               >
                 <span>{item.label}</span>
@@ -169,7 +175,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
 
         {/* Coins */}
         <button
-          onClick={() => onNavigate('shop')}
+          onClick={() => onNavigate('battlepass')}
           className="flex items-center gap-1 px-1.5 sm:px-2.5 py-0.5 sm:py-1 rounded-md sm:rounded-lg bg-[#161d29] border border-amber-400/35 hover:border-amber-300 transition-colors"
           title={t(lang, 'coins')}
         >

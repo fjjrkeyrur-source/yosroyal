@@ -17,6 +17,7 @@ export type LuckCategoryId =
   | 'weapon_royale'
   | 'costume_collection'
   | 'gold_royale'
+  | 'diamond_royale'
   | 'mythic_royale'
   | 'legendary_wheel'
   | 'partner_rewards';
@@ -25,8 +26,21 @@ export interface LuckRewardView {
   id: string;
   wheelId: string;
   cosmeticId?: string;
-  rewardType: 'cosmetic' | 'token' | 'evo_material' | 'ticket' | 'coins' | 'kill_effect';
-  slot: 'skin' | 'emote' | 'glider' | 'pickaxe' | 'backbling' | 'wrap' | 'bundle' | 'token' | 'evo_mat' | 'ticket' | 'coins';
+  rewardType: 'cosmetic' | 'token' | 'evo_material' | 'ticket' | 'coins' | 'kill_effect' | 'magic_cube' | 'cube_fragment';
+  slot:
+    | 'skin'
+    | 'emote'
+    | 'glider'
+    | 'pickaxe'
+    | 'backbling'
+    | 'wrap'
+    | 'bundle'
+    | 'token'
+    | 'evo_mat'
+    | 'ticket'
+    | 'coins'
+    | 'magic_cube'
+    | 'cube_fragment';
   name: BilingualText;
   description: BilingualText;
   rarity: LuckRarity;
@@ -124,6 +138,19 @@ export interface ExchangeCatalogItem {
   enabled: boolean;
 }
 
+export interface MagicCubeCatalogItem {
+  id: string;
+  cosmeticId: string;
+  slot: 'skin' | 'emote' | 'glider' | 'pickaxe' | 'backbling' | 'wrap';
+  name: BilingualText;
+  description: BilingualText;
+  rarity: LuckRarity;
+  cubeCost: number;
+  accentColor: string;
+  featuredTag?: BilingualText;
+  enabled: boolean;
+}
+
 export interface EvoVaultItem {
   id: string;
   cosmeticId: string;
@@ -165,6 +192,8 @@ export interface ExchangeTransactionRecord {
   balanceAfter: number;
   evoMatDelta: number;
   ticketsDelta: number;
+  magicCubesDelta?: number;
+  cubeFragmentsDelta?: number;
   description: BilingualText;
   createdAt: string;
 }
@@ -178,6 +207,8 @@ export interface LuckPlayerProfile {
   exchangeTokens: number;
   freeTickets: number;
   evoMaterials: number;
+  magicCubes: number;
+  cubeFragments: number;
   pityCounters: Record<string, number>;
   dailyFreeSpinAvailable: boolean;
   dailyLoginAvailable: boolean;
@@ -201,6 +232,7 @@ export interface LuckCatalogPayload {
   wheels: LuckWheelView[];
   events: LuckEventView[];
   exchangeCatalog: ExchangeCatalogItem[];
+  magicCubeCatalog: MagicCubeCatalogItem[];
   evoItems: EvoVaultItem[];
   duplicateTokenValues: Record<LuckRarity, number>;
 }
@@ -221,6 +253,8 @@ export interface LuckSpinResponse {
   totalTokensEarned: number;
   totalEvoMatEarned: number;
   totalTicketsEarned: number;
+  totalMagicCubesEarned?: number;
+  totalCubeFragmentsEarned?: number;
   unlockedCosmeticIds: string[];
   wallet: YosWalletRecord;
   economySnapshot: PlayerEconomySnapshot;
@@ -356,6 +390,39 @@ export const luckyRoyaleApi = {
       profile: LuckPlayerProfile;
       economySnapshot: PlayerEconomySnapshot;
     }>('/api/lucky-royale/exchange', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  craftMagicCube: (body: {
+    playerId: string;
+    count?: number;
+    idempotencyKey?: string;
+  }) =>
+    lrFetch<{
+      ok: boolean;
+      craftedCount: number;
+      profile: LuckPlayerProfile;
+    }>('/api/lucky-royale/magic-cube/craft', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+
+  exchangeMagicCube: (body: {
+    playerId: string;
+    displayName?: string;
+    email?: string;
+    itemId: string;
+    ownedCosmetics?: string[];
+    idempotencyKey: string;
+  }) =>
+    lrFetch<{
+      ok: boolean;
+      item: MagicCubeCatalogItem;
+      unlockedCosmeticIds: string[];
+      profile: LuckPlayerProfile;
+      economySnapshot: PlayerEconomySnapshot;
+    }>('/api/lucky-royale/magic-cube/exchange', {
       method: 'POST',
       body: JSON.stringify(body),
     }),

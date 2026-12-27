@@ -22,11 +22,16 @@ import {
   groundHeightAt,
   ISLAND_RADIUS,
   mergeStaticGeos,
-  scheduleAfterDraw,
   setActiveMapMode,
   WATER_LEVEL,
   WeatherPreset,
 } from './threeUtils';
+import {
+  cancelScheduledFrame,
+  createFrameScheduleHandle,
+  recordRenderedFrame,
+  scheduleHighFpsFrame,
+} from './frameScheduler';
 import { createWaterSystem, WaterSystemHandle } from './waterSystem';
 import type { MatchTelemetrySample } from './antiCheatClient';
 import { OWNER_ACCOUNT_EMAIL } from './saveStore';
@@ -122,7 +127,7 @@ interface Actor {
 
 interface VehicleEntity {
   id: string;
-  type: 'suv' | 'buggy';
+  type: 'suv' | 'buggy' | 'sports_car' | 'monster_truck';
   name: LocalizedText;
   x: number;
   y: number;
@@ -311,7 +316,8 @@ export class BattleEngine {
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
   private disposed = false;
-  private frameId = 0;
+  private frameHandle = createFrameScheduleHandle();
+  private lastTickStartMs = performance.now();
   private lastTime = performance.now();
   private hudEmitAccum = 0;
   private elapsed = 0;
@@ -2903,59 +2909,83 @@ export class BattleEngine {
       this.scene.add(pylon, coil);
     }
 
-    // 9. Squad Reboot Beacon (visible in Duo/Trio/Squad/2v2)
+    // 9. Free Fire Squad Revival Vending Machine (آلة الإنعاش)
     if (this.modeDef.teamSize > 1 && !this.modeDef.isTDM && !this.modeDef.isTraining && !this.modeDef.isCreative) {
       const rbx = this.rebootBeaconPos.x;
       const rbz = this.rebootBeaconPos.z;
       const rby = groundHeightAt(rbx, rbz);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.5, 0.45, 16), darkSteel);
-      base.position.set(rbx, rby + 0.22, rbz);
-      const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 1.1), darkSteel);
-      pillar.position.set(rbx, rby + 1.35, rbz);
-      const beam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.35, 38, 12, 1, true),
-        new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.24, depthWrite: false }),
+      
+      const machineGroup = new THREE.Group();
+      const baseMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.3, metalness: 0.8 });
+      const cyanNeon = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+      const redBadgeMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+
+      const kiosk = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.6, 1.2), baseMat);
+      kiosk.position.y = 1.3;
+      kiosk.castShadow = true;
+      machineGroup.add(kiosk);
+
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ color: '#0284c7' }));
+      screen.position.set(0, 1.5, 0.62);
+      machineGroup.add(screen);
+
+      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.15, 0.1), redBadgeMat);
+      slot.position.set(0, 0.8, 0.62);
+      machineGroup.add(slot);
+
+      const beaconBeam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.25, 0.45, 42, 12, 1, true),
+        new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.28, depthWrite: false }),
       );
-      beam.position.set(rbx, rby + 19.5, rbz);
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.25, 0.1, 8, 28), cyanEmissive);
+      beaconBeam.position.y = 21;
+      machineGroup.add(beaconBeam);
+
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.12, 8, 28), cyanNeon);
       ring.rotation.x = Math.PI / 2;
-      ring.position.set(rbx, rby + 0.55, rbz);
+      ring.position.y = 0.25;
       this.rebootBeaconRing = ring;
-      this.scene.add(base, pillar, beam, ring);
+      machineGroup.add(ring);
+
+      machineGroup.position.set(rbx, rby, rbz);
+      this.scene.add(machineGroup);
     }
   }
 
   private spawnVehicles() {
-    const allSpawns: Array<{ x: number; z: number; type: 'suv' | 'buggy' }> = [
-      // PEAK Garage & Plateau Vehicles
-      { x: -13, z: 22, type: 'suv' },
-      { x: 14, z: 22, type: 'buggy' },
+    const allSpawns: Array<{ x: number; z: number; type: 'suv' | 'buggy' | 'sports_car' | 'monster_truck' }> = [
+      // PEAK Garage & Plateau Elite Vehicles
+      { x: -13, z: 22, type: 'sports_car' },
+      { x: 14, z: 22, type: 'monster_truck' },
+      { x: -28, z: 12, type: 'suv' },
+      { x: 26, z: 16, type: 'buggy' },
       // Classic Inner POI Vehicles
-      { x: -58, z: 42, type: 'suv' },
-      { x: 46, z: 32, type: 'buggy' },
+      { x: -58, z: 42, type: 'sports_car' },
+      { x: 46, z: 32, type: 'monster_truck' },
       { x: 6, z: -48, type: 'buggy' },
       { x: -52, z: -42, type: 'suv' },
       // Mega Expansion Highway & New POI Vehicles
-      { x: 158, z: -24, type: 'suv' },
-      { x: 204, z: -12, type: 'buggy' },
+      { x: 158, z: -24, type: 'sports_car' },
+      { x: 204, z: -12, type: 'monster_truck' },
       { x: -116, z: 92, type: 'suv' },
       { x: -196, z: 162, type: 'buggy' },
-      { x: -162, z: -146, type: 'suv' },
-      { x: 26, z: -196, type: 'buggy' },
-      { x: 86, z: 178, type: 'buggy' },
+      { x: -162, z: -146, type: 'sports_car' },
+      { x: 26, z: -196, type: 'monster_truck' },
+      { x: 86, z: 178, type: 'suv' },
       // Nature & Map Expansion 8.0 Outer Region Vehicles
-      { x: 8, z: -362, type: 'buggy' },
-      { x: -378, z: 16, type: 'suv' },
+      { x: 8, z: -362, type: 'monster_truck' },
+      { x: -378, z: 16, type: 'sports_car' },
       { x: 224, z: 328, type: 'suv' },
       { x: 382, z: 244, type: 'buggy' },
-      { x: -240, z: -235, type: 'buggy' },
-      { x: 240, z: -235, type: 'suv' },
+      { x: -240, z: -235, type: 'sports_car' },
+      { x: 240, z: -235, type: 'monster_truck' },
     ];
     const spawns = allSpawns.filter(
       (s) => Math.hypot(s.x, s.z) < this.mapRadius - 22 && groundHeightAt(s.x, s.z) > WATER_LEVEL + 0.45,
     );
-    const vehBodyMatSuv = new THREE.MeshStandardMaterial({ color: '#3b4238', roughness: 0.48, metalness: 0.55 });
-    const vehBodyMatBuggy = new THREE.MeshStandardMaterial({ color: '#786246', roughness: 0.48, metalness: 0.55 });
+    const vehBodySuv = new THREE.MeshStandardMaterial({ color: '#3b4238', roughness: 0.48, metalness: 0.55 });
+    const vehBodyBuggy = new THREE.MeshStandardMaterial({ color: '#786246', roughness: 0.48, metalness: 0.55 });
+    const vehBodySports = new THREE.MeshStandardMaterial({ color: '#dc2626', roughness: 0.22, metalness: 0.85 }); // Crimson Supercar
+    const vehBodyMonster = new THREE.MeshStandardMaterial({ color: '#1e293b', roughness: 0.35, metalness: 0.7 }); // Monster Truck
     const vehFrameMat = new THREE.MeshStandardMaterial({ color: '#1b1e24', roughness: 0.65, metalness: 0.4 });
     const vehGlassMat = new THREE.MeshStandardMaterial({ color: '#18222e', roughness: 0.1, metalness: 0.45, envMapIntensity: 1.3 });
     const vehTireMat = new THREE.MeshStandardMaterial({ color: '#121316', roughness: 0.9 });
@@ -2963,9 +2993,14 @@ export class BattleEngine {
 
     const suvChassisGeo = new THREE.BoxGeometry(2.2, 0.9, 4.4);
     const buggyChassisGeo = new THREE.BoxGeometry(1.9, 0.65, 3.7);
+    const sportsChassisGeo = new THREE.BoxGeometry(2.1, 0.55, 4.6); // Low profile sports car
+    const monsterChassisGeo = new THREE.BoxGeometry(2.4, 1.2, 4.8); // Huge monster truck
     const suvCabinGeo = new THREE.BoxGeometry(2.0, 0.78, 2.4);
     const buggyRollGeo = new THREE.BoxGeometry(1.72, 0.75, 1.9);
+    const sportsCabinGeo = new THREE.BoxGeometry(1.8, 0.52, 2.1);
+    const monsterCabinGeo = new THREE.BoxGeometry(2.2, 0.95, 2.6);
     const vehWheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.34, 14);
+    const monsterWheelGeo = new THREE.CylinderGeometry(0.78, 0.78, 0.62, 16); // Massive wheels
     const vehLampGeo = new THREE.BoxGeometry(0.28, 0.14, 0.08);
 
     for (let i = 0; i < spawns.length; i++) {
@@ -2973,18 +3008,51 @@ export class BattleEngine {
       const y = groundHeightAt(s.x, s.z);
       const g = new THREE.Group();
       const wheels: THREE.Mesh[] = [];
-      const isSuv = s.type === 'suv';
+      const vtype = s.type;
 
-      const chassis = new THREE.Mesh(
-        isSuv ? suvChassisGeo : buggyChassisGeo,
-        isSuv ? vehBodyMatSuv : vehBodyMatBuggy,
-      );
-      chassis.position.y = 0.88;
+      let bodyMat = vehBodySuv;
+      let chassisGeo = suvChassisGeo;
+      let cabinGeo = suvCabinGeo;
+      let wheelGeo = vehWheelGeo;
+      let maxSpd = 25;
+      let wheelRadiusY = 0.44;
+
+      if (vtype === 'buggy') {
+        bodyMat = vehBodyBuggy;
+        chassisGeo = buggyChassisGeo;
+        maxSpd = 30;
+      } else if (vtype === 'sports_car') {
+        bodyMat = vehBodySports;
+        chassisGeo = sportsChassisGeo;
+        cabinGeo = sportsCabinGeo;
+        maxSpd = 38; // Super fast Free Fire sports car
+      } else if (vtype === 'monster_truck') {
+        bodyMat = vehBodyMonster;
+        chassisGeo = monsterChassisGeo;
+        cabinGeo = monsterCabinGeo;
+        wheelGeo = monsterWheelGeo;
+        maxSpd = 32;
+        wheelRadiusY = 0.78;
+      }
+
+      const chassis = new THREE.Mesh(chassisGeo, bodyMat);
+      chassis.position.y = vtype === 'monster_truck' ? 1.1 : (vtype === 'sports_car' ? 0.65 : 0.88);
       chassis.castShadow = true;
       chassis.receiveShadow = true;
       g.add(chassis);
 
-      if (isSuv) {
+      if (vtype === 'sports_car') {
+        const cabin = new THREE.Mesh(cabinGeo, vehGlassMat);
+        cabin.position.set(0, 1.15, -0.2);
+        g.add(cabin);
+        const spoiler = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.1, 0.5), vehFrameMat);
+        spoiler.position.set(0, 1.35, -2.0);
+        g.add(spoiler);
+      } else if (vtype === 'monster_truck') {
+        const cabin = new THREE.Mesh(cabinGeo, vehGlassMat);
+        cabin.position.set(0, 2.0, -0.1);
+        g.add(cabin);
+      } else if (vtype === 'suv') {
         const cabin = new THREE.Mesh(suvCabinGeo, vehGlassMat);
         cabin.position.set(0, 1.68, -0.2);
         g.add(cabin);
@@ -2994,39 +3062,44 @@ export class BattleEngine {
         g.add(rollCage);
       }
 
-      for (const wx of [isSuv ? -1.1 : -0.98, isSuv ? 1.1 : 0.98]) {
-        for (const wz of [-1.4, 1.4]) {
-          const w = new THREE.Mesh(vehWheelGeo, vehTireMat);
+      const wxSpan = vtype === 'monster_truck' ? 1.3 : (vtype === 'sports_car' ? 1.15 : 1.1);
+      const wzSpan = vtype === 'monster_truck' ? 1.7 : (vtype === 'sports_car' ? 1.8 : 1.4);
+      for (const wx of [-wxSpan, wxSpan]) {
+        for (const wz of [-wzSpan, wzSpan]) {
+          const w = new THREE.Mesh(wheelGeo, vehTireMat);
           w.rotation.z = Math.PI / 2;
-          w.position.set(wx, 0.44, wz);
+          w.position.set(wx, wheelRadiusY, wz);
           g.add(w);
           wheels.push(w);
         }
       }
 
-      // Headlights (static glowing lamps; active vehicle shares 1 dynamic SpotLight when dark)
+      // Headlights
       for (const lx of [-0.72, 0.72]) {
         const lamp = new THREE.Mesh(vehLampGeo, vehLampMat);
-        lamp.position.set(lx, 0.95, isSuv ? 2.22 : 1.88);
+        lamp.position.set(lx, vtype === 'monster_truck' ? 1.2 : 0.95, vtype === 'sports_car' ? 2.3 : 2.22);
         g.add(lamp);
       }
 
       g.position.set(s.x, y, s.z);
       this.scene.add(g);
 
+      let vehName: LocalizedText = { ar: 'مدرعة دفع رباعي', en: 'Tactical 4x4 SUV' };
+      if (vtype === 'buggy') vehName = { ar: 'عربة استطلاع صحراوية', en: 'Recon Buggy' };
+      else if (vtype === 'sports_car') vehName = { ar: 'سيارة رياضية خارقة', en: 'Crimson Sports Car' };
+      else if (vtype === 'monster_truck') vehName = { ar: 'شاحنة عملاقة (Monster Truck)', en: 'Monster Truck' };
+
       this.vehicles.push({
         id: `veh_${i}`,
-        type: s.type,
-        name: isSuv
-          ? { ar: 'مدرعة دفع رباعي', en: 'Tactical 4x4 SUV' }
-          : { ar: 'عربة استطلاع صحراوية', en: 'Recon Buggy' },
+        type: vtype,
+        name: vehName,
         x: s.x,
         y,
         z: s.z,
         yaw: i * 1.1,
         speed: 0,
         fuel: 100,
-        maxSpeed: isSuv ? 25 : 30,
+        maxSpeed: maxSpd,
         radius: 2.3,
         mesh: g,
         wheels,
@@ -4023,6 +4096,7 @@ export class BattleEngine {
     const startY = this.modeDef.isTraining ? 0 : groundHeightAt(startX, startZ);
     const playerRig = createHeroRig({
       skinId: this.save.equipped.skinId,
+      pantsId: this.save.equipped.pantsId,
       pickaxeId: this.save.equipped.pickaxeId,
       backblingId: this.save.equipped.backblingId,
       gliderId: this.save.equipped.gliderId,
@@ -10245,8 +10319,9 @@ export class BattleEngine {
   private tick() {
     if (this.disposed) return;
     const now = performance.now();
+    this.lastTickStartMs = now;
 
-    // Respect optional 30/60 FPS battery cap only when explicitly selected; 0/120/144/240 run fully uncapped
+    // Respect optional 30/60 FPS battery cap only when explicitly selected; 0/120/144/240 run uncapped above 60Hz
     const capFps = this.settings.targetFps;
     if (capFps === 30 || capFps === 60) {
       const minInterval = 1000 / capFps - 1.2;
@@ -10261,13 +10336,13 @@ export class BattleEngine {
     this.lastTime = now;
     const dt = Math.min(Math.max(rawDt, 0.0005), 0.05);
 
-    const frameMs = Math.min(80, Math.max(2, rawDt * 1000));
+    const frameMs = Math.min(80, Math.max(1.5, rawDt * 1000));
     this.avgFrameMs = this.avgFrameMs * 0.92 + frameMs * 0.08;
     this.adaptiveCheckAccum += dt;
     const highFpsMode = capFps === 0 || capFps >= 120;
-    const dropThresholdMs = highFpsMode ? 11.2 : 21;
-    const boostThresholdMs = highFpsMode ? 8.0 : 14.5;
-    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 1.1) {
+    const dropThresholdMs = highFpsMode ? 7.5 : 21;
+    const boostThresholdMs = highFpsMode ? 4.8 : 14.5;
+    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 1.0) {
       this.adaptiveCheckAccum = 0;
       let nextMult = this.adaptiveResMult;
       if (this.avgFrameMs > dropThresholdMs && this.adaptiveResMult > 0.72) {
@@ -10284,6 +10359,7 @@ export class BattleEngine {
     if (this.hitstopTimer > 0) {
       this.hitstopTimer -= dt;
       this.renderer.render(this.scene, this.camera);
+      recordRenderedFrame();
       this.scheduleNext();
       return;
     }
@@ -10322,14 +10398,15 @@ export class BattleEngine {
       const movedShadow =
         Math.abs(this.player.x - this.lastShadowRenderX) > 0.65 ||
         Math.abs(this.player.z - this.lastShadowRenderZ) > 0.65;
-      const shadowCadence = this.avgFrameMs > 12 ? 8 : 5;
-      if (this.frameCounter % shadowCadence === 0 && (movedShadow || this.frameCounter % 18 === 0)) {
+      const shadowCadence = this.avgFrameMs > 9 ? 12 : 7;
+      if (this.frameCounter % shadowCadence === 0 && (movedShadow || this.frameCounter % 24 === 0)) {
         this.lastShadowRenderX = this.player.x;
         this.lastShadowRenderZ = this.player.z;
         this.renderer.shadowMap.needsUpdate = true;
       }
     }
     this.renderer.render(this.scene, this.camera);
+    recordRenderedFrame();
 
     this.hudEmitAccum += dt;
     if (this.hudEmitAccum >= 0.1) {
@@ -10341,13 +10418,14 @@ export class BattleEngine {
   }
 
   private scheduleNext() {
-    if (this.isSoftwareGl) {
-      scheduleAfterDraw(this.renderer, () => this.tick(), (id) => {
-        this.frameId = id;
-      });
-    } else {
-      this.frameId = requestAnimationFrame(() => this.tick());
-    }
+    scheduleHighFpsFrame({
+      handle: this.frameHandle,
+      targetFps: this.settings.targetFps,
+      isSoftwareGl: this.isSoftwareGl,
+      renderer: this.renderer,
+      frameStartMs: this.lastTickStartMs,
+      callback: () => this.tick(),
+    });
   }
 
   private updateGame(dt: number) {
@@ -13069,8 +13147,7 @@ export class BattleEngine {
       squadClient.sendMatchEnd();
     }
     yosAudio.stopMusic();
-    cancelAnimationFrame(this.frameId);
-    window.clearTimeout(this.frameId);
+    cancelScheduledFrame(this.frameHandle);
     window.removeEventListener('resize', this.onResizeB);
     window.removeEventListener('keydown', this.onKeyDownB);
     window.removeEventListener('keyup', this.onKeyUpB);

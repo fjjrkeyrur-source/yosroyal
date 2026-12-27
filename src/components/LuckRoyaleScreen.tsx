@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  Box,
   Calendar,
   FastForward,
   Gem,
@@ -25,6 +26,7 @@ import {
   type LuckMission,
   type LuckPlayerProfile,
   type LuckSpinResponse,
+  type MagicCubeCatalogItem,
 } from '../game/luckyRoyaleApi';
 import type { PlayerEconomySnapshot } from '../game/primeApi';
 import type { Language, PlayerSave } from '../game/types';
@@ -32,10 +34,13 @@ import { LuckHeroShowcase3D } from './LuckHeroShowcase3D';
 import { LuckyWheel3D, type SpinCommand } from './LuckyWheel3D';
 import {
   CongratulationsModal,
+  CubeFragmentIcon,
   DailyFreeView,
   EvoVaultView,
   ExchangeStoreView,
   LuckProfileView,
+  MagicCubeIcon,
+  MagicCubeStoreView,
   OddsTableModal,
   PurchaseConfirmModal,
   SpecialEventsView,
@@ -54,7 +59,7 @@ interface LuckRoyaleScreenProps {
   onToast: (msg: string) => void;
 }
 
-type ActiveTab = 'wheel' | 'evo' | 'exchange' | 'events' | 'daily' | 'profile';
+type ActiveTab = 'wheel' | 'magic_cube' | 'evo' | 'exchange' | 'events' | 'daily' | 'profile';
 
 export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
   save,
@@ -282,6 +287,75 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
     }
   };
 
+  const handleCraftMagicCube = async (count: number) => {
+    if (busyAction) return;
+    setBusyAction('mc_craft');
+    try {
+      const res = await luckyRoyaleApi.craftMagicCube({
+        playerId: save.id,
+        count,
+        idempotencyKey: `mcc_${save.id}_${count}_${Date.now()}`,
+      });
+      setProfile(res.profile);
+      yosAudio.playWheelMythicReveal();
+      onToast(
+        isAr
+          ? `تم دمج ${res.craftedCount * 100} جزء بنجاح ← +${res.craftedCount} ماجيك كيوب!`
+          : `Crafted +${res.craftedCount} Magic Cube (-${res.craftedCount * 100} Fragments)!`,
+      );
+    } catch (err) {
+      const code = err instanceof LuckRoyaleApiError ? err.code : 'ERROR';
+      onToast(
+        code === 'INSUFFICIENT_CUBE_FRAGMENTS'
+          ? isAr
+            ? 'تحتاج إلى 100 جزء مكعب لصنع 1 ماجيك كيوب.'
+            : 'Need 100 Cube Fragments to craft 1 Magic Cube.'
+          : isAr
+            ? `تعذّر الدمج (${code})`
+            : `Craft failed (${code})`,
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRedeemMagicCube = async (item: MagicCubeCatalogItem) => {
+    if (busyAction) return;
+    setBusyAction(item.id);
+    try {
+      const res = await luckyRoyaleApi.exchangeMagicCube({
+        playerId: save.id,
+        displayName: save.displayName,
+        email: cloudEmail ?? save.cloudLinkedEmail,
+        itemId: item.id,
+        ownedCosmetics: save.ownedCosmetics,
+        idempotencyKey: `mc_${save.id}_${item.id}_${Date.now()}`,
+      });
+      setProfile(res.profile);
+      onEconomyUpdate(res.economySnapshot);
+      if (res.unlockedCosmeticIds.length > 0) onCosmeticsUnlocked(res.unlockedCosmeticIds);
+      yosAudio.playWheelMythicReveal();
+      onToast(isAr ? `تم استبدال: ${item.name.ar} بـ 1 ماجيك كيوب!` : `Unlocked ${item.name.en} with 1 Magic Cube!`);
+    } catch (err) {
+      const code = err instanceof LuckRoyaleApiError ? err.code : 'ERROR';
+      onToast(
+        code === 'INSUFFICIENT_MAGIC_CUBES'
+          ? isAr
+            ? 'لا تملك ماجيك كيوب كافٍ — اجمع 100 جزء أو اسحب من دايموند رويال!'
+            : 'Not enough Magic Cubes — craft 100 fragments or spin Diamond Royale!'
+          : code === 'ALREADY_OWNED'
+            ? isAr
+              ? 'أنت تمتلك هذا السكن بالفعل.'
+              : 'You already own this bundle.'
+            : isAr
+              ? `فشل الاستبدال (${code})`
+              : `Exchange failed (${code})`,
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleUpgradeEvo = async (evoId: string) => {
     if (busyAction) return;
     setBusyAction(evoId);
@@ -444,6 +518,7 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
         <nav className="hidden lg:flex items-center gap-1 bg-black/50 p-1 rounded-xl border border-white/10">
           {[
             { id: 'wheel', ar: 'العجلة', en: 'Wheel', icon: Zap },
+            { id: 'magic_cube', ar: 'ماجيك كيوب', en: 'Magic Cube', icon: Box },
             { id: 'evo', ar: 'خزنة EVO', en: 'EVO Vault', icon: Sparkles },
             { id: 'exchange', ar: 'الاستبدال', en: 'Exchange', icon: ShoppingBag },
             { id: 'events', ar: 'الفعاليات', en: 'Events', icon: Calendar },
@@ -455,7 +530,9 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
               onClick={() => setTab(id as ActiveTab)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 whitespace-nowrap transition-colors ${
                 tab === id
-                  ? 'bg-emerald-500 text-slate-950 font-black'
+                  ? id === 'magic_cube'
+                    ? 'bg-sky-400 text-slate-950 font-black'
+                    : 'bg-emerald-500 text-slate-950 font-black'
                   : 'text-slate-300 hover:text-white hover:bg-white/10'
               }`}
             >
@@ -467,6 +544,18 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
 
         {/* Currency & Utilities */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button
+            onClick={() => setTab('magic_cube')}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-sky-400/50 hover:bg-sky-500/25 text-xs font-num font-black text-sky-200"
+            title={isAr ? 'متجر الماجيك كيوب وأجزاء المكعب' : 'Magic Cube Store & Fragments'}
+          >
+            <MagicCubeIcon className="w-4 h-4" />
+            <span>{profile.magicCubes ?? 0}</span>
+            <span className="text-sky-400/50">|</span>
+            <CubeFragmentIcon className="w-3.5 h-3.5" />
+            <span className="text-[11px] text-sky-300">{profile.cubeFragments ?? 0}/100</span>
+          </button>
+
           <button
             onClick={() => setTab('exchange')}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/45 hover:bg-amber-500/25 text-xs font-num font-black text-amber-200"
@@ -518,6 +607,7 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
       <div className="lg:hidden relative z-20 flex items-center gap-1 px-2 py-1.5 bg-black/80 border-b border-white/10 overflow-x-auto yos-scroll shrink-0">
         {[
           { id: 'wheel', ar: 'العجلة', en: 'Wheel' },
+          { id: 'magic_cube', ar: 'ماجيك كيوب', en: 'Magic Cube' },
           { id: 'evo', ar: 'EVO', en: 'EVO' },
           { id: 'exchange', ar: 'الاستبدال', en: 'Exchange' },
           { id: 'events', ar: 'الفعاليات', en: 'Events' },
@@ -528,7 +618,11 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
             key={item.id}
             onClick={() => setTab(item.id as ActiveTab)}
             className={`px-3 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap shrink-0 ${
-              tab === item.id ? 'bg-emerald-500 text-slate-950 font-black' : 'bg-white/10 text-slate-200'
+              tab === item.id
+                ? item.id === 'magic_cube'
+                  ? 'bg-sky-400 text-slate-950 font-black'
+                  : 'bg-emerald-500 text-slate-950 font-black'
+                : 'bg-white/10 text-slate-200'
             }`}
           >
             {isAr ? item.ar : item.en}
@@ -822,6 +916,16 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
                     </span>
                   </button>
 
+                  {/* Magic Cube Shortcut Button */}
+                  <button
+                    onClick={() => setTab('magic_cube')}
+                    className="px-2.5 lg:w-full py-1.5 rounded-lg bg-[#081b2e]/90 hover:bg-[#0d2740] border border-sky-400/60 text-sky-200 font-black text-[11px] flex items-center justify-center gap-1.5 shrink-0"
+                    title={isAr ? 'متجر الماجيك كيوب' : 'Magic Cube Store'}
+                  >
+                    <MagicCubeIcon className="w-4 h-4" />
+                    <span className="font-num">{profile.magicCubes ?? 0}</span>
+                  </button>
+
                   {/* Token Balance Readout */}
                   <div className="flex items-center gap-1.5 text-sm font-num font-black text-lime-200 drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)]">
                     <TokenIcon className="w-5 h-5" />
@@ -874,6 +978,27 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
                 </div>
               </div>
             </div>
+          )}
+
+          {tab === 'magic_cube' && (
+            <MagicCubeStoreView
+              lang={lang}
+              catalog={catalog.magicCubeCatalog || []}
+              profile={profile}
+              ownedCosmetics={save.ownedCosmetics}
+              busyId={busyAction}
+              onCraftCube={handleCraftMagicCube}
+              onRedeemCube={handleRedeemMagicCube}
+              onEquipSkin={(cosmeticId) => {
+                onEquipCosmetic(cosmeticId, 'skin');
+                onToast(isAr ? 'تم تجهيز السكن بنجاح!' : 'Skin equipped!');
+              }}
+              onOpenDiamondWheel={() => {
+                const diamond = catalog.wheels.find((w) => w.id === 'wheel_diamond' || w.category === 'diamond_royale');
+                if (diamond) setActiveWheelId(diamond.id);
+                setTab('wheel');
+              }}
+            />
           )}
 
           {tab === 'evo' && (

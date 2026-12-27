@@ -44,6 +44,7 @@ import {
 } from '../game/data';
 import { t } from '../game/i18n';
 import { StudioCameraFocus, StudioLightingPreset } from '../game/lobbyScene';
+import { PantsIcon } from './PantsIcon';
 import {
   CharacterCustomization,
   CosmeticSlot,
@@ -70,7 +71,7 @@ export interface StudioControlsProps {
   onExportGLB?: () => void;
 }
 
-const CharacterStudioBar: React.FC<StudioControlsProps> = ({
+export const CharacterStudioBar: React.FC<StudioControlsProps> = ({
   lang,
   cameraFocus,
   lightingPreset,
@@ -419,7 +420,7 @@ export const ShopScreen: React.FC<{
   studio?: StudioControlsProps;
 }> = ({ save, liveConfig, onBuy, onEquip, onPreviewSkin, onUpdateCustom, studio }) => {
   const lang = save.settings.language;
-  const [filter, setFilter] = useState<'all' | 'featured' | 'mythic' | 'daily' | 'limited' | 'exclusive' | 'history'>('all');
+  const [filter, setFilter] = useState<'all' | 'pants' | 'featured' | 'mythic' | 'daily' | 'limited' | 'exclusive' | 'history'>('all');
   const [selectedId, setSelectedId] = useState<string>('skin_itachi');
   const [mobileStudioOpen, setMobileStudioOpen] = useState(false);
 
@@ -449,6 +450,7 @@ export const ShopScreen: React.FC<{
     } else if (c.price === 0 || c.source === 'code_only' || c.unreleased) {
       return false;
     }
+    if (filter === 'pants') return c.slot === 'pants';
     if (filter === 'featured') return c.featured;
     if (filter === 'mythic') return c.rarity === 'mythic';
     if (filter === 'daily') return c.dailyOffer;
@@ -491,6 +493,7 @@ export const ShopScreen: React.FC<{
           {(
             [
               ['all', lang === 'ar' ? 'الكل' : 'All'],
+              ['pants', lang === 'ar' ? 'السراويل' : 'Pants'],
               ['mythic', lang === 'ar' ? 'المجموعة الأسطورية' : 'Mythic Collection'],
               ['featured', lang === 'ar' ? 'مميز' : 'Featured'],
               ['exclusive', lang === 'ar' ? 'حصري / خرافي' : 'Exclusive'],
@@ -558,11 +561,18 @@ export const ShopScreen: React.FC<{
                 <div
                   className="h-20 rounded-lg mb-2 flex items-center justify-center border"
                   style={{
-                    background: `linear-gradient(135deg, ${item.primaryColor}, ${item.secondaryColor})`,
+                    background:
+                      item.slot === 'pants'
+                        ? 'radial-gradient(circle at 50% 45%, #2a114d 0%, #10071f 75%)'
+                        : `linear-gradient(135deg, ${item.primaryColor}, ${item.secondaryColor})`,
                     borderColor: rc.border,
                   }}
                 >
-                  <Sparkles className="w-7 h-7 text-white/90" />
+                  {item.slot === 'pants' ? (
+                    <PantsIcon pantsId={item.id} className="w-14 h-16 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]" />
+                  ) : (
+                    <Sparkles className="w-7 h-7 text-white/90" />
+                  )}
                 </div>
                 <div className="text-[10px] font-bold" style={{ color: rc.hex }}>
                   {lang === 'ar' ? rc.labelAr : rc.labelEn}
@@ -970,6 +980,7 @@ export const ShopScreen: React.FC<{
 
 type VaultMainTab =
   | 'fashion'
+  | 'pants'
   | 'emote'
   | 'pickaxe'
   | 'studio'
@@ -979,7 +990,7 @@ type VaultMainTab =
   | 'class'
   | 'presets';
 
-type FashionSubTab = 'skins' | 'mix' | 'styles' | 'hair' | 'mask' | 'gloves' | 'boots' | 'colors';
+type FashionSubTab = 'skins' | 'pants' | 'mix' | 'styles' | 'hair' | 'mask' | 'gloves' | 'boots' | 'colors';
 type MixBodySlot = 'head' | 'top' | 'pants' | 'shoes';
 
 export const LockerScreen: React.FC<{
@@ -1017,6 +1028,7 @@ export const LockerScreen: React.FC<{
 
   const ownedBySlot = {
     skin: COSMETICS.filter((c) => c.slot === 'skin' && save.ownedCosmetics.includes(c.id)),
+    pants: COSMETICS.filter((c) => c.slot === 'pants' && save.ownedCosmetics.includes(c.id)),
     emote: COSMETICS.filter((c) => c.slot === 'emote' && save.ownedCosmetics.includes(c.id)),
     pickaxe: COSMETICS.filter((c) => c.slot === 'pickaxe' && save.ownedCosmetics.includes(c.id)),
     backbling: COSMETICS.filter((c) => c.slot === 'backbling' && save.ownedCosmetics.includes(c.id)),
@@ -1026,6 +1038,7 @@ export const LockerScreen: React.FC<{
 
   const equippedMap: Record<CosmeticSlot, string> = {
     skin: save.equipped.skinId,
+    pants: save.equipped.pantsId ?? 'pants_default',
     pickaxe: save.equipped.pickaxeId,
     glider: save.equipped.gliderId,
     backbling: save.equipped.backblingId,
@@ -1035,6 +1048,7 @@ export const LockerScreen: React.FC<{
 
   const mainCategories: Array<{ id: VaultMainTab; label: string }> = [
     { id: 'fashion', label: lang === 'ar' ? 'الموضة' : 'Fashion' },
+    { id: 'pants', label: lang === 'ar' ? 'السراويل' : 'Pants' },
     { id: 'emote', label: lang === 'ar' ? 'رقصة' : 'Emotes' },
     { id: 'pickaxe', label: lang === 'ar' ? 'أداة التعدين' : 'Pickaxe' },
     { id: 'studio', label: lang === 'ar' ? 'الوضعية' : 'Pose & 3D' },
@@ -1152,6 +1166,14 @@ export const LockerScreen: React.FC<{
         { id: 'white444_frost', ar: 'الأزرق الجليدي', en: 'FROST BLUE' },
       ],
     },
+    skin_motawwer_evo: {
+      title: lang === 'ar' ? 'سكن مطور — الطوران (أزرق / قرمزي)' : 'Motawwer Evo — 2 Beast Forms',
+      accent: '#38bdf8',
+      styles: [
+        { id: 'motawwer_blue', ar: 'الأزرق الكهربائي', en: 'CYBER BLUE' },
+        { id: 'motawwer_crimson', ar: 'الأحمر القرمزي', en: 'CRIMSON DEMON' },
+      ],
+    },
     skin_ban_zero: {
       title: lang === 'ar' ? 'BAN ZERO — الأسطورة غير المحظورة' : 'BAN ZERO — THE UNBANNED LEGEND',
       accent: '#f43f5e',
@@ -1212,7 +1234,8 @@ export const LockerScreen: React.FC<{
     label: string;
   }> = [
     { id: 'skins', icon: Shirt, count: ownedBySlot.skin.length, label: lang === 'ar' ? 'الأزياء' : 'Skins' },
-    { id: 'mix', icon: Layers, count: 4, label: lang === 'ar' ? 'خلط الملابس' : 'Mix Outfit' },
+    { id: 'pants', icon: Layers, count: ownedBySlot.pants.length, label: lang === 'ar' ? 'السراويل' : 'Pants' },
+    { id: 'mix', icon: SlidersHorizontal, count: 4, label: lang === 'ar' ? 'خلط الملابس' : 'Mix Outfit' },
     { id: 'styles', icon: Crown, count: activeSkinStyles?.styles.length ?? 1, label: lang === 'ar' ? 'الأنماط' : 'Styles' },
     { id: 'hair', icon: User, count: hairOptions.length, label: lang === 'ar' ? 'الشعر' : 'Hair' },
     { id: 'mask', icon: Glasses, count: maskOptions.length, label: lang === 'ar' ? 'الأقنعة' : 'Mask' },
@@ -1223,18 +1246,22 @@ export const LockerScreen: React.FC<{
 
   const activeSlotCosmeticId =
     mainTab === 'fashion'
-      ? save.equipped.skinId
-      : mainTab === 'emote'
-        ? save.equipped.emoteId
-        : mainTab === 'pickaxe'
-          ? save.equipped.pickaxeId
-          : mainTab === 'backbling'
-            ? save.equipped.backblingId
-            : mainTab === 'glider'
-              ? save.equipped.gliderId
-              : mainTab === 'wrap'
-                ? save.equipped.wrapId
-                : save.equipped.skinId;
+      ? fashionSub === 'pants'
+        ? save.equipped.pantsId ?? 'pants_default'
+        : save.equipped.skinId
+      : mainTab === 'pants'
+        ? save.equipped.pantsId ?? 'pants_default'
+        : mainTab === 'emote'
+          ? save.equipped.emoteId
+          : mainTab === 'pickaxe'
+            ? save.equipped.pickaxeId
+            : mainTab === 'backbling'
+              ? save.equipped.backblingId
+              : mainTab === 'glider'
+                ? save.equipped.gliderId
+                : mainTab === 'wrap'
+                  ? save.equipped.wrapId
+                  : save.equipped.skinId;
   const activePreviewItem = COSMETICS.find((c) => c.id === activeSlotCosmeticId) ?? COSMETICS[0];
   const activeClassObj = PLAYER_CLASSES.find((c) => c.id === save.equipped.classId) ?? PLAYER_CLASSES[0];
   const activeRarity = RARITY_COLORS[activePreviewItem.rarity];
@@ -1243,6 +1270,8 @@ export const LockerScreen: React.FC<{
     switch (slotId) {
       case 'skin':
         return Shirt;
+      case 'pants':
+        return Layers;
       case 'pickaxe':
         return Swords;
       case 'glider':
@@ -1377,8 +1406,20 @@ export const LockerScreen: React.FC<{
   const renderCosmeticGrid = (slotId: CosmeticSlot) => {
     const items = ownedBySlot[slotId];
     const SlotIcon = slotIconFor(slotId);
+    const hasCustomPants = slotId === 'pants' && equippedMap.pants !== 'pants_default';
     return (
-      <div className="grid grid-cols-3 gap-2">
+      <div className="space-y-2">
+        {hasCustomPants && (
+          <button
+            type="button"
+            onClick={() => onEquip('pants_default')}
+            className="w-full py-1.5 px-2.5 rounded-sm bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-[11px] font-extrabold text-rose-100 flex items-center justify-center gap-1.5 transition-colors"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            {lang === 'ar' ? 'إزالة السروال المخصص (العودة للأصلي)' : 'Remove Custom Pants (Use Skin Default)'}
+          </button>
+        )}
+        <div className="grid grid-cols-3 gap-2">
         {items.map((item) => {
           const eq = equippedMap[slotId] === item.id;
           const rc = RARITY_COLORS[item.rarity];
@@ -1411,14 +1452,21 @@ export const LockerScreen: React.FC<{
 
               {/* Center stylized preview artwork */}
               <div className="relative flex-1 flex items-center justify-center my-0.5">
-                <div
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border border-white/15 shadow-inner"
-                  style={{
-                    background: `radial-gradient(circle at 32% 28%, ${item.primaryColor}, ${item.secondaryColor} 78%, #090d16)`,
-                  }}
-                >
-                  <SlotIcon className="w-6 h-6 sm:w-7 sm:h-7 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]" />
-                </div>
+                {slotId === 'pants' ? (
+                  <PantsIcon
+                    pantsId={item.id}
+                    className="w-14 h-16 sm:w-16 sm:h-[72px] drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"
+                  />
+                ) : (
+                  <div
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full flex items-center justify-center border border-white/15 shadow-inner"
+                    style={{
+                      background: `radial-gradient(circle at 32% 28%, ${item.primaryColor}, ${item.secondaryColor} 78%, #090d16)`,
+                    }}
+                  >
+                    <SlotIcon className="w-6 h-6 sm:w-7 sm:h-7 text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.8)]" />
+                  </div>
+                )}
               </div>
 
               {/* Item Name */}
@@ -1441,6 +1489,7 @@ export const LockerScreen: React.FC<{
             </button>
           );
         })}
+        </div>
       </div>
     );
   };
@@ -1504,6 +1553,9 @@ export const LockerScreen: React.FC<{
           </>
         );
       }
+      if (fashionSub === 'pants') {
+        return renderCosmeticGrid('pants');
+      }
       if (fashionSub === 'mix') {
         const slotMeta: Array<{
           id: MixBodySlot;
@@ -1518,10 +1570,17 @@ export const LockerScreen: React.FC<{
           { id: 'shoes', labelAr: 'الحذاء', labelEn: 'Shoes', field: 'mixShoesSkinId', current: custom.mixShoesSkinId },
         ];
         const activeMeta = slotMeta.find((m) => m.id === mixSlot) ?? slotMeta[2];
-        const hasAnyMix = slotMeta.some((m) => Boolean(m.current));
+        const hasCustomPantsEquipped = equippedMap.pants !== 'pants_default';
+        const hasAnyMix = slotMeta.some((m) => Boolean(m.current)) || hasCustomPantsEquipped;
         const nameForSkin = (id?: string) => {
           const found = COSMETICS.find((c) => c.id === (id || save.equipped.skinId));
           return found ? found.name[lang] : id ?? save.equipped.skinId;
+        };
+        const labelForSlot = (slot: (typeof slotMeta)[number]) => {
+          if (slot.id === 'pants' && hasCustomPantsEquipped) {
+            return nameForSkin(equippedMap.pants);
+          }
+          return slot.current ? nameForSkin(slot.current) : lang === 'ar' ? 'الأساسي' : 'Base';
         };
         return (
           <div className="space-y-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
@@ -1535,14 +1594,15 @@ export const LockerScreen: React.FC<{
                 </div>
                 {hasAnyMix && (
                   <button
-                    onClick={() =>
+                    onClick={() => {
                       onUpdateCustom({
                         mixHeadSkinId: undefined,
                         mixTopSkinId: undefined,
                         mixPantsSkinId: undefined,
                         mixShoesSkinId: undefined,
-                      })
-                    }
+                      });
+                      if (hasCustomPantsEquipped) onEquip('pants_default');
+                    }}
                     className="px-2 py-1 rounded bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-[10px] font-extrabold text-rose-200 flex items-center gap-1"
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -1565,7 +1625,7 @@ export const LockerScreen: React.FC<{
                     >
                       <div className="text-[10px] font-black">{lang === 'ar' ? slot.labelAr : slot.labelEn}</div>
                       <div className="text-[9px] text-amber-300/90 truncate mt-0.5">
-                        {slot.current ? nameForSkin(slot.current) : lang === 'ar' ? 'الأساسي' : 'Base'}
+                        {labelForSlot(slot)}
                       </div>
                     </button>
                   );
@@ -1578,15 +1638,34 @@ export const LockerScreen: React.FC<{
               </div>
             </div>
 
+            {mixSlot === 'pants' && (
+              <div className="space-y-1.5">
+                <div className="text-[10.5px] font-extrabold text-amber-300">
+                  {lang === 'ar' ? 'السراويل المضافة (أنجليك وكارجو)' : 'Custom Pants Collection'}
+                </div>
+                {renderCosmeticGrid('pants')}
+                <div className="pt-1 text-[10px] text-slate-400">
+                  {lang === 'ar' ? 'أو اختر سروالاً من سكناتك:' : 'Or borrow pants from your skins:'}
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-3 gap-2">
               <button
-                onClick={() => onUpdateCustom({ [activeMeta.field]: undefined })}
+                onClick={() => {
+                  onUpdateCustom({ [activeMeta.field]: undefined });
+                  if (mixSlot === 'pants' && hasCustomPantsEquipped) {
+                    onEquip('pants_default');
+                  }
+                }}
                 className={`relative aspect-[1/1.05] rounded-sm bg-[#101521] border overflow-hidden flex flex-col justify-between p-1.5 ${
-                  !activeMeta.current ? 'border-cyan-400 ring-1 ring-cyan-300/80 bg-[#142033]' : 'border-white/12 hover:border-white/35'
+                  !activeMeta.current && (mixSlot !== 'pants' || !hasCustomPantsEquipped)
+                    ? 'border-cyan-400 ring-1 ring-cyan-300/80 bg-[#142033]'
+                    : 'border-white/12 hover:border-white/35'
                 }`}
               >
                 <div className="flex items-center justify-end w-full">
-                  {!activeMeta.current && (
+                  {!activeMeta.current && (mixSlot !== 'pants' || !hasCustomPantsEquipped) && (
                     <span className="w-4 h-4 rounded-sm bg-cyan-400 text-[#07131e] flex items-center justify-center">
                       <Check className="w-2.5 h-2.5 stroke-[3]" />
                     </span>
@@ -1603,12 +1682,18 @@ export const LockerScreen: React.FC<{
               </button>
 
               {ownedBySlot.skin.map((skinItem) => {
-                const selected = activeMeta.current === skinItem.id;
+                const selected =
+                  activeMeta.current === skinItem.id && (mixSlot !== 'pants' || !hasCustomPantsEquipped);
                 const rar = RARITY_COLORS[skinItem.rarity];
                 return (
                   <button
                     key={`mix_${mixSlot}_${skinItem.id}`}
-                    onClick={() => onUpdateCustom({ [activeMeta.field]: skinItem.id })}
+                    onClick={() => {
+                      onUpdateCustom({ [activeMeta.field]: skinItem.id });
+                      if (mixSlot === 'pants' && hasCustomPantsEquipped) {
+                        onEquip('pants_default');
+                      }
+                    }}
                     className={`relative aspect-[1/1.05] rounded-sm bg-[#101521] border overflow-hidden flex flex-col justify-between p-1.5 ${
                       selected ? 'border-amber-400 ring-1 ring-amber-300/80 bg-[#1b2235]' : 'border-white/12 hover:border-white/35'
                     }`}
@@ -1829,7 +1914,14 @@ export const LockerScreen: React.FC<{
       );
     }
 
-    if (mainTab === 'emote' || mainTab === 'pickaxe' || mainTab === 'backbling' || mainTab === 'glider' || mainTab === 'wrap') {
+    if (
+      mainTab === 'pants' ||
+      mainTab === 'emote' ||
+      mainTab === 'pickaxe' ||
+      mainTab === 'backbling' ||
+      mainTab === 'glider' ||
+      mainTab === 'wrap'
+    ) {
       return renderCosmeticGrid(mainTab);
     }
 

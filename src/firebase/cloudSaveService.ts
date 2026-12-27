@@ -11,7 +11,7 @@ import { GRANDMASTER_MIN_POINTS } from '../game/data';
 import { REDEEM_CODE_SKIN_IDS } from '../game/saveStore';
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 
-const MAX_COSMETICS = 200;
+const MAX_COSMETICS = 400;
 const MAX_TIERS = 120;
 
 const clampNum = (val: number, min: number, max: number): number => {
@@ -52,6 +52,7 @@ export interface CloudSavePayload {
   ownedCosmetics: string[];
   equipped: {
     skinId: string;
+    pantsId?: string;
     pickaxeId: string;
     gliderId: string;
     backblingId: string;
@@ -107,7 +108,7 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
   return {
     ownerId: uid,
     displayName: safeDisplayName(save.displayName),
-    level: clampInt(save.level, 1, 500),
+    level: clampInt(save.level, 1, 1000),
     xp: clampNum(save.xp, 0, 100_000_000),
     totalXp: clampNum(save.totalXp, 0, 1_000_000_000),
     yosCoins: clampNum(save.yosCoins, 0, 100_000_000),
@@ -120,6 +121,7 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
     ownedCosmetics: safeCosmetics,
     equipped: {
       skinId: safeId(save.equipped.skinId, 'skin_nova_vibe'),
+      pantsId: safeId(save.equipped.pantsId || 'pants_default', 'pants_default'),
       pickaxeId: safeId(save.equipped.pickaxeId, 'pick_photon'),
       gliderId: safeId(save.equipped.gliderId, 'glider_comet'),
       backblingId: safeId(save.equipped.backblingId, 'back_wings_mini'),
@@ -187,6 +189,12 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
                 'hiphop_fire',
                 'hiphop_toxic',
                 'hiphop_chrome',
+                'white444_crimson',
+                'white444_violet',
+                'white444_toxic',
+                'white444_frost',
+                'motawwer_blue',
+                'motawwer_crimson',
               ].includes(save.equipped.custom.skinStyleVariant)
                 ? { skinStyleVariant: save.equipped.custom.skinStyleVariant }
                 : {}),
@@ -362,6 +370,7 @@ export function mergeCloudIntoLocal(
     ownedCosmetics: (() => {
       const merged = Array.from(
         new Set([
+          ...(Array.isArray(localSave.ownedCosmetics) ? localSave.ownedCosmetics.filter((id) => id.startsWith('pants_')) : []),
           ...(Array.isArray(cloud.ownedCosmetics) ? cloud.ownedCosmetics : []),
           ...(Array.isArray(localSave.ownedCosmetics) ? localSave.ownedCosmetics : []),
         ]),
@@ -374,6 +383,7 @@ export function mergeCloudIntoLocal(
     })(),
     equipped: {
       skinId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.skinId) ? 'skin_nova_vibe' : (cloud.equipped.skinId || localSave.equipped.skinId),
+      pantsId: (cloud.equipped as { pantsId?: string }).pantsId || localSave.equipped.pantsId || 'pants_default',
       pickaxeId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.pickaxeId) ? 'pick_photon' : (cloud.equipped.pickaxeId || localSave.equipped.pickaxeId),
       gliderId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.gliderId) ? 'glider_comet' : (cloud.equipped.gliderId || localSave.equipped.gliderId),
       backblingId: REDEEM_CODE_SKIN_IDS.has(cloud.equipped.backblingId) ? 'back_wings_mini' : (cloud.equipped.backblingId || localSave.equipped.backblingId),
@@ -387,10 +397,20 @@ export function mergeCloudIntoLocal(
     selectedMode: (cloud.selectedMode as PlayerSave['selectedMode']) || localSave.selectedMode,
     trainingSubMode: (cloud.trainingSubMode as PlayerSave['trainingSubMode']) || localSave.trainingSubMode,
     stats: mergedStats,
-    settings: {
-      ...localSave.settings,
-      ...(cloud.settings || {}),
-    },
+    settings: (() => {
+      const merged = {
+        ...localSave.settings,
+        ...(cloud.settings || {}),
+      };
+      if (
+        typeof localStorage !== 'undefined' &&
+        localStorage.getItem('yosbros_uncap_fps_cloud_v2') !== '1'
+      ) {
+        localStorage.setItem('yosbros_uncap_fps_cloud_v2', '1');
+        if (merged.targetFps === 60) merged.targetFps = 0;
+      }
+      return merged;
+    })(),
     partyMembers: localSave.partyMembers.map((m) =>
       m.id === 'self'
         ? { ...m, name: cloud.displayName || m.name, skinId: cloud.equipped.skinId || m.skinId }

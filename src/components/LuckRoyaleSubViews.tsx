@@ -35,6 +35,7 @@ import {
   type LuckPlayerProfile,
   type LuckRarity,
   type LuckWheelView,
+  type MagicCubeCatalogItem,
 } from '../game/luckyRoyaleApi';
 import { COSMETIC_MAP } from '../game/data';
 import { LuckHeroShowcase3D } from './LuckHeroShowcase3D';
@@ -69,6 +70,47 @@ export const TokenIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h
     referrerPolicy="no-referrer"
     className={`${className} rounded-full object-cover border border-amber-400/60 shrink-0`}
   />
+);
+
+export const MagicCubeIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+  <svg viewBox="0 0 64 64" className={`${className} shrink-0 drop-shadow-[0_0_10px_rgba(56,189,248,0.8)]`} aria-hidden="true">
+    <defs>
+      <linearGradient id="mcTop" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#e0f2fe" />
+        <stop offset="55%" stopColor="#38bdf8" />
+        <stop offset="100%" stopColor="#0284c7" />
+      </linearGradient>
+      <linearGradient id="mcLeft" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#0ea5e9" />
+        <stop offset="100%" stopColor="#1e3a8a" />
+      </linearGradient>
+      <linearGradient id="mcRight" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#7dd3fc" />
+        <stop offset="100%" stopColor="#0369a1" />
+      </linearGradient>
+    </defs>
+    {/* Outer glowing cube silhouette */}
+    <polygon points="32,6 56,19 32,32 8,19" fill="url(#mcTop)" stroke="#bae6fd" strokeWidth="1.5" />
+    <polygon points="8,19 32,32 32,58 8,45" fill="url(#mcLeft)" stroke="#38bdf8" strokeWidth="1.5" />
+    <polygon points="56,19 32,32 32,58 56,45" fill="url(#mcRight)" stroke="#7dd3fc" strokeWidth="1.5" />
+    {/* Rubik grid cuts + radiant inner core */}
+    <line x1="20" y1="12.5" x2="44" y2="25.5" stroke="#082f49" strokeOpacity="0.65" strokeWidth="1.3" />
+    <line x1="44" y1="12.5" x2="20" y2="25.5" stroke="#082f49" strokeOpacity="0.65" strokeWidth="1.3" />
+    <line x1="20" y1="25.5" x2="20" y2="51.5" stroke="#082f49" strokeOpacity="0.65" strokeWidth="1.3" />
+    <line x1="44" y1="25.5" x2="44" y2="51.5" stroke="#082f49" strokeOpacity="0.65" strokeWidth="1.3" />
+    <line x1="8" y1="32" x2="32" y2="45" stroke="#082f49" strokeOpacity="0.65" strokeWidth="1.3" />
+    <line x1="56" y1="32" x2="32" y2="45" stroke="#082f49" strokeOpacity="0.65" strokeWidth="1.3" />
+    <polygon points="32,16 39,19.5 32,23 25,19.5" fill="#ffffff" fillOpacity="0.85" />
+  </svg>
+);
+
+export const CubeFragmentIcon: React.FC<{ className?: string }> = ({ className = 'w-5 h-5' }) => (
+  <svg viewBox="0 0 48 48" className={`${className} shrink-0 drop-shadow-[0_0_8px_rgba(56,189,248,0.75)]`} aria-hidden="true">
+    <polygon points="24,4 40,18 28,44 10,28" fill="#0284c7" stroke="#bae6fd" strokeWidth="1.6" />
+    <polygon points="24,4 40,18 24,25 14,16" fill="#7dd3fc" />
+    <polygon points="14,16 24,25 28,44 10,28" fill="#0369a1" />
+    <polygon points="24,13 31,19 24,24 19,18" fill="#e0f2fe" fillOpacity="0.9" />
+  </svg>
 );
 
 // ---------------------------------------------------------------------------
@@ -351,8 +393,16 @@ export const CongratulationsModal: React.FC<{
                   boxShadow: `0 0 42px ${rMeta.glow}`,
                 }}
               >
-                <span className="text-7xl select-none" style={{ color: rMeta.color }}>
-                  {bestItem.slot === 'token' ? <TokenIcon className="w-24 h-24" /> : getSlotIcon(bestItem.slot)}
+                <span className="text-7xl select-none flex items-center justify-center" style={{ color: rMeta.color }}>
+                  {bestItem.slot === 'token' ? (
+                    <TokenIcon className="w-24 h-24" />
+                  ) : bestItem.slot === 'magic_cube' ? (
+                    <MagicCubeIcon className="w-28 h-28" />
+                  ) : bestItem.slot === 'cube_fragment' ? (
+                    <CubeFragmentIcon className="w-24 h-24" />
+                  ) : (
+                    getSlotIcon(bestItem.slot)
+                  )}
                 </span>
                 {bestItem.amount > 1 && (
                   <span className="mt-2 font-num text-xl font-black text-white">×{bestItem.amount}</span>
@@ -361,13 +411,33 @@ export const CongratulationsModal: React.FC<{
 
               <div className="text-center md:text-start space-y-3 max-w-sm">
                 <div className="text-xs font-black tracking-widest" style={{ color: rMeta.color }}>
-                  {rMeta[lang]} · {bestItem.slot.toUpperCase()}
+                  {rMeta[lang]} · {bestItem.slot.toUpperCase().replace('_', ' ')}
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-display font-black text-white">
                   {bestItem.rewardName[lang]}
                 </h2>
                 {bestCosmetic && (
                   <p className="text-sm text-slate-300 leading-relaxed">{bestCosmetic.description[lang]}</p>
+                )}
+                {bestItem.slot === 'magic_cube' && (
+                  <div className="p-3 rounded-xl bg-sky-500/15 border border-sky-400/45 text-xs text-sky-100 flex items-center gap-2">
+                    <MagicCubeIcon className="w-6 h-6" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'اذهب إلى تبويب «ماجيك كيوب» لاستبداله فوراً بأي حزمة حصرية!'
+                        : 'Open the Magic Cube Store tab to redeem any exclusive bundle for 1 Magic Cube!'}
+                    </span>
+                  </div>
+                )}
+                {bestItem.slot === 'cube_fragment' && (
+                  <div className="p-3 rounded-xl bg-sky-500/15 border border-sky-400/45 text-xs text-sky-100 flex items-center gap-2">
+                    <CubeFragmentIcon className="w-5 h-5" />
+                    <span>
+                      {lang === 'ar'
+                        ? 'اجمع 100 جزء مكعب لتحويلها إلى 1 ماجيك كيوب كامل!'
+                        : 'Collect 100 Cube Fragments to craft 1 full Magic Cube!'}
+                    </span>
+                  </div>
                 )}
                 {bestItem.wasDuplicate && (
                   <div className="p-3 rounded-xl bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200 flex items-center gap-2">
@@ -402,7 +472,15 @@ export const CongratulationsModal: React.FC<{
                       {rm.en}
                     </div>
                     <div className="text-3xl leading-none flex items-center justify-center">
-                      {rw.slot === 'token' ? <TokenIcon className="w-10 h-10" /> : getSlotIcon(rw.slot)}
+                      {rw.slot === 'token' ? (
+                        <TokenIcon className="w-10 h-10" />
+                      ) : rw.slot === 'magic_cube' ? (
+                        <MagicCubeIcon className="w-11 h-11" />
+                      ) : rw.slot === 'cube_fragment' ? (
+                        <CubeFragmentIcon className="w-10 h-10" />
+                      ) : (
+                        getSlotIcon(rw.slot)
+                      )}
                     </div>
                     <div className="w-full">
                       <div className="text-[11px] font-extrabold text-white truncate">{rw.rewardName[lang]}</div>
@@ -661,6 +739,256 @@ export const ExchangeStoreView: React.FC<{
                   </>
                 )}
               </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+// ---------------------------------------------------------------------------
+// MAGIC CUBE STORE & FRAGMENT CRAFTING VIEW (FREE FIRE STYLE)
+// ---------------------------------------------------------------------------
+export const MagicCubeStoreView: React.FC<{
+  lang: Language;
+  catalog: MagicCubeCatalogItem[];
+  profile: LuckPlayerProfile;
+  ownedCosmetics: string[];
+  busyId: string | null;
+  onCraftCube: (count: number) => void;
+  onRedeemCube: (item: MagicCubeCatalogItem) => void;
+  onEquipSkin: (cosmeticId: string) => void;
+  onOpenDiamondWheel: () => void;
+}> = ({
+  lang,
+  catalog,
+  profile,
+  ownedCosmetics,
+  busyId,
+  onCraftCube,
+  onRedeemCube,
+  onEquipSkin,
+  onOpenDiamondWheel,
+}) => {
+  const isAr = lang === 'ar';
+  const [filter, setFilter] = useState<'all' | 'available' | 'owned'>('all');
+  const ownedSet = new Set([...ownedCosmetics, ...profile.inventory.cosmeticIds]);
+  const magicCubes = profile.magicCubes ?? 0;
+  const cubeFragments = profile.cubeFragments ?? 0;
+  const craftableCount = Math.floor(cubeFragments / 100);
+  const progressIntoCurrent = cubeFragments >= 100 ? 100 : cubeFragments;
+  const neededToNext = Math.max(0, 100 - (cubeFragments % 100 === 0 && cubeFragments > 0 ? 100 : cubeFragments % 100));
+
+  const filtered = catalog.filter((item) => {
+    const owned = ownedSet.has(item.cosmeticId);
+    if (filter === 'available') return !owned;
+    if (filter === 'owned') return owned;
+    return true;
+  });
+
+  return (
+    <div className="space-y-5">
+      {/* Top Showcase: Magic Cube Vault + 100-Fragment Crafter */}
+      <div className="rounded-2xl border border-sky-400/45 bg-gradient-to-br from-[#071828] via-[#0a1322] to-[#060c14] p-5 shadow-[0_0_50px_rgba(56,189,248,0.16)]">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          {/* Left: Magic Cube Balance */}
+          <div className="flex items-center gap-4">
+            <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-sky-400/25 via-cyan-500/15 to-blue-900/30 border border-sky-300/50 flex items-center justify-center shrink-0">
+              <MagicCubeIcon className="w-14 h-14" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-[11px] font-black tracking-widest text-sky-300 uppercase">
+                {isAr ? 'متجر الماجيك كيوب الحصري' : 'MAGIC CUBE EXCHANGE'}
+              </div>
+              <div className="flex items-baseline gap-2.5">
+                <span className="text-3xl font-num font-black text-white">{magicCubes}</span>
+                <span className="text-sm font-bold text-sky-200">
+                  {isAr ? 'ماجيك كيوب متاح' : 'Magic Cube(s)'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 max-w-md leading-relaxed">
+                {isAr
+                  ? 'كل حزمة أسطورية في المتجر تُستبدل بـ 1 ماجيك كيوب فقط — احصل عليه مباشرة من السحبات أو بدمج 100 جزء مكعب.'
+                  : 'Redeem any exclusive bundle below for 1 Magic Cube — drop a full cube from spins or craft 1 from 100 Cube Fragments.'}
+              </p>
+            </div>
+          </div>
+
+          {/* Right: Cube Fragments -> Magic Cube Converter */}
+          <div className="lg:min-w-[360px] rounded-xl border border-sky-400/30 bg-black/45 p-4 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <CubeFragmentIcon className="w-6 h-6" />
+                <div>
+                  <div className="text-xs font-black text-sky-200">
+                    {isAr ? 'أجزاء المكعب (Cube Fragments)' : 'Cube Fragments'}
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {craftableCount > 0
+                      ? isAr
+                        ? `جاهز لدمج ${craftableCount} ماجيك كيوب!`
+                        : `Ready to craft ${craftableCount} Magic Cube(s)!`
+                      : isAr
+                        ? `متبقي ${neededToNext} جزء لصنع المكعب التالي`
+                        : `${neededToNext} more fragments to craft 1 Cube`}
+                  </div>
+                </div>
+              </div>
+              <div className="text-lg font-num font-black text-sky-300">
+                {cubeFragments} <span className="text-xs text-slate-400">/ 100</span>
+              </div>
+            </div>
+
+            <div className="h-2 rounded-full bg-slate-900 border border-sky-400/20 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-sky-500 via-cyan-300 to-blue-400 transition-all duration-300"
+                style={{ width: `${Math.min(100, progressIntoCurrent)}%` }}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                disabled={craftableCount < 1 || busyId === 'mc_craft'}
+                onClick={() => onCraftCube(1)}
+                className={`flex-1 py-2 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 transition-colors ${
+                  craftableCount >= 1
+                    ? 'bg-gradient-to-r from-sky-400 to-cyan-300 hover:brightness-110 text-slate-950'
+                    : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                }`}
+              >
+                <MagicCubeIcon className="w-4 h-4" />
+                <span>
+                  {busyId === 'mc_craft'
+                    ? '...'
+                    : isAr
+                      ? 'دمج 100 جزء ← 1 كيوب'
+                      : 'CRAFT 1 CUBE (100)'}
+                </span>
+              </button>
+
+              {craftableCount >= 2 && (
+                <button
+                  disabled={busyId === 'mc_craft'}
+                  onClick={() => onCraftCube(craftableCount)}
+                  className="py-2 px-3 rounded-lg bg-sky-500/25 border border-sky-400/50 hover:bg-sky-500/35 text-sky-200 text-xs font-black"
+                >
+                  {isAr ? `دمج الكل (×${craftableCount})` : `CRAFT ALL (×${craftableCount})`}
+                </button>
+              )}
+
+              <button
+                onClick={onOpenDiamondWheel}
+                className="py-2 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold"
+              >
+                {isAr ? 'دايموند رويال' : 'Diamond Royale'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Filter Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="text-sm font-black text-white">
+          {isAr ? `الحزم المتاحة (${filtered.length})` : `Available Bundles (${filtered.length})`}
+        </div>
+        <div className="flex items-center gap-1.5 bg-black/45 p-1 rounded-xl border border-white/10">
+          {[
+            ['all', isAr ? 'الكل' : 'All'],
+            ['available', isAr ? 'غير مملوك' : 'Unowned'],
+            ['owned', isAr ? 'المملوكة' : 'Owned'],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              onClick={() => setFilter(id as typeof filter)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                filter === id ? 'bg-sky-400 text-slate-950 font-black' : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Bundles Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        {filtered.map((item) => {
+          const rm = RARITY_META[item.rarity] || RARITY_META.mythic;
+          const owned = ownedSet.has(item.cosmeticId);
+          const cost = Math.max(1, item.cubeCost);
+          const canRedeem = !owned && magicCubes >= cost;
+          const cosmetic = COSMETIC_MAP[item.cosmeticId];
+          const primary = cosmetic?.primaryColor || item.accentColor;
+          const secondary = cosmetic?.secondaryColor || '#0f172a';
+
+          return (
+            <div
+              key={item.id}
+              className="rounded-2xl border bg-[#08101a] p-4 flex flex-col justify-between gap-4 transition-transform hover:-translate-y-0.5"
+              style={{ borderColor: owned ? '#22c55e66' : `${item.accentColor || '#38bdf8'}55` }}
+            >
+              <div className="space-y-3">
+                <div className="flex items-center justify-between text-[11px] font-black">
+                  <span style={{ color: rm.color }}>{rm[lang]}</span>
+                  {item.featuredTag && <span className="text-sky-300">{item.featuredTag[lang]}</span>}
+                </div>
+
+                {/* Bundle Swatch Card */}
+                <div
+                  className="h-32 rounded-xl relative overflow-hidden flex flex-col items-center justify-center border border-white/10"
+                  style={{
+                    background: `radial-gradient(circle at 50% 30%, ${primary}44, ${secondary}dd 75%, #050910 100%)`,
+                  }}
+                >
+                  <span className="text-5xl drop-shadow-[0_4px_14px_rgba(0,0,0,0.85)]" style={{ color: rm.color }}>
+                    {getSlotIcon(item.slot)}
+                  </span>
+                  <div className="mt-2 inline-flex items-center gap-1 text-[11px] font-num font-black text-sky-200">
+                    <MagicCubeIcon className="w-4 h-4" />
+                    <span>{cost}</span>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="font-extrabold text-sm text-white">{item.name[lang]}</div>
+                  <div className="text-xs text-slate-400 mt-1 line-clamp-2">{item.description[lang]}</div>
+                </div>
+              </div>
+
+              {owned ? (
+                <button
+                  onClick={() => onEquipSkin(item.cosmeticId)}
+                  className="w-full py-2.5 px-4 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/35 text-emerald-200 border border-emerald-400/45 text-xs font-black flex items-center justify-center gap-2 transition-colors"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>{isAr ? 'مملوك · تجهيز الآن' : 'OWNED · EQUIP'}</span>
+                </button>
+              ) : (
+                <button
+                  disabled={!canRedeem || busyId === item.id}
+                  onClick={() => onRedeemCube(item)}
+                  className={`w-full py-2.5 px-4 rounded-xl text-xs font-black flex items-center justify-center gap-2 transition-colors ${
+                    canRedeem
+                      ? 'bg-gradient-to-r from-sky-400 via-cyan-300 to-blue-400 hover:brightness-110 text-slate-950 shadow-[0_4px_18px_rgba(56,189,248,0.35)]'
+                      : 'bg-slate-800 text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <MagicCubeIcon className="w-4 h-4" />
+                  <span>
+                    {busyId === item.id
+                      ? '...'
+                      : canRedeem
+                        ? isAr
+                          ? `استبدال (${cost} ماجيك كيوب)`
+                          : `EXCHANGE (${cost} CUBE)`
+                        : isAr
+                          ? `يتطلب ${cost} ماجيك كيوب`
+                          : `NEEDS ${cost} MAGIC CUBE`}
+                  </span>
+                </button>
+              )}
             </div>
           );
         })}
@@ -1097,6 +1425,16 @@ export const LuckProfileView: React.FC<{
                   {tx.ticketsDelta !== 0 && (
                     <div className="text-sky-300 text-[10px]">
                       {tx.ticketsDelta > 0 ? '+' : ''}{tx.ticketsDelta} TKT
+                    </div>
+                  )}
+                  {Boolean(tx.magicCubesDelta) && (
+                    <div className="text-cyan-300 text-[10px]">
+                      {(tx.magicCubesDelta || 0) > 0 ? '+' : ''}{tx.magicCubesDelta} CUBE
+                    </div>
+                  )}
+                  {Boolean(tx.cubeFragmentsDelta) && (
+                    <div className="text-sky-200 text-[10px]">
+                      {(tx.cubeFragmentsDelta || 0) > 0 ? '+' : ''}{tx.cubeFragmentsDelta} FRAG
                     </div>
                   )}
                 </div>

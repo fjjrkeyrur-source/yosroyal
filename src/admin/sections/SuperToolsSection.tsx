@@ -73,6 +73,11 @@ interface SuperToolsProps {
 
 const SKIN_CATALOG = [
   { id: 'skin_sahrawi_legend', ar: 'الصحراوي الأسطوري — قناع الأوني المشتعل', en: 'SAHRAWI LEGEND — FLAME ONI' },
+  { id: 'skin_jallad', ar: 'جلاد', en: 'Jallad' },
+  { id: 'skin_brazili', ar: 'برازيلي', en: 'Brazili' },
+  { id: 'skin_qatilo', ar: 'قاتلو', en: 'Qatilo' },
+  { id: 'skin_motawwer_evo', ar: 'سكن مطور (طوران)', en: 'Motawwer Evo (2 Styles)' },
+  { id: 'skin_criminal_red', ar: 'كرمنال الأحمر', en: 'Red Criminal' },
   { id: 'skin_white444', ar: 'وايت 444 — الأرنب الأسطوري (4 ألوان)', en: 'WHITE444 — BUNNY WARRIOR (4 Styles)' },
   { id: 'skin_crown_sovereign', ar: 'الملك المتوّج — CROWN SOVEREIGN (ميثيك جديد)', en: 'CROWN SOVEREIGN (New Mythic)' },
   { id: 'skin_neon_samurai', ar: 'الساموراي الرقمي X — NEON SAMURAI (ميثيك جديد)', en: 'NEON SAMURAI X (New Mythic)' },
@@ -345,7 +350,7 @@ export const SuperToolsSection: React.FC<SuperToolsProps> = ({
     setStatElims(playerSave.stats.eliminations);
     setStatHs(playerSave.stats.headshots);
     setRankPoints(playerSave.rankPoints);
-    setLevelVal(Math.min(500, playerSave.level + 5));
+    setLevelVal(Math.min(1000, playerSave.level + 5));
   }, [playerSave?.id]);
 
   const reasonOrDefault = (fallback: string) =>
@@ -391,10 +396,10 @@ export const SuperToolsSection: React.FC<SuperToolsProps> = ({
     {
       key: 'max_level',
       label: 'MAX LEVEL',
-      ar: 'أقصى مستوى (Lv.500)',
-      en: 'Set Max Level (500)',
-      previewAr: `المستوى: Lv.${selfLevel} ← Lv.500`,
-      previewEn: `Level: Lv.${selfLevel} → Lv.500`,
+      ar: 'أقصى مستوى (Lv.1000)',
+      en: 'Set Max Level (1000)',
+      previewAr: `المستوى: Lv.${selfLevel} ← Lv.1000`,
+      previewEn: `Level: Lv.${selfLevel} → Lv.1000`,
       tone: 'from-blue-600 to-cyan-500 text-white',
       allowed: Boolean(onMutateSelf),
     },
@@ -450,7 +455,7 @@ export const SuperToolsSection: React.FC<SuperToolsProps> = ({
       } else if (cmdKey === 'xp_10000') {
         runSelf({ type: 'xp', amount: 10000 });
       } else if (cmdKey === 'max_level') {
-        runSelf({ type: 'level', level: 500 });
+        runSelf({ type: 'level', level: 1000 });
       } else if (cmdKey === 'unlock_skins') {
         runSelf({ type: 'unlock_pack', pack: 'skins' });
       } else if (cmdKey === 'unlock_emotes') {
@@ -674,7 +679,7 @@ export const SuperToolsSection: React.FC<SuperToolsProps> = ({
                 <input
                   type="number"
                   min={1}
-                  max={500}
+                  max={1000}
                   value={levelVal}
                   onChange={(e) => setLevelVal(Number(e.target.value))}
                   className="flex-1 px-3 py-2 rounded-xl bg-[#07090f] border border-white/15 text-white font-num"

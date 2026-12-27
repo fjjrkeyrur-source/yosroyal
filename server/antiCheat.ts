@@ -312,7 +312,7 @@ export function registerOrSyncPlayer(
       id: cleanId,
       displayName: cleanName,
       email: safeEmail || `${cleanId}@player.yosbros.gg`,
-      level: Math.max(1, Math.min(500, Math.trunc(Number(input.level ?? 1)))),
+      level: Math.max(1, Math.min(1000, Math.trunc(Number(input.level ?? 1)))),
       xp: 0,
       totalXp: Math.max(0, Math.trunc(Number(input.totalXp ?? 0))),
       yosCoins: Math.max(0, Math.trunc(Number(input.yosCoins ?? 1050))),

@@ -8,8 +8,15 @@ import {
   createRealisticSkyTexture,
   createRenderer,
   detectSoftwareWebGL,
-  scheduleAfterDraw,
 } from './threeUtils';
+import {
+  cancelScheduledFrame,
+  createFrameScheduleHandle,
+  getGlobalTargetFps,
+  recordRenderedFrame,
+  scheduleHighFpsFrame,
+  type TargetFpsOption,
+} from './frameScheduler';
 import { CharacterCustomization, FacialExpression } from './types';
 
 export type StudioCameraFocus = 'full' | 'front' | 'side' | 'back' | 'turntable' | 'face' | 'upper' | 'boots';
@@ -17,6 +24,7 @@ export type StudioLightingPreset = 'rift' | 'studio' | 'white' | 'sunset' | 'neo
 
 export interface LobbySceneState {
   skinId: string;
+  pantsId?: string;
   pickaxeId: string;
   backblingId: string;
   gliderId: string;
@@ -38,9 +46,15 @@ export class LobbyStageController {
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
   private isSoftwareGl: boolean;
-  private frameId = 0;
+  private frameHandle = createFrameScheduleHandle();
   private disposed = false;
   private startTime = performance.now();
+  private lastFrameMs = performance.now();
+  private avgFrameMs = 6;
+  private adaptiveResMult = 1;
+  private adaptiveCheckAccum = 0;
+  private targetFps: TargetFpsOption = getGlobalTargetFps();
+  private resolutionScale = 1;
 
   private heroRig: HeroRig | null = null;
   private heroPivot = new THREE.Group();
@@ -1402,6 +1416,7 @@ export class LobbyStageController {
     this.heroRebuildAt = performance.now();
     this.heroRig = createHeroRig({
       skinId: state.skinId,
+      pantsId: state.pantsId,
       pickaxeId: state.pickaxeId,
       backblingId: state.backblingId,
       gliderId: state.gliderId,
@@ -1436,6 +1451,7 @@ export class LobbyStageController {
         : '';
     const heroChanged =
       next.skinId !== this.currentState.skinId ||
+      next.pantsId !== this.currentState.pantsId ||
       next.pickaxeId !== this.currentState.pickaxeId ||
       next.backblingId !== this.currentState.backblingId ||
       next.gliderId !== this.currentState.gliderId ||
@@ -1494,6 +1510,13 @@ export class LobbyStageController {
     this.zoomOffset = 0;
   }
 
+  public setPerformanceOptions(targetFps: TargetFpsOption, resolutionScale: number) {
+    this.targetFps = targetFps;
+    this.resolutionScale = resolutionScale;
+    const maxDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
+    this.renderer.setPixelRatio(Math.max(0.65, maxDpr * this.resolutionScale * this.adaptiveResMult));
+  }
+
   public exportHeroGLB(filename?: string) {
     if (!this.heroRig) return;
     const exporter = new GLTFExporter();
@@ -1528,8 +1551,33 @@ export class LobbyStageController {
 
   private tick() {
     if (this.disposed) return;
-    const t = (performance.now() - this.startTime) * 0.001;
-    const dt = 0.016;
+    const frameStartMs = performance.now();
+    const t = (frameStartMs - this.startTime) * 0.001;
+    const rawDt = (frameStartMs - this.lastFrameMs) * 0.001;
+    this.lastFrameMs = frameStartMs;
+    const dt = Math.min(Math.max(rawDt, 0.0005), 0.05);
+
+    const effectiveTargetFps = this.targetFps ?? getGlobalTargetFps();
+    const highFpsMode = effectiveTargetFps === 0 || effectiveTargetFps >= 120;
+    const frameMs = Math.min(80, Math.max(1.5, rawDt * 1000));
+    this.avgFrameMs = this.avgFrameMs * 0.92 + frameMs * 0.08;
+    this.adaptiveCheckAccum += dt;
+    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 1.0) {
+      this.adaptiveCheckAccum = 0;
+      const dropMs = highFpsMode ? 7.6 : 20;
+      const boostMs = highFpsMode ? 4.8 : 14;
+      let nextMult = this.adaptiveResMult;
+      if (this.avgFrameMs > dropMs && this.adaptiveResMult > 0.72) {
+        nextMult = Math.max(0.72, this.adaptiveResMult - 0.08);
+      } else if (this.avgFrameMs < boostMs && this.adaptiveResMult < 1.0) {
+        nextMult = Math.min(1.0, this.adaptiveResMult + 0.07);
+      }
+      if (Math.abs(nextMult - this.adaptiveResMult) > 0.01) {
+        this.adaptiveResMult = nextMult;
+        const maxDpr = Math.min(window.devicePixelRatio || 1, 1.25);
+        this.renderer.setPixelRatio(Math.max(0.65, maxDpr * this.resolutionScale * this.adaptiveResMult));
+      }
+    }
 
     const focus = this.currentState.focusShowcase ? (this.currentState.cameraFocus ?? 'full') : 'full';
     if (focus === 'turntable' && !this.dragging) {
@@ -1609,7 +1657,7 @@ export class LobbyStageController {
         const cube = this.cyberCityCubes[i];
         cube.rotation.x = t * 0.65 + i * 0.7;
         cube.rotation.y = t * 0.9 + i * 0.5;
-        cube.position.y += Math.sin(t * 1.8 + i * 1.1) * 0.0022;
+        cube.position.y += Math.sin(t * 1.8 + i * 1.1) * 0.0022 * (dt * 60);
       }
     }
     if (this.warzoneGroup && this.warzoneGroup.visible) {
@@ -1631,7 +1679,7 @@ export class LobbyStageController {
         const cube = this.banzeroCubes[i];
         cube.rotation.x = t * 0.72 + i * 0.8;
         cube.rotation.y = t * 1.05 + i * 0.5;
-        cube.position.y += Math.sin(t * 1.9 + i * 1.1) * 0.0024;
+        cube.position.y += Math.sin(t * 1.9 + i * 1.1) * 0.0024 * (dt * 60);
       }
     }
     if (this.hiphopGroup && this.hiphopGroup.visible) {
@@ -1681,24 +1729,26 @@ export class LobbyStageController {
     }
 
     this.frameCounter++;
-    if (this.sunKeyLight.castShadow && this.frameCounter % 4 === 0) {
+    const shadowInterval = highFpsMode ? 12 : 4;
+    if (this.sunKeyLight.castShadow && this.frameCounter % shadowInterval === 0) {
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.renderer.render(this.scene, this.camera);
+    recordRenderedFrame();
 
-    if (this.isSoftwareGl) {
-      scheduleAfterDraw(this.renderer, () => this.tick(), (id) => {
-        this.frameId = id;
-      });
-    } else {
-      this.frameId = requestAnimationFrame(() => this.tick());
-    }
+    scheduleHighFpsFrame({
+      handle: this.frameHandle,
+      targetFps: effectiveTargetFps,
+      isSoftwareGl: this.isSoftwareGl,
+      renderer: this.renderer,
+      frameStartMs,
+      callback: () => this.tick(),
+    });
   }
 
   public dispose() {
     this.disposed = true;
-    cancelAnimationFrame(this.frameId);
-    window.clearTimeout(this.frameId);
+    cancelScheduledFrame(this.frameHandle);
     window.removeEventListener('resize', this.onResizeBound);
     this.renderer.domElement.removeEventListener('pointerdown', this.onPointerDownBound);
     this.renderer.domElement.removeEventListener('wheel', this.onWheelBound);

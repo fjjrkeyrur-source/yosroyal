@@ -27,6 +27,7 @@ const FILES = {
   tokens: path.resolve(LR_DIR, 'exchange_tokens.json'),
   exchangeTx: path.resolve(LR_DIR, 'exchange_transactions.json'),
   exchangeCatalog: path.resolve(LR_DIR, 'exchange_catalog.json'),
+  magicCubeCatalog: path.resolve(LR_DIR, 'magic_cube_catalog.json'),
   evoItems: path.resolve(LR_DIR, 'evo_vault_items.json'),
   playerStates: path.resolve(LR_DIR, 'player_daily_states.json'),
 } as const;
@@ -52,6 +53,7 @@ export type LuckCategoryId =
   | 'weapon_royale'
   | 'costume_collection'
   | 'gold_royale'
+  | 'diamond_royale'
   | 'mythic_royale'
   | 'legendary_wheel'
   | 'partner_rewards';
@@ -60,8 +62,21 @@ export interface LuckRewardRecord {
   id: string;
   wheelId: string;
   cosmeticId?: string;
-  rewardType: 'cosmetic' | 'token' | 'evo_material' | 'ticket' | 'coins' | 'kill_effect';
-  slot: 'skin' | 'emote' | 'glider' | 'pickaxe' | 'backbling' | 'wrap' | 'bundle' | 'token' | 'evo_mat' | 'ticket' | 'coins';
+  rewardType: 'cosmetic' | 'token' | 'evo_material' | 'ticket' | 'coins' | 'kill_effect' | 'magic_cube' | 'cube_fragment';
+  slot:
+    | 'skin'
+    | 'emote'
+    | 'glider'
+    | 'pickaxe'
+    | 'backbling'
+    | 'wrap'
+    | 'bundle'
+    | 'token'
+    | 'evo_mat'
+    | 'ticket'
+    | 'coins'
+    | 'magic_cube'
+    | 'cube_fragment';
   name: BilingualText;
   description: BilingualText;
   rarity: LuckRarity;
@@ -171,6 +186,8 @@ export interface ExchangeTokensRecord {
   lifetimeEarned: number;
   lifetimeSpent: number;
   freeTickets: number;
+  magicCubes?: number;
+  cubeFragments?: number;
   dailyFreeSpinDate?: string;
   dailyLoginDate?: string;
   weeklyClaimKey?: string;
@@ -187,11 +204,23 @@ export interface ExchangeTransactionRecord {
   id: string;
   idempotencyKey: string;
   playerId: string;
-  kind: 'duplicate_convert' | 'reward_drop' | 'exchange_purchase' | 'ticket_buy' | 'evo_upgrade' | 'daily_free' | 'mission_reward' | 'admin_adjust';
+  kind:
+    | 'duplicate_convert'
+    | 'reward_drop'
+    | 'exchange_purchase'
+    | 'ticket_buy'
+    | 'evo_upgrade'
+    | 'daily_free'
+    | 'mission_reward'
+    | 'cube_craft'
+    | 'cube_exchange'
+    | 'admin_adjust';
   tokensDelta: number;
   balanceAfter: number;
   evoMatDelta: number;
   ticketsDelta: number;
+  magicCubesDelta?: number;
+  cubeFragmentsDelta?: number;
   description: BilingualText;
   meta?: Record<string, string | number | boolean>;
   createdAt: string;
@@ -209,6 +238,19 @@ export interface ExchangeCatalogItem {
   amount: number;
   accentColor: string;
   stockLimit?: number; // 0 or undefined = unlimited
+  enabled: boolean;
+}
+
+export interface MagicCubeCatalogItem {
+  id: string;
+  cosmeticId: string;
+  slot: 'skin' | 'emote' | 'glider' | 'pickaxe' | 'backbling' | 'wrap';
+  name: BilingualText;
+  description: BilingualText;
+  rarity: LuckRarity;
+  cubeCost: number;
+  accentColor: string;
+  featuredTag?: BilingualText;
   enabled: boolean;
 }
 
@@ -256,6 +298,7 @@ interface LuckyRoyaleStore {
   tokens: ExchangeTokensRecord[];
   exchangeTx: ExchangeTransactionRecord[];
   exchangeCatalog: ExchangeCatalogItem[];
+  magicCubeCatalog: MagicCubeCatalogItem[];
   evoItems: EvoVaultItemRecord[];
   playerStates: PlayerDailyState[];
 }
@@ -1202,6 +1245,556 @@ function makeDefaultExchangeCatalog(): ExchangeCatalogItem[] {
   ];
 }
 
+function makeDefaultMagicCubeCatalog(): MagicCubeCatalogItem[] {
+  return [
+    {
+      id: 'mc_sahrawi_legend',
+      cosmeticId: 'skin_sahrawi_legend',
+      slot: 'skin',
+      name: { ar: 'الصحراوي الأسطوري', en: 'Sahrawi Legend' },
+      description: { ar: 'حزمة الصحراوي بقناع الأوني المشتعل وبنطال المربعات الأخضر.', en: 'Flame Oni bundle with blazing torso and iconic checkered pants.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#38bdf8',
+      featuredTag: { ar: 'ماجيك كيوب كلاسيك', en: 'CLASSIC CUBE' },
+      enabled: true,
+    },
+    {
+      id: 'mc_jallad',
+      cosmeticId: 'skin_jallad',
+      slot: 'skin',
+      name: { ar: 'جلاد', en: 'Jallad' },
+      description: { ar: 'حزمة جلاد بقناع الأوني الأبيض والسويتر المحبوك وبنطال الكارغو.', en: 'Jallad bundle with Oni mask, knit turtleneck, and cargo joggers.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#0ea5e9',
+      featuredTag: { ar: 'حصري', en: 'EXCLUSIVE' },
+      enabled: true,
+    },
+    {
+      id: 'mc_brazili',
+      cosmeticId: 'skin_brazili',
+      slot: 'skin',
+      name: { ar: 'برازيلي', en: 'Brazili' },
+      description: { ar: 'زي برازيلي بالسترة الذهبية والرداء الأحمر والقبعة الزرقاء.', en: 'Brazili commander bundle with cape, shades, and gold trim.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#facc15',
+      featuredTag: { ar: 'أسطوري', en: 'BUNDLE' },
+      enabled: true,
+    },
+    {
+      id: 'mc_qatilo',
+      cosmeticId: 'skin_qatilo',
+      slot: 'skin',
+      name: { ar: 'قاتلو', en: 'Qatilo' },
+      description: { ar: 'حزمة قاتلو بعيون زرقاء وقبضات اللهب الحمراء ووشاح المقاتل.', en: 'Qatilo bundle with icy Oni eyes, armor abs, and flame fists.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#38bdf8',
+      featuredTag: { ar: 'شعبي جداً', en: 'FAN FAVORITE' },
+      enabled: true,
+    },
+    {
+      id: 'mc_motawwer_evo',
+      cosmeticId: 'skin_motawwer_evo',
+      slot: 'skin',
+      name: { ar: 'سكن مطور', en: 'Motawwer Evo' },
+      description: { ar: 'سكن مطور بطورين قابلين للتبديل مع درع الوحش ومخالب الصدر.', en: 'Dual-form Motawwer bundle with beast shoulder armor and sleeve tattoo.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#06b6d4',
+      featuredTag: { ar: 'طورين', en: 'DUAL FORM' },
+      enabled: true,
+    },
+    {
+      id: 'mc_criminal_red',
+      cosmeticId: 'skin_criminal_red',
+      slot: 'skin',
+      name: { ar: 'كرمنال الأحمر', en: 'Red Criminal' },
+      description: { ar: 'البدلة الحمراء الأسطورية بقناع المهرج وحزام الكتف التكتيكي والبوت القتالي.', en: 'Iconic Red Criminal jumpsuit bundle with clown mask and tactical holsters.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#dc2626',
+      featuredTag: { ar: 'كلاسيك', en: 'ICONIC' },
+      enabled: true,
+    },
+    {
+      id: 'mc_white444',
+      cosmeticId: 'skin_white444',
+      slot: 'skin',
+      name: { ar: 'وايت 444 — الأرنب الأسطوري', en: 'White444 — Bunny Warrior' },
+      description: { ar: 'قناع الأرنب الأسود المشتعل مع 4 ألوان قابلة للتبديل.', en: 'Iconic Bunny Warrior bundle with 4 elemental color styles.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#ef4444',
+      featuredTag: { ar: '4 أنماط', en: '4 STYLES' },
+      enabled: true,
+    },
+    {
+      id: 'mc_crimson_fang',
+      cosmeticId: 'skin_crimson_fang',
+      slot: 'skin',
+      name: { ar: 'الناب القرمزي', en: 'Crimson Fang' },
+      description: { ar: 'درع قرمزي وأبيض بمخالب ثلاثية وقناع جمجمة نيون.', en: 'Tactical cyber-street bundle with skull mask and LED visor.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#f43f5e',
+      enabled: true,
+    },
+    {
+      id: 'mc_crown_sovereign',
+      cosmeticId: 'skin_crown_sovereign',
+      slot: 'skin',
+      name: { ar: 'الملك المتوّج', en: 'Crown Sovereign' },
+      description: { ar: 'درع السبج والذهب الخالص مع التاج والرداء الملكي.', en: 'Imperial obsidian-and-gold royal bundle.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#facc15',
+      enabled: true,
+    },
+    {
+      id: 'mc_neon_samurai',
+      cosmeticId: 'skin_neon_samurai',
+      slot: 'skin',
+      name: { ar: 'الساموراي الرقمي X', en: 'Neon Samurai X' },
+      description: { ar: 'ساموراي كربوني أسود مع شفرات ليزرية مزدوجة.', en: 'Cybernetic shadow ronin with twin plasma blades.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#22d3ee',
+      enabled: true,
+    },
+    {
+      id: 'mc_galaxy_emperor',
+      cosmeticId: 'skin_galaxy_emperor',
+      slot: 'skin',
+      name: { ar: 'إمبراطور المجرة', en: 'Galaxy Emperor' },
+      description: { ar: 'زي سديم فضائي مع هالة نجوم وكواكب متوهجة.', en: 'Astral cosmic overlord with nebula chrome armor.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#a855f7',
+      enabled: true,
+    },
+    {
+      id: 'mc_royal_star',
+      cosmeticId: 'skin_royal_star',
+      slot: 'skin',
+      name: { ar: 'الأمير الكوني', en: 'Royal Star' },
+      description: { ar: 'زي القائد الإمبراطوري الذهبي مع عباءة متوهجة.', en: 'Imperial starlit fleet commander bundle.' },
+      rarity: 'legendary',
+      cubeCost: 1,
+      accentColor: '#f59e0b',
+      enabled: true,
+    },
+    {
+      id: 'mc_solar_valkyrie',
+      cosmeticId: 'skin_solar_valkyrie',
+      slot: 'skin',
+      name: { ar: 'شمس فالكيرا', en: 'Solar Valkyrie' },
+      description: { ar: 'محاربة الشمس الذهبية بطاقة النجوم الحارقة.', en: 'Radiant golden warrior bundle.' },
+      rarity: 'legendary',
+      cubeCost: 1,
+      accentColor: '#fbbf24',
+      enabled: true,
+    },
+    {
+      id: 'mc_phantom_hood',
+      cosmeticId: 'skin_phantom_hood',
+      slot: 'skin',
+      name: { ar: 'شبح القلنسوة', en: 'Phantom Hood' },
+      description: { ar: 'متسلل رقمي بقلنسوة داكنة ولمسات نيون بنفسجية.', en: 'Hooded cyber infiltrator bundle.' },
+      rarity: 'epic',
+      cubeCost: 1,
+      accentColor: '#8b5cf6',
+      enabled: true,
+    },
+    {
+      id: 'mc_ancient_emperor',
+      cosmeticId: 'skin_ancient_emperor',
+      slot: 'skin',
+      name: { ar: 'الإمبراطور القديم', en: 'Ancient Emperor' },
+      description: { ar: 'زي الحاكم الإمبراطوري الذهبي من العصور الخالدة.', en: 'Golden era ancient emperor armor bundle.' },
+      rarity: 'legendary',
+      cubeCost: 1,
+      accentColor: '#eab308',
+      enabled: true,
+    },
+    {
+      id: 'mc_chronovex',
+      cosmeticId: 'skin_chronovex',
+      slot: 'skin',
+      name: { ar: 'CHRONOVEX', en: 'CHRONOVEX' },
+      description: { ar: 'سيد الزمن الأسطوري بهالة البرق الأخضر.', en: 'Legendary time sovereign with dynamic halo.' },
+      rarity: 'legendary',
+      cubeCost: 1,
+      accentColor: '#22c55e',
+      enabled: true,
+    },
+    {
+      id: 'mc_skeleton_god',
+      cosmeticId: 'skin_skeleton_god',
+      slot: 'skin',
+      name: { ar: 'SKELETON GOD', en: 'SKELETON GOD' },
+      description: { ar: 'إله الهياكل العظمية بهالة اللهب الطيفي.', en: 'Mythic underworld champion draped in spectral flames.' },
+      rarity: 'mythic',
+      cubeCost: 1,
+      accentColor: '#ec4899',
+      enabled: true,
+    },
+  ];
+}
+
+function ensureMagicCubeDefaults(store: LuckyRoyaleStore): boolean {
+  let dirty = false;
+  const now = new Date().toISOString();
+
+  // 1. Ensure Diamond Royale wheel exists (classic Free Fire Magic Cube & Fragments home!)
+  if (!store.wheels.some((w) => w.id === 'wheel_diamond')) {
+    store.wheels.push({
+      id: 'wheel_diamond',
+      category: 'diamond_royale',
+      slug: 'yos-diamond-royale',
+      title: { ar: 'دايموند رويال · ماجيك كيوب', en: 'DIAMOND ROYALE' },
+      subtitle: { ar: 'ماجيك كيوب وأجزاء المكعب الحصرية', en: 'Magic Cube & Cube Fragments • Exclusive Bundles' },
+      description: {
+        ar: 'اسحب في دايموند رويال للفوز بـ الماجيك كيوب مباشرة أو جمع 100 من أجزاء المكعب وتحويلها إلى ماجيك كيوب لاستبدال أي حزمة نادرة!',
+        en: 'Spin Diamond Royale to win a direct Magic Cube or collect 100 Cube Fragments to craft 1 Magic Cube for exclusive bundles!',
+      },
+      accentColor: '#38bdf8',
+      secondaryColor: '#60a5fa',
+      themeStyle: 'cyan_evo',
+      featuredSkinIds: ['skin_sahrawi_legend', 'skin_white444', 'skin_crown_sovereign'],
+      singleSpinPriceGems: 60,
+      tenPlusOnePriceGems: 540,
+      ticketPriceGems: 60,
+      discountPercent: 0,
+      pityGuaranteedAt: 50,
+      pityTargetRarity: 'mythic',
+      bonusPerTenSpins: 1,
+      allowFreeSpin: true,
+      published: true,
+      eventId: 'evt_diamond_royale',
+      sortOrder: 2,
+      updatedAt: now,
+    });
+    dirty = true;
+  }
+
+  // 2. Ensure Diamond Royale event exists
+  if (!store.events.some((e) => e.id === 'evt_diamond_royale')) {
+    const day = 86400000;
+    store.events.push({
+      id: 'evt_diamond_royale',
+      slug: 'diamond-royale-magic-cube',
+      title: { ar: 'DIAMOND ROYALE — ماجيك كيوب', en: 'DIAMOND ROYALE — MAGIC CUBE' },
+      subtitle: { ar: 'فرصة مضاعفة للماجيك كيوب وأجزاء المكعب', en: 'Boosted Magic Cube & Cube Fragment Drops' },
+      description: {
+        ar: 'احصل على الماجيك كيوب مباشرة أو اجمع 100 جزء مكعب وادمجها داخل متجر الماجيك كيوب لاستبدال أندر الحزم مقابل 1 ماجيك كيوب فقط!',
+        en: 'Win a full Magic Cube directly or gather 100 Cube Fragments and craft a Magic Cube to unlock elite bundles for 1 Cube each!',
+      },
+      wheelId: 'wheel_diamond',
+      bannerKey: 'time_collapse',
+      accentColor: '#38bdf8',
+      startDate: new Date(Date.now() - day).toISOString(),
+      endDate: new Date(Date.now() + 30 * day).toISOString(),
+      discountPercent: 0,
+      conditions: { ar: '100 جزء مكعب = 1 ماجيك كيوب · استبدل أي سكن بـ 1 ماجيك كيوب.', en: '100 Cube Fragments = 1 Magic Cube · Redeem any bundle for 1 Magic Cube.' },
+      featuredRewardIds: ['rw_dr_magic_cube', 'rw_dr_frag_20', 'rw_dr_skin_sahrawi'],
+      active: true,
+    });
+    dirty = true;
+  }
+
+  // 3. Seed Magic Cube & Fragment rewards across Diamond Royale + core Luck Royale wheels
+  const ensureReward = (reward: LuckRewardRecord, weight: number) => {
+    if (!store.rewards.some((r) => r.id === reward.id)) {
+      store.rewards.push(reward);
+      dirty = true;
+    }
+    if (!store.probabilities.some((p) => p.wheelId === reward.wheelId && p.rewardId === reward.id)) {
+      store.probabilities.push({ wheelId: reward.wheelId, rewardId: reward.id, weight, updatedAt: now });
+      dirty = true;
+    }
+  };
+
+  // Diamond Royale full 8-slice wheel
+  ensureReward(
+    {
+      id: 'rw_dr_tok',
+      wheelId: 'wheel_diamond',
+      rewardType: 'token',
+      slot: 'token',
+      name: { ar: 'رموز YOS (×4)', en: 'YOS Tokens (×4)' },
+      description: { ar: 'رموز للاستبدال الفوري.', en: 'Exchange tokens.' },
+      rarity: 'common',
+      amount: 4,
+      duplicateTokens: 4,
+      accentColor: '#94a3b8',
+      enabled: true,
+    },
+    18,
+  );
+  ensureReward(
+    {
+      id: 'rw_dr_ticket',
+      wheelId: 'wheel_diamond',
+      rewardType: 'ticket',
+      slot: 'ticket',
+      name: { ar: 'تذكرة دايموند (×1)', en: 'Diamond Voucher (×1)' },
+      description: { ar: 'تذكرة سحب مجانية.', en: 'Complimentary spin ticket.' },
+      rarity: 'uncommon',
+      amount: 1,
+      duplicateTokens: 6,
+      accentColor: '#4ade80',
+      enabled: true,
+    },
+    16,
+  );
+  ensureReward(
+    {
+      id: 'rw_dr_frag_5',
+      wheelId: 'wheel_diamond',
+      rewardType: 'cube_fragment',
+      slot: 'cube_fragment',
+      name: { ar: 'أجزاء المكعب (×5)', en: 'Cube Fragments (×5)' },
+      description: { ar: 'اجمع 100 جزء مكعب لتحويلها إلى 1 ماجيك كيوب.', en: 'Collect 100 fragments to craft 1 Magic Cube.' },
+      rarity: 'rare',
+      amount: 5,
+      duplicateTokens: 10,
+      accentColor: '#38bdf8',
+      enabled: true,
+    },
+    26,
+  );
+  ensureReward(
+    {
+      id: 'rw_dr_frag_10',
+      wheelId: 'wheel_diamond',
+      rewardType: 'cube_fragment',
+      slot: 'cube_fragment',
+      name: { ar: 'أجزاء المكعب (×10)', en: 'Cube Fragments (×10)' },
+      description: { ar: 'دفعة أجزاء مكعب زرقاء لتسريع صناعة الماجيك كيوب.', en: 'Blue crystal shards toward a Magic Cube.' },
+      rarity: 'epic',
+      amount: 10,
+      duplicateTokens: 18,
+      accentColor: '#60a5fa',
+      enabled: true,
+    },
+    17,
+  );
+  ensureReward(
+    {
+      id: 'rw_dr_frag_20',
+      wheelId: 'wheel_diamond',
+      rewardType: 'cube_fragment',
+      slot: 'cube_fragment',
+      name: { ar: 'أجزاء المكعب (×20)', en: 'Cube Fragments (×20)' },
+      description: { ar: 'خُمس ماجيك كيوب كامل في ضربة واحدة!', en: 'One-fifth of a full Magic Cube in a single spin!' },
+      rarity: 'legendary',
+      amount: 20,
+      duplicateTokens: 35,
+      accentColor: '#3b82f6',
+      isGrandPrize: false,
+      enabled: true,
+    },
+    9,
+  );
+  ensureReward(
+    {
+      id: 'rw_dr_skin_crown',
+      wheelId: 'wheel_diamond',
+      cosmeticId: 'skin_crown_sovereign',
+      rewardType: 'cosmetic',
+      slot: 'skin',
+      name: { ar: 'الملك المتوّج', en: 'Crown Sovereign' },
+      description: { ar: 'الجائزة الملكية لحزمة دايموند رويال.', en: 'Featured Diamond Royale sovereign bundle.' },
+      rarity: 'legendary',
+      amount: 1,
+      duplicateTokens: 45,
+      previewSkinId: 'skin_crown_sovereign',
+      accentColor: '#facc15',
+      isGrandPrize: true,
+      enabled: true,
+    },
+    6,
+  );
+  ensureReward(
+    {
+      id: 'rw_dr_skin_sahrawi',
+      wheelId: 'wheel_diamond',
+      cosmeticId: 'skin_sahrawi_legend',
+      rewardType: 'cosmetic',
+      slot: 'skin',
+      name: { ar: 'الصحراوي الأسطوري', en: 'Sahrawi Legend' },
+      description: { ar: 'سكن الصحراوي بقناع الأوني وبنطال المربعات.', en: 'Flame Oni Diamond Royale flagship bundle.' },
+      rarity: 'mythic',
+      amount: 1,
+      duplicateTokens: 90,
+      previewSkinId: 'skin_sahrawi_legend',
+      accentColor: '#22c55e',
+      isGrandPrize: true,
+      enabled: true,
+    },
+    4,
+  );
+  ensureReward(
+    {
+      id: 'rw_dr_magic_cube',
+      wheelId: 'wheel_diamond',
+      rewardType: 'magic_cube',
+      slot: 'magic_cube',
+      name: { ar: 'ماجيك كيوب (×1)', en: 'Magic Cube (×1)' },
+      description: { ar: 'الجائزة الكبرى! استبدله فوراً بأي حزمة في متجر الماجيك كيوب.', en: 'Grand Prize! Redeem for any exclusive bundle in Magic Cube Store.' },
+      rarity: 'ultra_mythic',
+      amount: 1,
+      duplicateTokens: 120,
+      accentColor: '#38bdf8',
+      isGrandPrize: true,
+      enabled: true,
+    },
+    4,
+  );
+
+  // Add Cube Fragments & Magic Cube drops into Gold, Legendary, Mythic & Costume wheels
+  ensureReward(
+    {
+      id: 'rw_gd_cube_frag',
+      wheelId: 'wheel_gold',
+      rewardType: 'cube_fragment',
+      slot: 'cube_fragment',
+      name: { ar: 'أجزاء المكعب (×5)', en: 'Cube Fragments (×5)' },
+      description: { ar: 'اجمع 100 جزء لصنع ماجيك كيوب.', en: 'Collect 100 fragments to craft a Magic Cube.' },
+      rarity: 'rare',
+      amount: 5,
+      duplicateTokens: 8,
+      accentColor: '#38bdf8',
+      enabled: true,
+    },
+    10,
+  );
+  ensureReward(
+    {
+      id: 'rw_gd_magic_cube',
+      wheelId: 'wheel_gold',
+      rewardType: 'magic_cube',
+      slot: 'magic_cube',
+      name: { ar: 'ماجيك كيوب (×1)', en: 'Magic Cube (×1)' },
+      description: { ar: 'مكعب سحري نادر لاستبدال أي سكن في متجر الماجيك كيوب!', en: 'Rare Magic Cube drop redeemable for any bundle!' },
+      rarity: 'mythic',
+      amount: 1,
+      duplicateTokens: 90,
+      accentColor: '#38bdf8',
+      isGrandPrize: true,
+      enabled: true,
+    },
+    2,
+  );
+  ensureReward(
+    {
+      id: 'rw_leg_cube_frag',
+      wheelId: 'wheel_legendary',
+      rewardType: 'cube_fragment',
+      slot: 'cube_fragment',
+      name: { ar: 'أجزاء المكعب (×10)', en: 'Cube Fragments (×10)' },
+      description: { ar: '10 أجزاء مكعب لصنع ماجيك كيوب.', en: '10 Cube Fragments toward a Magic Cube.' },
+      rarity: 'rare',
+      amount: 10,
+      duplicateTokens: 12,
+      accentColor: '#38bdf8',
+      enabled: true,
+    },
+    9,
+  );
+  ensureReward(
+    {
+      id: 'rw_myt_magic_cube',
+      wheelId: 'wheel_mythic',
+      rewardType: 'magic_cube',
+      slot: 'magic_cube',
+      name: { ar: 'ماجيك كيوب (×1)', en: 'Magic Cube (×1)' },
+      description: { ar: 'مكعب سحري أزرق لاستبدال أندر الحزم.', en: 'Mythic Magic Cube for Magic Cube Store.' },
+      rarity: 'mythic',
+      amount: 1,
+      duplicateTokens: 100,
+      accentColor: '#38bdf8',
+      isGrandPrize: true,
+      enabled: true,
+    },
+    4,
+  );
+  ensureReward(
+    {
+      id: 'rw_co_cube_frag',
+      wheelId: 'wheel_costume',
+      rewardType: 'cube_fragment',
+      slot: 'cube_fragment',
+      name: { ar: 'أجزاء المكعب (×10)', en: 'Cube Fragments (×10)' },
+      description: { ar: 'أجزاء مكعب لصنع ماجيك كيوب.', en: 'Cube Fragments toward crafting 1 Magic Cube.' },
+      rarity: 'epic',
+      amount: 10,
+      duplicateTokens: 15,
+      accentColor: '#38bdf8',
+      enabled: true,
+    },
+    8,
+  );
+
+  // 4. Ensure Magic Cube catalog exists and stays non-empty
+  if (!Array.isArray(store.magicCubeCatalog) || store.magicCubeCatalog.length === 0) {
+    store.magicCubeCatalog = makeDefaultMagicCubeCatalog();
+    dirty = true;
+  }
+
+  // 5. Normalize magicCubes & cubeFragments fields on all token accounts
+  for (const tok of store.tokens) {
+    if (typeof tok.magicCubes !== 'number') {
+      tok.magicCubes = 0;
+      dirty = true;
+    }
+    if (typeof tok.cubeFragments !== 'number') {
+      tok.cubeFragments = 0;
+      dirty = true;
+    }
+  }
+
+  return dirty;
+}
+
+const LR_OWNER_EMAIL = 'fjjrkeyrur@gmail.com';
+const LR_OWNER_DEFAULT_PLAYER_ID = '2gq1X1FB7DNFu4OrGPnOLN9xzS02';
+
+function ensureOwnerMagicCubeGrant(store: LuckyRoyaleStore, playerId: string, email?: string): boolean {
+  const isOwnerEmail = Boolean(email && email.trim().toLowerCase() === LR_OWNER_EMAIL);
+  const isOwnerId = playerId === LR_OWNER_DEFAULT_PLAYER_ID;
+  if (!isOwnerEmail && !isOwnerId) return false;
+  const idemKey = `owner_mc_5000_${playerId}`;
+  if (store.exchangeTx.some((t) => t.idempotencyKey === idemKey && t.playerId === playerId)) {
+    return false;
+  }
+  const { tok } = ensurePlayerRecords(store, playerId);
+  const now = new Date().toISOString();
+  tok.magicCubes = (tok.magicCubes ?? 0) + 5000;
+  tok.updatedAt = now;
+  store.exchangeTx.unshift({
+    id: `extx_${crypto.randomBytes(6).toString('hex')}`,
+    idempotencyKey: idemKey,
+    playerId,
+    kind: 'admin_adjust',
+    tokensDelta: 0,
+    balanceAfter: tok.balance,
+    evoMatDelta: 0,
+    ticketsDelta: 0,
+    magicCubesDelta: 5000,
+    description: {
+      ar: `منحة المالك الرسمية: +5,000 ماجيك كيوب لـ ${LR_OWNER_EMAIL}`,
+      en: `Authorized Owner Grant: +5,000 Magic Cubes for ${LR_OWNER_EMAIL}`,
+    },
+    meta: { ownerGrant: true, amount: 5000 },
+    createdAt: now,
+  });
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // STORE LOADER & PER-PLAYER MUTEX LOCK (ANTI-RACE-CONDITION)
 // ---------------------------------------------------------------------------
@@ -1223,6 +1816,7 @@ function loadStore(): LuckyRoyaleStore {
     tokens: readJson<ExchangeTokensRecord[]>(FILES.tokens, []),
     exchangeTx: readJson<ExchangeTransactionRecord[]>(FILES.exchangeTx, []),
     exchangeCatalog: readJson<ExchangeCatalogItem[]>(FILES.exchangeCatalog, makeDefaultExchangeCatalog()),
+    magicCubeCatalog: readJson<MagicCubeCatalogItem[]>(FILES.magicCubeCatalog, makeDefaultMagicCubeCatalog()),
     evoItems: readJson<EvoVaultItemRecord[]>(FILES.evoItems, makeDefaultEvoItems()),
     playerStates: readJson<PlayerDailyState[]>(FILES.playerStates, []),
   };
@@ -1233,7 +1827,10 @@ function loadStore(): LuckyRoyaleStore {
   }
   if (store.events.length === 0) store.events = makeDefaultEvents();
   if (store.exchangeCatalog.length === 0) store.exchangeCatalog = makeDefaultExchangeCatalog();
+  if (store.magicCubeCatalog.length === 0) store.magicCubeCatalog = makeDefaultMagicCubeCatalog();
   if (store.evoItems.length === 0) store.evoItems = makeDefaultEvoItems();
+  ensureMagicCubeDefaults(store);
+  ensureOwnerMagicCubeGrant(store, LR_OWNER_DEFAULT_PLAYER_ID, LR_OWNER_EMAIL);
   persistStore(store);
   cachedStore = store;
   return store;
@@ -1272,11 +1869,21 @@ function ensurePlayerRecords(store: LuckyRoyaleStore, playerId: string) {
       lifetimeEarned: 20,
       lifetimeSpent: 0,
       freeTickets: 2, // 2 starter free spin tickets!
+      magicCubes: 0,
+      cubeFragments: 0,
       missionProgress: { spinsToday: 0, spinsTodayDate: todayKey(), claimedMissionIds: [] },
       pityCounters: {},
       updatedAt: now,
     };
     store.tokens.push(tok);
+    changed = true;
+  }
+  if (typeof tok.magicCubes !== 'number') {
+    tok.magicCubes = 0;
+    changed = true;
+  }
+  if (typeof tok.cubeFragments !== 'number') {
+    tok.cubeFragments = 0;
     changed = true;
   }
   if (!tok.missionProgress) {
@@ -1377,6 +1984,8 @@ function buildPlayerProfileSummary(store: LuckyRoyaleStore, playerId: string) {
     exchangeTokens: tok.balance,
     freeTickets: tok.freeTickets,
     evoMaterials: inv.evoMaterials,
+    magicCubes: tok.magicCubes ?? 0,
+    cubeFragments: tok.cubeFragments ?? 0,
     pityCounters: tok.pityCounters,
     dailyFreeSpinAvailable: tok.dailyFreeSpinDate !== todayKey(),
     dailyLoginAvailable: tok.dailyLoginDate !== todayKey(),
@@ -1471,6 +2080,7 @@ export function registerLuckyRoyaleRoutes(
       wheels,
       events,
       exchangeCatalog: store.exchangeCatalog.filter((x) => x.enabled),
+      magicCubeCatalog: store.magicCubeCatalog.filter((x) => x.enabled),
       evoItems: store.evoItems.filter((x) => x.enabled),
       duplicateTokenValues: DUPLICATE_TOKEN_VALUE_BY_RARITY,
     });
@@ -1488,6 +2098,9 @@ export function registerLuckyRoyaleRoutes(
     const store = loadStore();
     const wallet = getYosWalletBalance(playerId, displayName, email);
     const { tok } = ensurePlayerRecords(store, playerId);
+    if (ensureOwnerMagicCubeGrant(store, playerId, email)) {
+      persistStore(store, ['tokens', 'exchangeTx']);
+    }
     const profile = buildPlayerProfileSummary(store, playerId);
     res.json({
       wallet,
@@ -1621,6 +2234,8 @@ export function registerLuckyRoyaleRoutes(
       let totalTokensEarned = 0;
       let totalEvoMatEarned = 0;
       let totalTicketsEarned = 0;
+      let totalMagicCubesEarned = 0;
+      let totalCubeFragmentsEarned = 0;
       const unlockedCosmeticIds: string[] = [];
 
       let pityCount = tok.pityCounters[wheel.id] ?? 0;
@@ -1645,6 +2260,14 @@ export function registerLuckyRoyaleRoutes(
         } else if (chosen.rewardType === 'ticket') {
           totalTicketsEarned += Math.max(1, chosen.amount);
           tok.freeTickets += Math.max(1, chosen.amount);
+        } else if (chosen.rewardType === 'magic_cube') {
+          const cubes = Math.max(1, chosen.amount);
+          totalMagicCubesEarned += cubes;
+          tok.magicCubes = (tok.magicCubes ?? 0) + cubes;
+        } else if (chosen.rewardType === 'cube_fragment') {
+          const frags = Math.max(1, chosen.amount);
+          totalCubeFragmentsEarned += frags;
+          tok.cubeFragments = (tok.cubeFragments ?? 0) + frags;
         } else if (chosen.rewardType === 'cosmetic' && chosen.cosmeticId) {
           if (ownedSet.has(chosen.cosmeticId)) {
             wasDuplicate = true;
@@ -1711,7 +2334,13 @@ export function registerLuckyRoyaleRoutes(
       if (store.spins.length > 4000) store.spins.length = 4000;
       if (store.history.length > 10000) store.history.length = 10000;
 
-      if (totalTokensEarned > 0 || totalEvoMatEarned > 0 || totalTicketsEarned > 0) {
+      if (
+        totalTokensEarned > 0 ||
+        totalEvoMatEarned > 0 ||
+        totalTicketsEarned > 0 ||
+        totalMagicCubesEarned > 0 ||
+        totalCubeFragmentsEarned > 0
+      ) {
         store.exchangeTx.unshift({
           id: `extx_${crypto.randomBytes(6).toString('hex')}`,
           idempotencyKey: `lr_drop_${spinId}`,
@@ -1721,9 +2350,25 @@ export function registerLuckyRoyaleRoutes(
           balanceAfter: tok.balance,
           evoMatDelta: totalEvoMatEarned,
           ticketsDelta: totalTicketsEarned - ticketsUsed,
+          magicCubesDelta: totalMagicCubesEarned || undefined,
+          cubeFragmentsDelta: totalCubeFragmentsEarned || undefined,
           description: {
-            ar: `جوائز سحب ${wheel.title.ar} (+${totalTokensEarned} رمز)`,
-            en: `${wheel.title.en} drops (+${totalTokensEarned} tokens)`,
+            ar: [
+              `جوائز سحب ${wheel.title.ar}`,
+              totalTokensEarned > 0 ? `+${totalTokensEarned} رمز` : '',
+              totalMagicCubesEarned > 0 ? `+${totalMagicCubesEarned} ماجيك كيوب` : '',
+              totalCubeFragmentsEarned > 0 ? `+${totalCubeFragmentsEarned} جزء مكعب` : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
+            en: [
+              `${wheel.title.en} drops`,
+              totalTokensEarned > 0 ? `+${totalTokensEarned} tokens` : '',
+              totalMagicCubesEarned > 0 ? `+${totalMagicCubesEarned} Magic Cube` : '',
+              totalCubeFragmentsEarned > 0 ? `+${totalCubeFragmentsEarned} Cube Fragments` : '',
+            ]
+              .filter(Boolean)
+              .join(' · '),
           },
           meta: { wheelId: wheel.id, spinId, usedDailyFree },
           createdAt: now,
@@ -1739,6 +2384,8 @@ export function registerLuckyRoyaleRoutes(
         totalTokensEarned,
         totalEvoMatEarned,
         totalTicketsEarned,
+        totalMagicCubesEarned,
+        totalCubeFragmentsEarned,
         unlockedCosmeticIds,
         wallet: getYosWalletBalance(playerId, displayName, email),
         economySnapshot: getEconomySnapshotForPlayer(playerId, displayName, email),
@@ -1918,6 +2565,182 @@ export function registerLuckyRoyaleRoutes(
         ok: true,
         item,
         unlockedCosmeticIds,
+        profile: buildPlayerProfileSummary(store, playerId),
+        economySnapshot: getEconomySnapshotForPlayer(playerId, displayName, email),
+      });
+    } finally {
+      playerLocks.delete(playerId);
+    }
+  });
+
+  // ---------------- MAGIC CUBE: CRAFT (100 FRAGMENTS -> 1 MAGIC CUBE) ----------------
+  app.post('/api/lucky-royale/magic-cube/craft', (req: Request, res: Response) => {
+    const playerId = cleanStr(req.body?.playerId, '', 80);
+    const requestedCount = Math.max(1, Math.min(50, Math.trunc(Number(req.body?.count) || 1)));
+    const idempotencyKey =
+      cleanStr(req.body?.idempotencyKey, '', 96) || `lr_mccraft_${playerId}_${requestedCount}_${Date.now()}`;
+
+    if (!playerId) {
+      res.status(400).json({ error: 'PLAYER_ID_REQUIRED' });
+      return;
+    }
+    if (playerLocks.has(playerId)) {
+      res.status(429).json({ error: 'OPERATION_IN_PROGRESS' });
+      return;
+    }
+    playerLocks.add(playerId);
+    try {
+      const store = loadStore();
+      if (store.exchangeTx.some((t) => t.idempotencyKey === idempotencyKey && t.playerId === playerId)) {
+        res.json({
+          ok: true,
+          duplicated: true,
+          craftedCount: requestedCount,
+          profile: buildPlayerProfileSummary(store, playerId),
+        });
+        return;
+      }
+
+      const { tok } = ensurePlayerRecords(store, playerId);
+      const currentFrags = tok.cubeFragments ?? 0;
+      const neededFrags = requestedCount * 100;
+      if (currentFrags < neededFrags) {
+        res.status(402).json({ error: 'INSUFFICIENT_CUBE_FRAGMENTS' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      tok.cubeFragments = currentFrags - neededFrags;
+      tok.magicCubes = (tok.magicCubes ?? 0) + requestedCount;
+      tok.updatedAt = now;
+
+      store.exchangeTx.unshift({
+        id: `extx_${crypto.randomBytes(6).toString('hex')}`,
+        idempotencyKey,
+        playerId,
+        kind: 'cube_craft',
+        tokensDelta: 0,
+        balanceAfter: tok.balance,
+        evoMatDelta: 0,
+        ticketsDelta: 0,
+        magicCubesDelta: requestedCount,
+        cubeFragmentsDelta: -neededFrags,
+        description: {
+          ar: `دمج ${neededFrags} جزء مكعب ← +${requestedCount} ماجيك كيوب`,
+          en: `Crafted ${requestedCount} Magic Cube (-${neededFrags} Cube Fragments)`,
+        },
+        meta: { craftedCount: requestedCount },
+        createdAt: now,
+      });
+
+      persistStore(store, ['tokens', 'exchangeTx']);
+      res.json({
+        ok: true,
+        craftedCount: requestedCount,
+        profile: buildPlayerProfileSummary(store, playerId),
+      });
+    } finally {
+      playerLocks.delete(playerId);
+    }
+  });
+
+  // ---------------- MAGIC CUBE STORE: EXCHANGE 1 MAGIC CUBE FOR BUNDLE ----------------
+  app.post('/api/lucky-royale/magic-cube/exchange', (req: Request, res: Response) => {
+    const playerId = cleanStr(req.body?.playerId, '', 80);
+    const displayName = cleanStr(req.body?.displayName, '', 48);
+    const email = cleanStr(req.body?.email, '', 120);
+    const itemId = cleanStr(req.body?.itemId, '', 80);
+    const ownedFromClient: string[] = Array.isArray(req.body?.ownedCosmetics)
+      ? req.body.ownedCosmetics.filter((x: unknown) => typeof x === 'string' && x.length <= 64).slice(0, 400)
+      : [];
+    const idempotencyKey =
+      cleanStr(req.body?.idempotencyKey, '', 96) || `lr_mcex_${playerId}_${itemId}_${Date.now()}`;
+
+    if (!playerId || !itemId) {
+      res.status(400).json({ error: 'INVALID_REQUEST' });
+      return;
+    }
+    if (playerLocks.has(playerId)) {
+      res.status(429).json({ error: 'OPERATION_IN_PROGRESS' });
+      return;
+    }
+    playerLocks.add(playerId);
+    try {
+      const store = loadStore();
+      const item = store.magicCubeCatalog.find((x) => x.id === itemId && x.enabled);
+      if (!item) {
+        res.status(404).json({ error: 'MAGIC_CUBE_ITEM_NOT_FOUND' });
+        return;
+      }
+
+      if (store.exchangeTx.some((t) => t.idempotencyKey === idempotencyKey && t.playerId === playerId)) {
+        res.json({
+          ok: true,
+          duplicated: true,
+          item,
+          unlockedCosmeticIds: [],
+          profile: buildPlayerProfileSummary(store, playerId),
+          economySnapshot: getEconomySnapshotForPlayer(playerId, displayName, email),
+        });
+        return;
+      }
+
+      const { inv, tok } = ensurePlayerRecords(store, playerId);
+      const econOwned = new Set(getEconomySnapshotForPlayer(playerId, displayName, email).unlockedCosmetics);
+      const isAlreadyOwned =
+        inv.cosmeticIds.includes(item.cosmeticId) ||
+        econOwned.has(item.cosmeticId) ||
+        ownedFromClient.includes(item.cosmeticId);
+
+      if (isAlreadyOwned) {
+        res.status(409).json({ error: 'ALREADY_OWNED' });
+        return;
+      }
+
+      const cost = Math.max(1, item.cubeCost);
+      if ((tok.magicCubes ?? 0) < cost) {
+        res.status(402).json({ error: 'INSUFFICIENT_MAGIC_CUBES' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      tok.magicCubes = (tok.magicCubes ?? 0) - cost;
+      tok.updatedAt = now;
+      if (!inv.cosmeticIds.includes(item.cosmeticId)) {
+        inv.cosmeticIds.push(item.cosmeticId);
+      }
+      inv.updatedAt = now;
+
+      unlockCosmeticAtomic({
+        playerId,
+        cosmeticId: item.cosmeticId,
+        sourceId: `magic_cube_${item.id}`,
+        idempotencyKey: `lr_mc_unlock_${idempotencyKey}`,
+      });
+
+      store.exchangeTx.unshift({
+        id: `extx_${crypto.randomBytes(6).toString('hex')}`,
+        idempotencyKey,
+        playerId,
+        kind: 'cube_exchange',
+        tokensDelta: 0,
+        balanceAfter: tok.balance,
+        evoMatDelta: 0,
+        ticketsDelta: 0,
+        magicCubesDelta: -cost,
+        description: {
+          ar: `متجر الماجيك كيوب: ${item.name.ar} (-${cost} ماجيك كيوب)`,
+          en: `Magic Cube Store: ${item.name.en} (-${cost} Magic Cube)`,
+        },
+        meta: { itemId: item.id, cosmeticId: item.cosmeticId },
+        createdAt: now,
+      });
+
+      persistStore(store, ['inventory', 'tokens', 'exchangeTx']);
+      res.json({
+        ok: true,
+        item,
+        unlockedCosmeticIds: [item.cosmeticId],
         profile: buildPlayerProfileSummary(store, playerId),
         economySnapshot: getEconomySnapshotForPlayer(playerId, displayName, email),
       });

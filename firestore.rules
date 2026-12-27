@@ -53,6 +53,7 @@ service cloud.firestore {
         && isBoundedString(eq.emoteId, 1, 64)
         && isBoundedString(eq.wrapId, 1, 64)
         && isBoundedString(eq.classId, 1, 32)
+        && (!('pantsId' in eq) || isBoundedString(eq.pantsId, 1, 64))
         && (!('custom' in eq) || (eq.custom is map && eq.custom.keys().size() <= 10));
     }
 
@@ -99,7 +100,7 @@ service cloud.firestore {
       && data.ownerId == userId
       && isValidId(data.ownerId)
       && isBoundedString(data.displayName, 1, 24)
-      && data.level is number && data.level >= 1 && data.level <= 500
+      && data.level is number && data.level >= 1 && data.level <= 1000
       && data.xp is number && data.xp >= 0 && data.xp <= 100000000
       && data.totalXp is number && data.totalXp >= 0 && data.totalXp <= 1000000000
       && data.yosCoins is number && data.yosCoins >= 0 && data.yosCoins <= 100000000
@@ -107,7 +108,7 @@ service cloud.firestore {
       && data.hasPremiumPass is bool
       && isValidBoundedIntList(data.claimedFreeTiers, 120)
       && isValidBoundedIntList(data.claimedPremiumTiers, 120)
-      && isValidBoundedIdList(data.ownedCosmetics, 200)
+      && isValidBoundedIdList(data.ownedCosmetics, 400)
       && isValidEquipped(data.equipped)
       && isBoundedString(data.selectedMode, 1, 32)
       && isBoundedString(data.trainingSubMode, 1, 32)

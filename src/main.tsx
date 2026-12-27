@@ -29,3 +29,10 @@ try {
   console.error('[YOSBROS BOOT ERROR]', err);
   window.__yosShowFatal?.('تعذّر تشغيل اللعبة بسبب خطأ أثناء التحميل', msg);
 }
+
+if ('serviceWorker' in navigator && window.location.protocol === 'https:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  });
+}
+

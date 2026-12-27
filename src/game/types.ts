@@ -3,7 +3,7 @@ export type Language = 'ar' | 'en';
 export type ScreenId =
   | 'lobby'
   | 'battlepass'
-  | 'shop'
+  | 'magic_cube'
   | 'locker'
   | 'quests'
   | 'ranked'
@@ -11,6 +11,7 @@ export type ScreenId =
   | 'events'
   | 'news'
   | 'profile'
+  | 'guild'
   | 'tournaments'
   | 'settings'
   | 'prime'
@@ -59,6 +60,8 @@ export type PlayerClassId =
   | 'medic'
   | 'scout'
   | 'engineer'
+  | 'misha_ff'
+  | 'maxim_ff'
   | 'layla_dash'
   | 'nora_pulse'
   | 'sara_scan'
@@ -145,7 +148,9 @@ export interface CharacterCustomization {
     | 'white444_crimson'
     | 'white444_violet'
     | 'white444_toxic'
-    | 'white444_frost';
+    | 'white444_frost'
+    | 'motawwer_blue'
+    | 'motawwer_crimson';
   hiphopShades?: boolean;
 }
 
@@ -166,7 +171,7 @@ export type BuildPieceType = 'wall' | 'floor' | 'ramp' | 'roof';
 export type BuildMaterial = 'wood' | 'stone' | 'metal';
 export type BuildEditMode = 'solid' | 'window' | 'door' | 'half' | 'arch';
 
-export type CosmeticSlot = 'skin' | 'pickaxe' | 'glider' | 'backbling' | 'emote' | 'wrap';
+export type CosmeticSlot = 'skin' | 'pants' | 'pickaxe' | 'glider' | 'backbling' | 'emote' | 'wrap';
 
 export type RankTierId =
   | 'bronze'
@@ -317,6 +322,7 @@ export interface LoadoutPreset {
   id: string;
   name: string;
   skinId: string;
+  pantsId?: string;
   pickaxeId: string;
   gliderId: string;
   backblingId: string;
@@ -522,6 +528,24 @@ export interface GameSettings {
   };
 }
 
+export interface GuildState {
+  id: string;
+  name: string;
+  tag: string;
+  division: string;
+  region: string;
+  level: number;
+  xp: number;
+  xpTarget: number;
+  notice: string;
+  memberCount: number;
+  maxMembers: number;
+  weeklyActivityPoints: number;
+  claimedRewards: number[];
+  lastGiftClaimAt?: string;
+  warReady: boolean;
+}
+
 export interface PlayerSave {
   id: string;
   displayName: string;
@@ -534,6 +558,10 @@ export interface PlayerSave {
   rankPoints: number;
   grandmasterStars?: number;
   grandmasterStarsSeeded?: boolean;
+  profileLikes?: number;
+  profileBio?: string;
+  showcaseWeaponIds?: string[];
+  guild?: GuildState;
   hasPremiumPass: boolean;
   claimedFreeTiers: number[];
   claimedPremiumTiers: number[];
@@ -550,6 +578,7 @@ export interface PlayerSave {
   ownedCosmetics: string[];
   equipped: {
     skinId: string;
+    pantsId?: string;
     pickaxeId: string;
     gliderId: string;
     backblingId: string;

@@ -23,6 +23,7 @@ import {
   type KuramaAvatarHandles,
   type NarutoRigRefs,
 } from './narutoModel';
+import { applyCustomPantsToRig } from './pantsModel';
 import {
   animateWhite444Rig,
   buildWhite444HeroRig,
@@ -33,6 +34,24 @@ import {
   buildSahrawiHeroRig,
   type SahrawiRigRefs,
 } from './sahrawiModel';
+import {
+  animateTrioSkinRig,
+  buildBraziliHeroRig,
+  buildJalladHeroRig,
+  buildQatiloHeroRig,
+  type TrioSkinKind,
+  type TrioSkinRigRefs,
+} from './trioSkinsModel';
+import {
+  animateMotawwerRig,
+  buildMotawwerHeroRig,
+  type MotawwerRigRefs,
+} from './motawwerModel';
+import {
+  animateCriminalRig,
+  buildCriminalHeroRig,
+  type CriminalRigRefs,
+} from './criminalModel';
 
 export type CharacterStance = 'stand' | 'crouch' | 'prone' | 'slide' | 'swim' | 'mantle';
 
@@ -271,6 +290,15 @@ export interface HeroRig {
   // SAHRAWI LEGEND — FLAME ONI CHECKERED WARRIOR handles
   isSahrawi?: boolean;
   sahrawiRefs?: SahrawiRigRefs | null;
+  // TRIO CUSTOM SKINS — JALLAD, BRAZILI, QATILO handles
+  trioSkinKind?: TrioSkinKind;
+  trioRefs?: TrioSkinRigRefs | null;
+  // MOTAWWER EVO — DUAL BEAST EVOLVING SKIN handles
+  isMotawwer?: boolean;
+  motawwerRefs?: MotawwerRigRefs | null;
+  // RED CRIMINAL — HEIST CLOWN JUMPSUIT handles
+  isCriminal?: boolean;
+  criminalRefs?: CriminalRigRefs | null;
   kuramaGliderMount?: KuramaAvatarHandles | null;
   banZeroVariant?: 'banzero_original' | 'banzero_godmode' | 'banzero_shadow';
   banZeroCoreMesh?: THREE.Mesh | null;
@@ -5031,6 +5059,7 @@ function getCrimsonFangTextures() {
 
 export function createHeroRig(opts: {
   skinId: string;
+  pantsId?: string;
   pickaxeId?: string;
   backblingId?: string;
   gliderId?: string;
@@ -5041,6 +5070,12 @@ export function createHeroRig(opts: {
   _skipMix?: boolean;
 }): HeroRig {
   const custom = opts.custom ?? {};
+  const finalizePants = (rig: HeroRig): HeroRig => {
+    if (!opts._skipMix && opts.pantsId && opts.pantsId !== 'pants_default') {
+      applyCustomPantsToRig(rig, opts.pantsId);
+    }
+    return rig;
+  };
   if (!opts._skipMix) {
     const baseTopId =
       custom.mixTopSkinId && COSMETIC_MAP[custom.mixTopSkinId] ? custom.mixTopSkinId : opts.skinId;
@@ -5056,20 +5091,35 @@ export function createHeroRig(opts: {
       pantsId !== baseTopId ||
       shoesId !== baseTopId;
     if (needsMix) {
-      return createMixedHeroRig(opts, baseTopId, headId, pantsId, shoesId);
+      return finalizePants(createMixedHeroRig(opts, baseTopId, headId, pantsId, shoesId));
     }
   }
   if (opts.skinId === 'skin_itachi') {
-    return buildItachiHeroRig(opts);
+    return finalizePants(buildItachiHeroRig(opts));
   }
   if (opts.skinId === 'skin_naruto') {
-    return buildNarutoHeroRig(opts);
+    return finalizePants(buildNarutoHeroRig(opts));
   }
   if (opts.skinId === 'skin_white444') {
-    return buildWhite444HeroRig(opts);
+    return finalizePants(buildWhite444HeroRig(opts));
   }
   if (opts.skinId === 'skin_sahrawi_legend') {
-    return buildSahrawiHeroRig(opts);
+    return finalizePants(buildSahrawiHeroRig(opts));
+  }
+  if (opts.skinId === 'skin_jallad') {
+    return finalizePants(buildJalladHeroRig(opts));
+  }
+  if (opts.skinId === 'skin_brazili') {
+    return finalizePants(buildBraziliHeroRig(opts));
+  }
+  if (opts.skinId === 'skin_qatilo') {
+    return finalizePants(buildQatiloHeroRig(opts));
+  }
+  if (opts.skinId === 'skin_motawwer_evo') {
+    return finalizePants(buildMotawwerHeroRig({ ...opts, customization: custom }));
+  }
+  if (opts.skinId === 'skin_criminal_red') {
+    return finalizePants(buildCriminalHeroRig());
   }
   const skin = COSMETIC_MAP[opts.skinId] ?? COSMETIC_MAP.skin_nova_vibe;
   const back = COSMETIC_MAP[opts.backblingId ?? 'back_wings_mini'] ?? COSMETIC_MAP.back_wings_mini;
@@ -12585,7 +12635,7 @@ export function createHeroRig(opts: {
   group.userData.hitbox = { radius: 0.42, height: 1.92, centerY: 0.96 };
   group.userData.sockets = { weaponMount, backblingMount, head, leftArm, rightArm };
 
-  return {
+  return finalizePants({
     group,
     body,
     head,
@@ -12785,7 +12835,7 @@ export function createHeroRig(opts: {
     hiphopEmissiveMat: emissiveMat,
     hiphopPillarShell,
     hiphopBodyAccentMat,
-  };
+  });
 }
 
 const MIX_LEG_BOOT_Y_SPLIT = -0.755;
@@ -12826,6 +12876,7 @@ function replaceLegRegion(
 function createMixedHeroRig(
   opts: {
     skinId: string;
+    pantsId?: string;
     pickaxeId?: string;
     backblingId?: string;
     gliderId?: string;
@@ -13161,6 +13212,27 @@ export function animateHeroRig(
   }
   if (rig.isSahrawi) {
     animateSahrawiRig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (rig.trioSkinKind) {
+    animateTrioSkinRig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (rig.isMotawwer) {
+    animateMotawwerRig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (rig.isCriminal) {
+    animateCriminalRig(rig, time, state);
     if (rig.kuramaGliderMount) {
       rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
     }

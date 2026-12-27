@@ -43,6 +43,8 @@ const SLOT_GLYPHS: Record<LuckRewardView['slot'], string> = {
   evo_mat: '▲',
   ticket: '▣',
   coins: '●',
+  magic_cube: '🧊',
+  cube_fragment: '💎',
 };
 
 function shortLabel(text: string, maxLen = 14): string {
@@ -220,6 +222,11 @@ function buildWheelFaceTexture(
   } else if (category === 'evo_vault') {
     quadThemes[0] = ['#67e8f9', '#0891b2', '#bef264'];
     quadThemes[1] = ['#818cf8', '#312e81', '#22d3ee'];
+  } else if (category === 'diamond_royale') {
+    quadThemes[0] = ['#bae6fd', '#0284c7', '#7dd3fc'];
+    quadThemes[1] = ['#93c5fd', '#1e3a8a', '#38bdf8'];
+    quadThemes[2] = ['#67e8f9', '#0369a1', '#e0f2fe'];
+    quadThemes[3] = ['#0c4a6e', '#082f49', '#38bdf8'];
   } else if (category === 'legendary_wheel') {
     quadThemes[0] = ['#e9d5ff', '#7c3aed', '#facc15'];
     quadThemes[2] = ['#fde68a', '#b45309', '#c084fc'];
@@ -402,20 +409,36 @@ function buildWheelFaceTexture(
 
     // Reference bottom tag (`x2`, `x20`, `Max: 1`)
     const badgeText =
-      rw.amount > 1 || rw.rewardType === 'token' || rw.rewardType === 'evo_material' || rw.rewardType === 'ticket'
-        ? `x${rw.amount}`
-        : isGrand
-          ? 'Max: 1'
-          : shortLabel(rw.name[lang] || rw.name.en, 8);
+      rw.rewardType === 'magic_cube'
+        ? 'CUBE ×1'
+        : rw.amount > 1 ||
+            rw.rewardType === 'token' ||
+            rw.rewardType === 'evo_material' ||
+            rw.rewardType === 'ticket' ||
+            rw.rewardType === 'cube_fragment'
+          ? `x${rw.amount}`
+          : isGrand
+            ? 'Max: 1'
+            : shortLabel(rw.name[lang] || rw.name.en, 8);
     ctx.fillStyle = 'rgba(0,0,0,0.88)';
     ctx.beginPath();
     ctx.roundRect(-nodeR * 0.72, ny + nodeR * 0.44, nodeR * 1.44, 28, 7);
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = isGrand ? rMeta.color : '#84cc16';
+    ctx.strokeStyle =
+      rw.rewardType === 'magic_cube' || rw.rewardType === 'cube_fragment'
+        ? '#38bdf8'
+        : isGrand
+          ? rMeta.color
+          : '#84cc16';
     ctx.stroke();
 
-    ctx.fillStyle = isGrand ? '#fde047' : '#ecfccb';
+    ctx.fillStyle =
+      rw.rewardType === 'magic_cube' || rw.rewardType === 'cube_fragment'
+        ? '#bae6fd'
+        : isGrand
+          ? '#fde047'
+          : '#ecfccb';
     ctx.font = `900 ${badgeText.length > 5 ? 16 : 21}px monospace`;
     ctx.fillText(badgeText, 0, ny + nodeR * 0.44 + 14.5);
 
@@ -741,8 +764,8 @@ function buildWheelVariantParts(
     sightGem.position.set(0, -0.28, 0.09);
     pointerGroup.add(sightGem);
     addPointerPin(0.11, darkMetal);
-  } else if (category === 'costume_collection') {
-    // 3. COUTURE DIAMOND LOTUS CHANDELIER WHEEL
+  } else if (category === 'costume_collection' || category === 'diamond_royale') {
+    // 3. COUTURE DIAMOND LOTUS / DIAMOND ROYALE CHANDELIER WHEEL
     const satinOuter = new THREE.Mesh(new THREE.TorusGeometry(2.68, 0.13, 18, 72), secMetal);
     staticGroup.add(satinOuter);
 
