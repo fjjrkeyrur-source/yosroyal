@@ -28,7 +28,7 @@ import {
   type LuckSpinResponse,
   type MagicCubeCatalogItem,
 } from '../game/luckyRoyaleApi';
-import type { PlayerEconomySnapshot } from '../game/primeApi';
+import { formatYosGems, type PlayerEconomySnapshot } from '../game/primeApi';
 import type { Language, PlayerSave } from '../game/types';
 import { LuckHeroShowcase3D } from './LuckHeroShowcase3D';
 import { LuckyWheel3D, type SpinCommand } from './LuckyWheel3D';
@@ -51,6 +51,7 @@ interface LuckRoyaleScreenProps {
   save: PlayerSave;
   cloudEmail?: string | null;
   yosGems: number;
+  yosGemsInfinite?: boolean;
   onEconomyUpdate: (snap: PlayerEconomySnapshot) => void;
   onCosmeticsUnlocked: (ids: string[]) => void;
   onEquipCosmetic: (cosmeticId: string, slot: 'skin' | 'emote' | 'glider' | 'pickaxe' | 'backbling' | 'wrap') => void;
@@ -65,6 +66,7 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
   save,
   cloudEmail,
   yosGems,
+  yosGemsInfinite = false,
   onEconomyUpdate,
   onCosmeticsUnlocked,
   onEquipCosmetic,
@@ -580,7 +582,7 @@ export const LuckRoyaleScreen: React.FC<LuckRoyaleScreenProps> = ({
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-500/15 border border-cyan-400/45 hover:bg-sky-500/25 text-xs font-num font-black text-cyan-200"
           >
             <Gem className="w-3.5 h-3.5 text-cyan-300" />
-            <span>{yosGems.toLocaleString()}</span>
+            <span>{formatYosGems(yosGems, yosGemsInfinite)}</span>
           </button>
 
           <button

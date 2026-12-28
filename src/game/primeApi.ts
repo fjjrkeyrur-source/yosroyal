@@ -19,9 +19,15 @@ export interface EconPlayerRecord {
 export interface YosWalletRecord {
   playerId: string;
   balance: number;
+  infinite?: boolean;
   lifetimeEarned: number;
   lifetimeSpent: number;
   updatedAt: string;
+}
+
+export function formatYosGems(balance: number, infinite?: boolean): string {
+  if (infinite) return '∞';
+  return (balance ?? 0).toLocaleString();
 }
 
 export interface YosTransactionRecord {

@@ -46,6 +46,7 @@ interface ProMobileControlsProps {
   onSelectBuildPiece?: (piece: BuildPieceType) => void;
   onToggleBuild: () => void;
   onToggleEdit: () => void;
+  onDeployGlooWall?: () => void;
 }
 
 const JOYSTICK_RADIUS = 38;
@@ -72,6 +73,7 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
   onSelectBuildPiece,
   onToggleBuild,
   onToggleEdit,
+  onDeployGlooWall,
 }) => {
   // Joystick state (multi-touch safe via pointerId)
   const joyBaseRef = useRef<HTMLDivElement | null>(null);
@@ -507,6 +509,24 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
               )}
             </button>
           </div>
+
+          {/* Instant Gloo Wall / جدار جلو button */}
+          {onDeployGlooWall && (hud.phase === 'active' || hud.phase === 'waiting') && !hud.inVehicle && (
+            <button
+              onClick={onDeployGlooWall}
+              disabled={(hud.glooWalls ?? 0) <= 0 || (hud.glooCooldown ?? 0) > 0}
+              className={`relative w-12 h-12 rounded-full border-2 flex flex-col items-center justify-center backdrop-blur-md transition-transform active:scale-90 ${
+                (hud.glooWalls ?? 0) > 0
+                  ? 'bg-sky-500/80 border-cyan-100 text-white shadow-[0_0_18px_rgba(56,189,248,0.75)]'
+                  : 'bg-black/40 border-white/30 text-white/40 opacity-60'
+              }`}
+              aria-label={lang === 'ar' ? 'جدار جلو' : 'Gloo Wall'}
+              title={lang === 'ar' ? 'جدار جلو' : 'Gloo Wall'}
+            >
+              <Shield className="w-5 h-5 stroke-[2.4]" />
+              <span className="font-num text-[9px] font-black leading-none -mt-0.5">{hud.glooWalls ?? 0}</span>
+            </button>
+          )}
         </div>
 
         {/* Bottom Ergonomic Stance & Reload Row: Reload/Rotate + Crouch/Slide + Prone */}

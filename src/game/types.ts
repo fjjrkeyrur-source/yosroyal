@@ -593,6 +593,7 @@ export interface PlayerSave {
   quests: QuestItem[];
   friends: FriendEntry[];
   partyMembers: Array<{ id: string; name: string; skinId: string; isLeader: boolean; isBot: boolean; ready: boolean }>;
+  ownerSquadCustomized?: boolean;
   privateRoomCode: string | null;
   chatMessages: Array<{ id: string; sender: string; text: string; at: string; system?: boolean }>;
   stats: {
@@ -694,6 +695,9 @@ export interface HudSnapshot {
     stone: number;
     metal: number;
   };
+  glooWalls?: number;
+  maxGlooWalls?: number;
+  glooCooldown?: number;
   inventory: InventoryItem[];
   activeSlot: number;
   isReloading: boolean;
@@ -736,6 +740,7 @@ export interface HudSnapshot {
   spectatingHp?: number;
   spectatingShield?: number;
   spectatingWeapon?: string;
+  spectatingReviveStatus?: { reviverName: string; distanceM: number; progress: number } | null;
   isTournamentMatch?: boolean;
   isTournamentSpectate?: boolean;
   tournamentWinnerName?: string | null;
@@ -745,7 +750,7 @@ export interface HudSnapshot {
   crosshairX: number; // screen pixels for free-cursor aiming
   crosshairY: number;
   aimingTarget: boolean;
-  teammates: Array<{ name: string; hp: number; shield: number; alive: boolean; downed: boolean }>;
+  teammates: Array<{ name: string; hp: number; shield: number; alive: boolean; downed: boolean; role?: 'revive' | 'assault' }>;
   activeEmote: string | null;
   pingPos: { x: number; z: number } | null;
   stance: 'stand' | 'crouch' | 'prone' | 'slide' | 'swim' | 'mantle';

@@ -74,6 +74,7 @@ interface MatchHudProps {
   onToggleEdit: () => void;
   onRepairBuild?: () => void;
   onResetEdit?: () => void;
+  onDeployGlooWall?: () => void;
   onFinishTraining: () => void;
   onMobileMove: (mx: number, my: number) => void;
   onMobileRotateCamera?: (dx: number, dy: number) => void;
@@ -326,6 +327,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
   onToggleEdit,
   onRepairBuild,
   onResetEdit,
+  onDeployGlooWall,
   onFinishTraining,
   onMobileMove,
   onMobileRotateCamera,
@@ -804,14 +806,16 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 color: '#0ea5e9',
                 alive: hud.hp > 0,
                 downed: false,
+                role: undefined as 'revive' | 'assault' | undefined,
               },
               ...hud.teammates.slice(0, 3).map((tm, idx) => ({
                 num: idx + 2,
                 name: tm.name,
                 hp: Math.max(0, Math.min(100, Math.round(tm.hp))),
-                color: idx === 0 ? '#eab308' : idx === 1 ? '#a855f7' : '#22c55e',
+                color: tm.role === 'revive' ? '#10b981' : tm.role === 'assault' ? '#ef4444' : idx === 0 ? '#eab308' : idx === 1 ? '#a855f7' : '#22c55e',
                 alive: tm.alive,
                 downed: tm.downed,
+                role: tm.role,
               })),
             ].map((member) => (
               <div key={member.num} className="flex items-center gap-1 bg-[#090d16]/72 rounded px-1 py-0.5 border border-white/10">
@@ -823,11 +827,20 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 </span>
                 <div className="w-[74px] sm:w-[96px] leading-none">
                   <div
-                    className={`text-[8.5px] sm:text-[9.5px] font-extrabold truncate mb-0.5 ${
+                    className={`flex items-center justify-between gap-1 text-[8.5px] sm:text-[9.5px] font-extrabold mb-0.5 ${
                       member.downed ? 'text-amber-300' : member.alive ? 'text-white' : 'text-white/40 line-through'
                     }`}
                   >
-                    {member.name}
+                    <span className="truncate">{member.name}</span>
+                    {member.role && (
+                      <span
+                        className={`text-[7px] font-black px-0.5 rounded shrink-0 ${
+                          member.role === 'revive' ? 'bg-emerald-500/30 text-emerald-200' : 'bg-rose-500/30 text-rose-200'
+                        }`}
+                      >
+                        {member.role === 'revive' ? (lang === 'ar' ? 'رفايف' : 'REV') : (lang === 'ar' ? 'هجوم' : 'ATK')}
+                      </span>
+                    )}
                   </div>
                   <div className="w-full h-1 bg-slate-700/80 rounded-full overflow-hidden">
                     <div
@@ -1200,12 +1213,21 @@ export const MatchHud: React.FC<MatchHudProps> = ({
             {hud.teammates.length > 0 && (
               <div className="flex gap-2">
                 {hud.teammates.map((m) => (
-                  <div key={m.name} className="px-2.5 py-1 rounded-lg bg-[#0d1118]/85 border border-sky-400/30 text-[10px] font-bold">
-                    <div className={m.downed ? 'text-amber-300' : m.alive ? 'text-sky-200' : 'text-white/40 line-through'}>
-                      {m.name}
+                  <div key={m.name} className={`px-2.5 py-1 rounded-lg bg-[#0d1118]/85 border text-[10px] font-bold ${
+                    m.role === 'revive' ? 'border-emerald-400/50' : m.role === 'assault' ? 'border-rose-400/50' : 'border-sky-400/30'
+                  }`}>
+                    <div className={`flex items-center gap-1.5 ${m.downed ? 'text-amber-300' : m.alive ? 'text-sky-200' : 'text-white/40 line-through'}`}>
+                      <span>{m.name}</span>
+                      {m.role && (
+                        <span className={`text-[8.5px] font-black px-1 rounded ${
+                          m.role === 'revive' ? 'bg-emerald-500/30 text-emerald-200' : 'bg-rose-500/30 text-rose-200'
+                        }`}>
+                          {m.role === 'revive' ? (lang === 'ar' ? 'رفايف' : 'REV') : (lang === 'ar' ? 'هجوم' : 'ATK')}
+                        </span>
+                      )}
                     </div>
-                    <div className="w-14 h-1 bg-black/50 rounded-full overflow-hidden mt-0.5">
-                      <div className="h-full bg-emerald-400" style={{ width: `${m.hp}%` }} />
+                    <div className="w-16 h-1 bg-black/50 rounded-full overflow-hidden mt-0.5">
+                      <div className={`h-full ${m.downed ? 'bg-amber-400' : m.role === 'revive' ? 'bg-emerald-400' : m.role === 'assault' ? 'bg-rose-400' : 'bg-emerald-400'}`} style={{ width: `${m.alive ? m.hp : 0}%` }} />
                     </div>
                   </div>
                 ))}
@@ -1697,6 +1719,27 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                         </button>
                       );
                     })}
+                    {onDeployGlooWall && !hud.inVehicle && (
+                      <button
+                        onClick={onDeployGlooWall}
+                        disabled={(hud.glooWalls ?? 0) <= 0 || (hud.glooCooldown ?? 0) > 0}
+                        className={`relative w-12 sm:w-20 p-1 sm:p-1.5 rounded-lg sm:rounded-xl border-2 text-start transition-transform shrink-0 ${
+                          (hud.glooWalls ?? 0) > 0
+                            ? 'bg-gradient-to-br from-sky-500/85 via-cyan-600/85 to-blue-800/90 border-cyan-200 hover:scale-105 shadow-[0_0_16px_rgba(56,189,248,0.5)] cursor-pointer'
+                            : 'bg-slate-900/75 border-slate-600/60 opacity-55 cursor-not-allowed'
+                        }`}
+                        title={lang === 'ar' ? 'جدار جلو (Y / 6)' : 'Gloo Wall (Y / 6)'}
+                      >
+                        <div className="flex justify-between items-center text-[8px] sm:text-[10px] font-num font-black text-cyan-100">
+                          <span>Y</span>
+                          <span className="px-1 rounded bg-black/35 text-white">{hud.glooWalls ?? 0}</span>
+                        </div>
+                        <div className="text-[8px] sm:text-[10px] font-extrabold text-white truncate mt-0.5 sm:mt-1 flex items-center gap-0.5">
+                          <Shield className="w-2.5 h-2.5 sm:w-3 sm:h-3 text-cyan-100 shrink-0" />
+                          <span>{lang === 'ar' ? 'جلو' : 'Gloo'}</span>
+                        </div>
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
@@ -1736,6 +1779,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
           onSelectBuildPiece={onSelectBuildPiece}
           onToggleBuild={onToggleBuild}
           onToggleEdit={onToggleEdit}
+          onDeployGlooWall={onDeployGlooWall}
         />
       )}
 
@@ -2071,9 +2115,37 @@ export const MatchHud: React.FC<MatchHudProps> = ({
         </>
       )}
 
-      {/* Spectating Bar (Pro Tournament Broadcast View) */}
+      {/* Spectating Bar (Live Spectate + Revival Machine Progress) */}
       {hud.phase === 'spectating' && (
-        <div className="pointer-events-auto fixed bottom-6 sm:bottom-10 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2.5 px-3 max-w-[96vw]">
+        <div className="pointer-events-auto fixed bottom-6 sm:bottom-10 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 px-3 max-w-[96vw]">
+          {hud.spectatingReviveStatus && (
+            <div
+              className="px-4 py-2 rounded-xl bg-emerald-950/92 border border-emerald-400/60 shadow-xl text-center space-y-1.5 min-w-[240px]"
+              dir={lang === 'ar' ? 'rtl' : 'ltr'}
+            >
+              <div className="text-xs sm:text-sm font-black text-emerald-200">
+                {hud.spectatingReviveStatus.distanceM <= 6
+                  ? lang === 'ar'
+                    ? `${hud.spectatingReviveStatus.reviverName} ينعشك الآن عند الآلة (${Math.round(hud.spectatingReviveStatus.progress * 100)}%)`
+                    : `${hud.spectatingReviveStatus.reviverName} is rebooting you at the machine (${Math.round(hud.spectatingReviveStatus.progress * 100)}%)`
+                  : lang === 'ar'
+                    ? `${hud.spectatingReviveStatus.reviverName} متجه إلى آلة الإنعاش (${hud.spectatingReviveStatus.distanceM}م)`
+                    : `${hud.spectatingReviveStatus.reviverName} heading to Revival Machine (${hud.spectatingReviveStatus.distanceM}m)`}
+              </div>
+              <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                <div
+                  className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-100"
+                  style={{
+                    width: `${
+                      hud.spectatingReviveStatus.distanceM <= 6
+                        ? Math.max(8, Math.round(hud.spectatingReviveStatus.progress * 100))
+                        : 25
+                    }%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
           <div className={`px-3 sm:px-5 py-2.5 rounded-2xl yos-panel-strong border flex flex-wrap items-center justify-center gap-2 sm:gap-3 shadow-2xl ${hud.tournamentWinnerName ? 'border-yellow-400/75 shadow-[0_0_28px_rgba(250,204,21,0.3)]' : 'border-cyan-400/40'}`}>
             {onCycleSpectate && !hud.tournamentWinnerName && (
               <button
@@ -2092,6 +2164,9 @@ export const MatchHud: React.FC<MatchHudProps> = ({
               )}
               <div className="text-start leading-tight">
                 <div className="flex items-center gap-1.5">
+                  <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/40 text-sky-300 text-[9px] font-black">
+                    {lang === 'ar' ? 'مشاهدة' : 'SPECTATE'}
+                  </span>
                   <span className="text-xs sm:text-sm font-black text-white">{hud.tournamentWinnerName ?? hud.spectatingName ?? '--'}</span>
                   {hud.isTournamentMatch && (
                     <span className="px-1.5 py-0.5 rounded bg-yellow-400/20 border border-yellow-400/50 text-yellow-300 text-[9px] font-black">
@@ -2360,7 +2435,11 @@ export const MatchHud: React.FC<MatchHudProps> = ({
 
               <div className="flex flex-wrap gap-2.5 justify-center">
                 {!summary.won && !summary.isTraining && (
-                  <button onClick={onSpectate} className="px-4 py-2.5 rounded-xl bg-slate-700 text-white text-xs font-bold">
+                  <button
+                    onClick={onSpectate}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-[#04131f] text-xs font-black shadow-lg"
+                  >
+                    <Eye className="w-4 h-4" />
                     {t(lang, 'spectate')}
                   </button>
                 )}

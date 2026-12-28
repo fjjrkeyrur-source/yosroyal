@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { t } from '../game/i18n';
 import { xpForLevel } from '../game/data';
-import type { PrimeTierId } from '../game/primeApi';
+import { formatYosGems, type PrimeTierId } from '../game/primeApi';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
 import { Language, PlayerSave, ScreenId } from '../game/types';
@@ -32,6 +32,7 @@ interface LobbyTopBarProps {
   cloudEmail?: string | null;
   cloudStatus?: 'idle' | 'saving' | 'saved' | 'error';
   yosGems?: number;
+  yosGemsInfinite?: boolean;
   primeTierId?: PrimeTierId | null;
   partnerBadge?: PartnerBadgePublic | null;
   showPartnersTab?: boolean;
@@ -46,6 +47,8 @@ interface LobbyTopBarProps {
   onToggleLang: () => void;
   onToggleMute: () => void;
   onOpenNotifications: () => void;
+  onOpenOnlineRooms?: () => void;
+  onlineRoomsCount?: number;
 }
 
 export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
@@ -55,6 +58,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   cloudEmail,
   cloudStatus = 'idle',
   yosGems = 0,
+  yosGemsInfinite = false,
   primeTierId = null,
   partnerBadge = null,
   showPartnersTab = false,
@@ -69,6 +73,8 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
   onToggleLang,
   onToggleMute,
   onOpenNotifications,
+  onOpenOnlineRooms,
+  onlineRoomsCount = 0,
 }) => {
   const lang: Language = save.settings.language;
   const unreadCount = save.notifications.filter((n) => !n.read).length;
@@ -149,6 +155,20 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
               </button>
             );
           })}
+          {onOpenOnlineRooms && (
+            <button
+              onClick={onOpenOnlineRooms}
+              className="relative px-1.5 sm:px-3 py-0.5 sm:py-1.5 rounded-md sm:rounded-lg text-[9.5px] sm:text-xs md:text-sm font-bold whitespace-nowrap shrink-0 transition-colors flex items-center gap-1 bg-cyan-500/18 border border-cyan-400/55 text-cyan-200 hover:bg-cyan-500/30 hover:text-white"
+            >
+              <Globe className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+              <span>{lang === 'ar' ? 'رومات أونلاين' : 'Online Rooms'}</span>
+              {onlineRoomsCount > 0 && (
+                <span className="px-1 rounded-full bg-emerald-400 text-[#03120a] text-[9px] font-num font-black leading-tight">
+                  {onlineRoomsCount}
+                </span>
+              )}
+            </button>
+          )}
         </nav>
       </div>
 
@@ -164,7 +184,7 @@ export const LobbyTopBar: React.FC<LobbyTopBarProps> = ({
         >
           <Gem className="w-3 h-3 sm:w-4 sm:h-4 text-cyan-300" />
           <span className="font-num font-bold text-[9.5px] sm:text-sm text-purple-100">
-            {yosGems.toLocaleString()}
+            {formatYosGems(yosGems, yosGemsInfinite)}
           </span>
           {primeTierId && <Crown className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-300" />}
         </button>

@@ -22,6 +22,7 @@ import { CrystalAndCrown3D } from './CrystalAndCrown3D';
 import { COSMETIC_MAP } from '../game/data';
 import {
   EconomyApiError,
+  formatYosGems,
   PRIME_TIER_RANK,
   PRIME_TIER_STYLE,
   primeApi,
@@ -126,6 +127,7 @@ export const PrimeAndGemsScreen: React.FC<PrimeAndGemsScreenProps> = ({
     snapshot?.membership?.status === 'active' ? snapshot.membership.tierId : null;
   const userTierRank = activeTierId ? PRIME_TIER_RANK[activeTierId] : 0;
   const balance = snapshot?.wallet.balance ?? 0;
+  const isInfiniteBalance = Boolean(snapshot?.wallet.infinite);
 
   const ownedSet = useMemo(() => {
     const s = new Set<string>(save.ownedCosmetics);
@@ -362,7 +364,7 @@ export const PrimeAndGemsScreen: React.FC<PrimeAndGemsScreenProps> = ({
             >
               <Gem className="w-4 h-4 text-cyan-300" />
               <span className="font-num font-black text-sm sm:text-base text-white">
-                {balance.toLocaleString()}
+                {formatYosGems(balance, isInfiniteBalance)}
               </span>
               <span className="text-[10px] font-bold text-purple-200">YOS GEMS</span>
             </button>
@@ -981,7 +983,7 @@ export const PrimeAndGemsScreen: React.FC<PrimeAndGemsScreenProps> = ({
                       <div className="flex items-center gap-2 mt-1">
                         <Gem className="w-6 h-6 text-cyan-300" />
                         <span className="font-num font-black text-3xl text-white">
-                          {balance.toLocaleString()}
+                          {formatYosGems(balance, isInfiniteBalance)}
                         </span>
                       </div>
                     </div>

@@ -21,6 +21,17 @@ import {
 } from './types';
 
 export const OWNER_ACCOUNT_EMAIL = 'fjjrkeyrur@gmail.com';
+
+export const OWNER_ELITE_PARTY: Array<{
+  id: string;
+  name: string;
+  skinId: string;
+  role: 'revive' | 'assault';
+}> = [
+  { id: 'owner_sq_simo', name: 'سيمو', skinId: 'skin_cyber_angel', role: 'revive' },
+  { id: 'owner_sq_abu_refai', name: 'ابو رفاعي', skinId: 'skin_abu_refai', role: 'assault' },
+  { id: 'owner_sq_white444', name: 'وايت444', skinId: 'skin_white444', role: 'assault' },
+];
 const CODE_SKINS_PURGE_KEY = 'yosbros_code_skins_purged_v1';
 
 export const REDEEM_CODE_SKIN_IDS = new Set<string>([
@@ -194,6 +205,12 @@ export function createInitialSave(): PlayerSave {
       'skin_qatilo',
       'skin_motawwer_evo',
       'skin_criminal_red',
+      'skin_abu_refai',
+      'skin_s10_flame',
+      'skin_cyber_angel',
+      'skin_f_captain',
+      'skin_sv_flame',
+      'skin_brazil_samurai',
       'pants_default',
       'pants_angelic_cream',
       'pants_angelic_green',
@@ -334,6 +351,12 @@ export function loadSave(): PlayerSave {
       'skin_qatilo',
       'skin_motawwer_evo',
       'skin_criminal_red',
+      'skin_abu_refai',
+      'skin_s10_flame',
+      'skin_cyber_angel',
+      'skin_f_captain',
+      'skin_sv_flame',
+      'skin_brazil_samurai',
       'pants_default',
       'pants_angelic_cream',
       'pants_angelic_green',
@@ -386,7 +409,7 @@ export function loadSave(): PlayerSave {
     const shouldSeedNow = !isSeeded && loadedRankPoints >= GRANDMASTER_MIN_POINTS;
     const resolvedStars = shouldSeedNow ? Math.max(rawStars, loadedWins) : rawStars;
     const resolvedSeeded = isSeeded || shouldSeedNow;
-    return {
+    const resolvedSave: PlayerSave = {
       ...base,
       ...parsed,
       level: Math.max(1, Math.min(1000, Math.floor(safeNonNeg(parsed.level, base.level)))),
@@ -440,7 +463,10 @@ export function loadSave(): PlayerSave {
       ownedCosmetics: mergedOwned.length > 0 ? mergedOwned : base.ownedCosmetics,
       quests: mergedQuests.length > 0 ? mergedQuests : base.quests,
       friends: Array.isArray(parsed.friends) ? parsed.friends : base.friends,
-      partyMembers: Array.isArray(parsed.partyMembers) && parsed.partyMembers.length > 0 ? parsed.partyMembers : base.partyMembers,
+      partyMembers: syncOwnerElitePartySkins(
+        Array.isArray(parsed.partyMembers) && parsed.partyMembers.length > 0 ? parsed.partyMembers : base.partyMembers,
+      ),
+      ownerSquadCustomized: Boolean(parsed.ownerSquadCustomized),
       notifications: Array.isArray(parsed.notifications) ? parsed.notifications : base.notifications,
       rewardLog: Array.isArray(parsed.rewardLog) ? parsed.rewardLog : base.rewardLog,
       newsOverrides: Array.isArray(parsed.newsOverrides) && parsed.newsOverrides.length > 0 ? parsed.newsOverrides : base.newsOverrides,
@@ -450,6 +476,7 @@ export function loadSave(): PlayerSave {
       creativeStructures: Array.isArray(parsed.creativeStructures) ? parsed.creativeStructures : [],
       presets: Array.isArray(parsed.presets) && parsed.presets.length > 0 ? parsed.presets : base.presets,
     };
+    return ensureOwnerEliteParty(resolvedSave, resolvedSave.cloudLinkedEmail);
   } catch {
     return createInitialSave();
   }
@@ -788,6 +815,102 @@ export function setLoadoutClass(save: PlayerSave, classId: PlayerClassId): Playe
   };
 }
 
+function syncOwnerElitePartySkins(partyMembers: PlayerSave['partyMembers']): PlayerSave['partyMembers'] {
+  return partyMembers.map((m) => {
+    const isLegacyMemo = m.id === 'owner_sq_memo' || m.name === 'ميمو';
+    const spec = isLegacyMemo
+      ? OWNER_ELITE_PARTY.find((e) => e.id === 'owner_sq_white444')
+      : OWNER_ELITE_PARTY.find((e) => e.id === m.id || e.name === m.name);
+    if (!spec) return m;
+    if (m.id === spec.id && m.name === spec.name && m.skinId === spec.skinId) return m;
+    return { ...m, id: spec.id, name: spec.name, skinId: spec.skinId };
+  });
+}
+
+export function ensureOwnerEliteParty(save: PlayerSave, email?: string | null): PlayerSave {
+  const effectiveEmail = (email ?? save.cloudLinkedEmail ?? '').trim().toLowerCase();
+  if (effectiveEmail !== OWNER_ACCOUNT_EMAIL) return save;
+  if (save.ownerSquadCustomized) {
+    const syncedCustomized = syncOwnerElitePartySkins(save.partyMembers);
+    const changed = syncedCustomized.some((m, idx) => m !== save.partyMembers[idx]);
+    return changed ? { ...save, partyMembers: syncedCustomized } : save;
+  }
+
+  const selfEntry = save.partyMembers.find((m) => m.id === 'self') ?? {
+    id: 'self',
+    name: save.displayName,
+    skinId: save.equipped.skinId,
+    isLeader: true,
+    isBot: false,
+    ready: true,
+  };
+  const desiredParty = [
+    selfEntry,
+    ...OWNER_ELITE_PARTY.map((m) => ({
+      id: m.id,
+      name: m.name,
+      skinId: m.skinId,
+      isLeader: false,
+      isBot: true,
+      ready: true,
+    })),
+  ];
+
+  const alreadySynced =
+    save.partyMembers.length === desiredParty.length &&
+    desiredParty.every(
+      (d, idx) =>
+        save.partyMembers[idx]?.id === d.id &&
+        save.partyMembers[idx]?.name === d.name &&
+        save.partyMembers[idx]?.skinId === d.skinId,
+    );
+  if (alreadySynced) return save;
+
+  return {
+    ...save,
+    partyMembers: desiredParty,
+  };
+}
+
+export function setOwnerEliteSquadSelection(save: PlayerSave, selectedIds: string[]): PlayerSave {
+  const idSet = new Set(selectedIds);
+  const selfEntry = save.partyMembers.find((m) => m.id === 'self') ?? {
+    id: 'self',
+    name: save.displayName,
+    skinId: save.equipped.skinId,
+    isLeader: true,
+    isBot: false,
+    ready: true,
+  };
+  const chosenElite = OWNER_ELITE_PARTY.filter((m) => idSet.has(m.id)).map((m) => ({
+    id: m.id,
+    name: m.name,
+    skinId: m.skinId,
+    isLeader: false,
+    isBot: true,
+    ready: true,
+  }));
+  return {
+    ...save,
+    ownerSquadCustomized: true,
+    partyMembers: [selfEntry, ...chosenElite],
+  };
+}
+
+export function toggleOwnerEliteMember(save: PlayerSave, memberId: string): PlayerSave {
+  const spec = OWNER_ELITE_PARTY.find((m) => m.id === memberId);
+  if (!spec) return save;
+  const activeIds = new Set(
+    save.partyMembers.filter((m) => m.id !== 'self').map((m) => m.id),
+  );
+  if (activeIds.has(memberId)) {
+    activeIds.delete(memberId);
+  } else {
+    activeIds.add(memberId);
+  }
+  return setOwnerEliteSquadSelection(save, Array.from(activeIds));
+}
+
 export function ensureOwnerAccountCosmetics(
   save: PlayerSave,
   email?: string | null,
@@ -801,7 +924,9 @@ export function ensureOwnerAccountCosmetics(
     (id) => !ownedSet.has(id) && !REDEEM_CODE_SKIN_IDS.has(id),
   );
   const needsLevel600 = save.level < 600;
-  if (missingIds.length === 0 && !needsLevel600) {
+  const partySynced = ensureOwnerEliteParty(save, email);
+  const partyChanged = partySynced !== save;
+  if (missingIds.length === 0 && !needsLevel600 && !partyChanged) {
     return { nextSave: save, addedCount: 0 };
   }
   const merged = missingIds.length > 0 ? [...save.ownedCosmetics, ...missingIds] : save.ownedCosmetics;
@@ -810,7 +935,7 @@ export function ensureOwnerAccountCosmetics(
   return {
     addedCount: missingIds.length,
     nextSave: {
-      ...save,
+      ...partySynced,
       level: nextLevel,
       totalXp: nextTotalXp,
       ownedCosmetics: merged,

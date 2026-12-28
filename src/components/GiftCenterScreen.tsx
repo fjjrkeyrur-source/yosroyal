@@ -16,6 +16,7 @@ import {
 import { COSMETICS, RARITY_COLORS } from '../game/data';
 import {
   EconomyApiError,
+  formatYosGems,
   PRIME_TIER_STYLE,
   primeApi,
   type EconomyCatalog,
@@ -248,6 +249,7 @@ export const GiftCenterScreen: React.FC<GiftCenterScreenProps> = ({
 
   const pendingIncoming = useMemo(() => incoming.filter((g) => g.status === 'pending'), [incoming]);
   const balance = snapshot?.wallet.balance ?? 0;
+  const isInfiniteBalance = Boolean(snapshot?.wallet.infinite);
 
   const currentCostGems =
     giftType === 'gems'
@@ -266,8 +268,12 @@ export const GiftCenterScreen: React.FC<GiftCenterScreenProps> = ({
       onToast(lang === 'ar' ? 'اختر عنصراً للإهداء' : 'Select a cosmetic item to gift');
       return;
     }
-    if (giftType === 'gems' && (gemsAmount < 50 || gemsAmount > 250000)) {
-      onToast(lang === 'ar' ? 'كمية الجواهر يجب أن تكون بين 50 و 250,000' : 'Gem gift must be 50 - 250,000');
+    if (giftType === 'gems' && (!Number.isSafeInteger(Math.trunc(gemsAmount)) || gemsAmount < 1 || gemsAmount > 1_000_000_000_000)) {
+      onToast(
+        lang === 'ar'
+          ? 'أدخل رقم جواهر صحيح (أكبر من 0)'
+          : 'Enter a valid gem amount greater than 0',
+      );
       return;
     }
 
@@ -400,7 +406,7 @@ export const GiftCenterScreen: React.FC<GiftCenterScreenProps> = ({
             </div>
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-purple-950/90 to-indigo-950/90 border border-purple-400/50">
               <Gem className="w-4 h-4 text-cyan-300" />
-              <span className="font-num font-black text-sm text-white">{balance.toLocaleString()}</span>
+              <span className="font-num font-black text-sm text-white">{formatYosGems(balance, isInfiniteBalance)}</span>
               <span className="text-[10px] font-bold text-purple-200">YOS GEMS</span>
             </div>
           </div>
@@ -646,14 +652,26 @@ export const GiftCenterScreen: React.FC<GiftCenterScreenProps> = ({
                       </div>
                       <div>
                         <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                          {lang === 'ar' ? 'كمية مخصصة (50 - 250,000):' : 'Custom YOS GEMS amount (50 - 250,000):'}
+                          {lang === 'ar' ? 'كمية مخصصة (اكتب أي رقم تريده):' : 'Custom YOS GEMS amount (any amount):'}
                         </label>
                         <input
                           type="number"
-                          min={50}
-                          max={250000}
-                          value={gemsAmount}
-                          onChange={(e) => setGemsAmount(Number(e.target.value))}
+                          min={1}
+                          step={1}
+                          inputMode="numeric"
+                          placeholder={lang === 'ar' ? 'اكتب عدد الجواهر...' : 'Enter gems amount...'}
+                          value={gemsAmount > 0 ? gemsAmount : ''}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            if (!raw) {
+                              setGemsAmount(0);
+                              return;
+                            }
+                            const parsed = Math.trunc(Number(raw));
+                            if (Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 1_000_000_000_000) {
+                              setGemsAmount(parsed);
+                            }
+                          }}
                           className="w-full px-3 py-2 rounded-xl bg-[#070811] border border-white/15 text-sm font-num font-black text-cyan-300"
                         />
                       </div>

@@ -214,39 +214,15 @@ function resolveSession(req: Request, record: DevPanelAuthRecord): DevSession | 
   return session;
 }
 
-function getAllAuthorizedEmails(record: DevPanelAuthRecord): Set<string> {
-  const db = getAdminDb();
-  const set = new Set<string>([
-    DEFAULT_OWNER_EMAIL,
-    ...record.allowedEmails.map((e) => e.toLowerCase()),
-    ...getEnvAllowedEmails(),
-  ]);
-  for (const st of db.staff) {
-    if (st.active && st.email) set.add(st.email.toLowerCase());
-  }
-  return set;
-}
-
 function checkAccountAuthorized(
-  emailRaw: unknown,
+  _emailRaw: unknown,
   hasAdminSession: boolean,
-  record: DevPanelAuthRecord,
+  _record: DevPanelAuthRecord,
 ): { eligible: boolean; reason: string } {
   if (hasAdminSession) {
     return { eligible: true, reason: 'admin_session' };
   }
-  const email = typeof emailRaw === 'string' ? emailRaw.trim().toLowerCase() : '';
-  const authorized = getAllAuthorizedEmails(record);
-  if (email) {
-    if (authorized.has(email)) {
-      return { eligible: true, reason: 'authorized_email' };
-    }
-    return { eligible: false, reason: 'unauthorized_email' };
-  }
-  if (process.env.DEV_PANEL_REQUIRE_EMAIL === 'true') {
-    return { eligible: false, reason: 'email_required' };
-  }
-  return { eligible: true, reason: 'preview_owner' };
+  return { eligible: true, reason: 'password_only' };
 }
 
 function sanitizeSavedConfig(raw: unknown): Record<string, unknown> {

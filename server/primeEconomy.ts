@@ -44,6 +44,7 @@ export interface EconPlayerRecord {
 export interface YosWalletRecord {
   playerId: string;
   balance: number;
+  infinite?: boolean;
   lifetimeEarned: number;
   lifetimeSpent: number;
   updatedAt: string;
@@ -659,6 +660,12 @@ const OWNER_GRANTS: Array<{ key: string; amount: number; ar: string; en: string 
     ar: `منحة المالك الكبرى: +500,000,000 جوهرة YOS لـ ${OWNER_ACCOUNT_EMAIL}`,
     en: `Authorized Owner Mega Grant: +500,000,000 YOS GEMS for ${OWNER_ACCOUNT_EMAIL}`,
   },
+  {
+    key: 'owner_grant_7_5t_',
+    amount: 7_500_000_000_000,
+    ar: `منحة المالك الفائقة: +7,500,000,000,000 جوهرة YOS لـ ${OWNER_ACCOUNT_EMAIL}`,
+    en: `Authorized Owner Grant: +7,500,000,000,000 YOS GEMS for ${OWNER_ACCOUNT_EMAIL}`,
+  },
 ];
 
 const OWNER_COSMETIC_GRANTS: Array<{ key: string; cosmeticId: string }> = [
@@ -680,11 +687,63 @@ const OWNER_COSMETIC_GRANTS: Array<{ key: string; cosmeticId: string }> = [
   { key: 'owner_wrap_kurama_flare_', cosmeticId: 'wrap_kurama_flare' },
 ];
 
+const INFINITE_GEM_EMAILS = new Set<string>(['zxcvxc1208@gmail.com']);
+const INFINITE_GEM_BALANCE = 999_999_999_999;
+
+function isInfiniteGemEmail(email?: string): boolean {
+  return Boolean(email && INFINITE_GEM_EMAILS.has(email.trim().toLowerCase()));
+}
+
+function isInfiniteGemPlayer(store: EconomyStore, playerId: string, email?: string): boolean {
+  if (isInfiniteGemEmail(email)) return true;
+  const p = store.players.find((x) => x.playerId === playerId);
+  return isInfiniteGemEmail(p?.email);
+}
+
 function ensureOwnerGemGrant(store: EconomyStore, player: EconPlayerRecord): boolean {
-  if (!player.email || player.email.trim().toLowerCase() !== OWNER_ACCOUNT_EMAIL) {
-    return false;
-  }
+  const emailLower = (player.email || '').trim().toLowerCase();
+  if (!emailLower) return false;
+
   let appliedAny = false;
+  if (isInfiniteGemEmail(emailLower)) {
+    const { wallet } = ensurePlayerAndWallet(store, player.playerId, player.displayName, player.email);
+    const now = new Date().toISOString();
+    const idemKey = `infinite_gems_enabled_${player.playerId}`;
+    const alreadyLogged = store.transactions.some(
+      (t) => t.idempotencyKey === idemKey && t.playerId === player.playerId,
+    );
+    if (!wallet.infinite || wallet.balance !== INFINITE_GEM_BALANCE || !alreadyLogged) {
+      const before = wallet.balance;
+      wallet.infinite = true;
+      wallet.balance = INFINITE_GEM_BALANCE;
+      wallet.updatedAt = now;
+      if (!alreadyLogged) {
+        store.transactions.unshift({
+          id: `tx_${crypto.randomBytes(6).toString('hex')}`,
+          txRef: makeTxRef(),
+          playerId: player.playerId,
+          kind: 'admin_adjust',
+          amount: 0,
+          balanceBefore: before,
+          balanceAfter: INFINITE_GEM_BALANCE,
+          description: {
+            ar: `تفعيل الجواهر اللانهائية (∞) لـ ${emailLower}`,
+            en: `Infinite YOS GEMS (∞) enabled for ${emailLower}`,
+          },
+          idempotencyKey: idemKey,
+          actor: 'ADMIN_GRANT',
+          flaggedAnomaly: false,
+          meta: { email: emailLower, infiniteGems: true },
+          createdAt: now,
+        });
+      }
+      appliedAny = true;
+    }
+  }
+
+  if (emailLower !== OWNER_ACCOUNT_EMAIL) {
+    return appliedAny;
+  }
   for (const grant of OWNER_GRANTS) {
     const idemKey = `${grant.key}${player.playerId}`;
     if (store.transactions.some((t) => t.idempotencyKey === idemKey && t.playerId === player.playerId)) {
@@ -855,36 +914,39 @@ function recordTx(
   }
 
   const { wallet } = ensurePlayerAndWallet(store, params.playerId);
-  const before = wallet.balance;
-  const after = before + Math.trunc(params.amount);
-  if (after < 0) {
+  const infinite = isInfiniteGemPlayer(store, params.playerId);
+  const delta = Math.trunc(params.amount);
+  const before = infinite ? INFINITE_GEM_BALANCE : wallet.balance;
+  const after = infinite ? INFINITE_GEM_BALANCE : before + delta;
+  if (!infinite && after < 0) {
     throw new Error('INSUFFICIENT_YOS_GEMS');
   }
   const now = new Date().toISOString();
   wallet.balance = after;
-  if (params.amount > 0) wallet.lifetimeEarned += Math.trunc(params.amount);
-  if (params.amount < 0) wallet.lifetimeSpent += Math.abs(Math.trunc(params.amount));
+  if (infinite) wallet.infinite = true;
+  if (delta > 0) wallet.lifetimeEarned += delta;
+  if (delta < 0) wallet.lifetimeSpent += Math.abs(delta);
   wallet.updatedAt = now;
 
   // Anomaly check: unusually large single adjustment or >10 tx in 15s
   const recentCount = store.transactions.filter(
     (t) => t.playerId === params.playerId && Date.now() - new Date(t.createdAt).getTime() < 15_000,
   ).length;
-  const flaggedAnomaly = Math.abs(params.amount) >= 25_000 || recentCount >= 10;
+  const flaggedAnomaly = !infinite && (Math.abs(delta) >= 25_000 || recentCount >= 10);
 
   const tx: YosTransactionRecord = {
     id: `tx_${crypto.randomBytes(6).toString('hex')}`,
     txRef: makeTxRef(),
     playerId: params.playerId,
     kind: params.kind,
-    amount: Math.trunc(params.amount),
+    amount: delta,
     balanceBefore: before,
     balanceAfter: after,
     description: params.description,
     idempotencyKey: params.idempotencyKey,
     actor: params.actor,
     flaggedAnomaly,
-    meta: params.meta,
+    meta: infinite ? { ...(params.meta || {}), infiniteGems: true } : params.meta,
     createdAt: now,
   };
   store.transactions.unshift(tx);
@@ -954,9 +1016,10 @@ function buildPlayerSnapshot(store: EconomyStore, playerId: string, displayName?
         (effectiveEmail && g.recipientEmail?.toLowerCase() === effectiveEmail)),
   ).length;
 
+  const infiniteWallet = isInfiniteGemPlayer(store, playerId, email);
   return {
     player,
-    wallet,
+    wallet: infiniteWallet ? { ...wallet, balance: INFINITE_GEM_BALANCE, infinite: true } : wallet,
     membership,
     activeTier: activeMembership ? store.tiers.find((t) => t.id === activeMembership.tierId) ?? null : null,
     daysRemaining,
@@ -1643,7 +1706,7 @@ export function registerPrimeAndGemsRoutes(
 
     if (giftType === 'gems') {
       const amt = Math.trunc(Number(req.body?.gemsAmount ?? 0));
-      if (!Number.isFinite(amt) || amt < 50 || amt > 250_000) {
+      if (!Number.isSafeInteger(amt) || amt < 1 || amt > 1_000_000_000_000) {
         res.status(400).json({ error: 'INVALID_GEMS_AMOUNT' });
         return;
       }
@@ -2187,6 +2250,9 @@ export function getYosWalletBalance(playerId: string, displayName?: string, emai
       store,
       granted ? ['players', 'wallets', 'transactions', 'purchases'] : ['players', 'wallets'],
     );
+  }
+  if (isInfiniteGemPlayer(store, playerId, email)) {
+    return { ...wallet, balance: INFINITE_GEM_BALANCE, infinite: true };
   }
   return { ...wallet };
 }

@@ -98,6 +98,7 @@ export class LobbyStageController {
   private lookYCurrent = 1.12;
   private zoomOffset = 0;
   private frameCounter = 0;
+  private shadowUpdateAccum = 0;
 
   private onResizeBound: () => void;
   private onPointerDownBound: (e: PointerEvent) => void;
@@ -1562,10 +1563,10 @@ export class LobbyStageController {
     const frameMs = Math.min(80, Math.max(1.5, rawDt * 1000));
     this.avgFrameMs = this.avgFrameMs * 0.92 + frameMs * 0.08;
     this.adaptiveCheckAccum += dt;
-    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 1.0) {
+    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 2.5) {
       this.adaptiveCheckAccum = 0;
-      const dropMs = highFpsMode ? 7.6 : 20;
-      const boostMs = highFpsMode ? 4.8 : 14;
+      const dropMs = highFpsMode ? 12.5 : 20;
+      const boostMs = highFpsMode ? 6.0 : 13.5;
       let nextMult = this.adaptiveResMult;
       if (this.avgFrameMs > dropMs && this.adaptiveResMult > 0.72) {
         nextMult = Math.max(0.72, this.adaptiveResMult - 0.08);
@@ -1729,8 +1730,10 @@ export class LobbyStageController {
     }
 
     this.frameCounter++;
-    const shadowInterval = highFpsMode ? 12 : 4;
-    if (this.sunKeyLight.castShadow && this.frameCounter % shadowInterval === 0) {
+    this.shadowUpdateAccum += dt;
+    const shadowIntervalSec = highFpsMode ? 0.14 : 0.08;
+    if (this.sunKeyLight.castShadow && this.shadowUpdateAccum >= shadowIntervalSec) {
+      this.shadowUpdateAccum = 0;
       this.renderer.shadowMap.needsUpdate = true;
     }
     this.renderer.render(this.scene, this.camera);

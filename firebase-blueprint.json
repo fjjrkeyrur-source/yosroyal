@@ -52,7 +52,7 @@
         },
         "ownedCosmetics": {
           "type": "array",
-          "description": "Owned cosmetic IDs (max 200)."
+          "description": "Owned cosmetic IDs (max 400)."
         },
         "equipped": {
           "type": "object",
@@ -142,6 +142,174 @@
         }
       },
       "required": ["ownerId", "email", "photoURL"]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Shared live custom multiplayer room synchronized across server instances (no plaintext passwords or PII).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "hostId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "modeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "hasPassword": {
+          "type": "boolean"
+        },
+        "passwordSalt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "passwordHash": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "maxPlayers": {
+          "type": "number"
+        },
+        "playerCount": {
+          "type": "number"
+        },
+        "inMatch": {
+          "type": "boolean"
+        },
+        "matchSeed": {
+          "type": "number"
+        },
+        "wsOrigin": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "title",
+        "hostId",
+        "hostName",
+        "modeId",
+        "isPublic",
+        "hasPassword",
+        "passwordSalt",
+        "passwordHash",
+        "maxPlayers",
+        "playerCount",
+        "inMatch",
+        "matchSeed",
+        "wsOrigin",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OnlineRoomMember": {
+      "title": "OnlineRoomMember",
+      "description": "Live member state inside a shared custom room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "skinId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "level": {
+          "type": "number"
+        },
+        "ready": {
+          "type": "boolean"
+        },
+        "isHost": {
+          "type": "boolean"
+        },
+        "inMatch": {
+          "type": "boolean"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "name", "skinId", "level", "ready", "isHost", "inMatch", "joinedAt"]
+    },
+    "OnlineRoomChatMessage": {
+      "title": "OnlineRoomChatMessage",
+      "description": "Immutable chat message inside a shared custom room.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sender": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180
+        },
+        "system": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "playerId", "sender", "text", "system", "createdAt"]
     }
   },
   "firestore": {
@@ -152,6 +320,18 @@
     "/users/{userId}/private/{docId}": {
       "schema": { "$ref": "#/entities/PlayerPrivateInfo" },
       "description": "Owner-only isolated PII document (docId must be 'info')."
+    },
+    "/onlineRooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Shared live custom rooms directory synchronized across server instances."
+    },
+    "/onlineRooms/{roomCode}/members/{userId}": {
+      "schema": { "$ref": "#/entities/OnlineRoomMember" },
+      "description": "Active members inside a shared custom room."
+    },
+    "/onlineRooms/{roomCode}/chat/{msgId}": {
+      "schema": { "$ref": "#/entities/OnlineRoomChatMessage" },
+      "description": "Live chat messages inside a shared custom room."
     }
   }
 }

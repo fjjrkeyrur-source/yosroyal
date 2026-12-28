@@ -65,10 +65,12 @@ export function getMeasuredEngineFps(now = performance.now()): number | null {
   return _latestMeasuredFps;
 }
 
-// Reusable MessageChannel for zero-VSync macrotask yields when frame work >= target interval
+// Reusable MessageChannel for lightweight high-FPS pacing only when there is plenty of CPU headroom
 let _sharedChannel: MessageChannel | null = null;
 let _nextChannelToken = 1;
 const _channelCallbacks = new Map<number, () => void>();
+let _avgWorkMs = 4.0;
+let _consecutiveOverBudget = 0;
 
 function ensureChannel(): MessageChannel | null {
   if (typeof MessageChannel === 'undefined') return null;
@@ -86,12 +88,13 @@ function ensureChannel(): MessageChannel | null {
 }
 
 /**
- * Schedules the next simulation + render tick.
+ * Schedules the next simulation + render tick cleanly without lagging above 60 FPS.
  * - For software WebGL: uses GPU fence polling via scheduleAfterDraw so CPU WebGL never stalls.
  * - For 30 / 60 FPS caps or background tabs: uses VSync-aligned requestAnimationFrame.
- * - For Unlimited (0) or >= 120 FPS on GPU: steps outside the 60 Hz requestAnimationFrame
- *   VSync lock using MessageChannel + sub-frame timer pacing to achieve real 120-240+ FPS
- *   while still yielding macrotasks cleanly to DOM, audio, and input events.
+ * - For Unlimited (0) or >= 120 FPS on GPU: paces smoothly above 60 Hz when frame work fits inside
+ *   the budget with real idle breathing room for DOM, audio, and input events. If frame work exceeds
+ *   the high-FPS budget (which previously caused MessageChannel busy-loop lag/stutter), it gracefully
+ *   yields via requestAnimationFrame so gameplay stays silky smooth with zero input lag.
  */
 export function scheduleHighFpsFrame(opts: {
   handle: FrameScheduleHandle;
@@ -117,25 +120,42 @@ export function scheduleHighFpsFrame(opts: {
     return;
   }
 
-  // Overdrive (>60 FPS): 0 = Unlimited (paced cleanly up to ~240 FPS), or 120 / 144 / 240
-  const maxRate = targetFps === 120 || targetFps === 144 || targetFps === 240 ? targetFps : 240;
+  const maxRate = targetFps === 120 || targetFps === 144 || targetFps === 240 ? targetFps : 165;
   const minIntervalMs = 1000 / maxRate;
-  const workMs = performance.now() - frameStartMs;
+  const workMs = Math.max(0.2, performance.now() - frameStartMs);
+  _avgWorkMs = _avgWorkMs * 0.85 + Math.min(workMs, 40) * 0.15;
   const remainingMs = minIntervalMs - workMs;
 
-  if (remainingMs <= 0.45) {
-    const ch = ensureChannel();
-    if (ch) {
-      const token = _nextChannelToken++;
-      handle.channelToken = token;
-      _channelCallbacks.set(token, callback);
-      ch.port2.postMessage(token);
-      return;
-    }
-    handle.timerId = window.setTimeout(callback, 0);
+  if (workMs > minIntervalMs * 0.8 || _avgWorkMs > minIntervalMs * 0.85) {
+    _consecutiveOverBudget = Math.min(12, _consecutiveOverBudget + 1);
+  } else {
+    _consecutiveOverBudget = Math.max(0, _consecutiveOverBudget - 1);
+  }
+
+  // If the frame budget is saturated, yield cleanly to browser VSync rAF to eliminate stutter & input lag
+  if (_consecutiveOverBudget >= 2 || remainingMs < 1.2) {
+    handle.rafId = window.requestAnimationFrame(callback);
     return;
   }
 
-  const delay = remainingMs >= 4.5 ? Math.floor(remainingMs - 1.5) : 0;
-  handle.timerId = window.setTimeout(callback, delay);
+  // Keep real breathing room (at least ~1.5ms–2ms) between frames so input, audio, and GC never choke
+  if (remainingMs >= 3.5) {
+    const delay = Math.max(1, Math.floor(remainingMs - 1.0));
+    handle.timerId = window.setTimeout(callback, delay);
+    return;
+  }
+
+  const ch = ensureChannel();
+  if (ch && _avgWorkMs < minIntervalMs * 0.55) {
+    const token = _nextChannelToken++;
+    handle.channelToken = token;
+    _channelCallbacks.set(token, callback);
+    handle.timerId = window.setTimeout(() => {
+      handle.timerId = 0;
+      ch.port2.postMessage(token);
+    }, 1);
+    return;
+  }
+
+  handle.rafId = window.requestAnimationFrame(callback);
 }

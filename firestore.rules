@@ -28,6 +28,10 @@ service cloud.firestore {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
     function isBoundedString(val, minLen, maxLen) {
       return val is string && val.size() >= minLen && val.size() <= maxLen;
     }
@@ -125,6 +129,71 @@ service cloud.firestore {
         && isBoundedString(data.photoURL, 0, 512);
     }
 
+    function isValidOnlineRoom(data, roomCode) {
+      return data.keys().hasAll([
+        'code', 'title', 'hostId', 'hostName', 'modeId', 'isPublic',
+        'hasPassword', 'passwordSalt', 'passwordHash', 'maxPlayers',
+        'playerCount', 'inMatch', 'matchSeed', 'wsOrigin', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'code', 'title', 'hostId', 'hostName', 'modeId', 'isPublic',
+        'hasPassword', 'passwordSalt', 'passwordHash', 'maxPlayers',
+        'playerCount', 'inMatch', 'matchSeed', 'wsOrigin', 'createdAt', 'updatedAt'
+      ])
+      && data.code == roomCode
+      && isValidRoomCode(data.code)
+      && isBoundedString(data.title, 1, 40)
+      && isValidId(data.hostId)
+      && isBoundedString(data.hostName, 1, 24)
+      && isBoundedString(data.modeId, 1, 32)
+      && data.modeId.matches('^[a-zA-Z0-9_\\-]+$')
+      && data.isPublic is bool
+      && data.hasPassword is bool
+      && isBoundedString(data.passwordSalt, 0, 32)
+      && isBoundedString(data.passwordHash, 0, 128)
+      && data.maxPlayers is number && data.maxPlayers >= 2 && data.maxPlayers <= 24
+      && data.playerCount is number && data.playerCount >= 0 && data.playerCount <= 24
+      && data.inMatch is bool
+      && data.matchSeed is number && data.matchSeed >= 0 && data.matchSeed <= 10000000
+      && isBoundedString(data.wsOrigin, 0, 160)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineRoomMember(data, userId) {
+      return data.keys().hasAll([
+        'id', 'name', 'skinId', 'level', 'ready', 'isHost', 'inMatch', 'joinedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'name', 'skinId', 'level', 'ready', 'isHost', 'inMatch', 'joinedAt'
+      ])
+      && data.id == userId
+      && isValidId(data.id)
+      && isBoundedString(data.name, 1, 24)
+      && isBoundedString(data.skinId, 1, 64)
+      && data.level is number && data.level >= 1 && data.level <= 1000
+      && data.ready is bool
+      && data.isHost is bool
+      && data.inMatch is bool
+      && data.joinedAt is timestamp;
+    }
+
+    function isValidOnlineRoomChat(data, msgId) {
+      return data.keys().hasAll([
+        'id', 'playerId', 'sender', 'text', 'system', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'playerId', 'sender', 'text', 'system', 'createdAt'
+      ])
+      && data.id == msgId
+      && isValidId(data.id)
+      && isValidId(data.playerId)
+      && isBoundedString(data.sender, 1, 24)
+      && isBoundedString(data.text, 1, 180)
+      && data.system is bool
+      && data.createdAt is timestamp;
+    }
+
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -147,6 +216,92 @@ service cloud.firestore {
           && incoming().ownerId == userId;
 
         allow delete: if false;
+      }
+    }
+
+    match /onlineRooms/{roomCode} {
+      allow get: if isSignedIn() && isValidRoomCode(roomCode);
+      allow list: if isSignedIn() && resource.data.isPublic == true;
+
+      allow create: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidOnlineRoom(incoming(), roomCode)
+        && incoming().hostId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && isValidOnlineRoom(incoming(), roomCode)
+        && incoming().code == existing().code
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().hostId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'hostId', 'hostName', 'modeId', 'isPublic', 'hasPassword',
+              'passwordSalt', 'passwordHash', 'maxPlayers', 'playerCount',
+              'inMatch', 'matchSeed', 'wsOrigin', 'updatedAt'
+            ]))
+          || (incoming().hostId == existing().hostId
+            && incoming().diff(existing()).affectedKeys().hasOnly(['playerCount', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn()
+        && isValidRoomCode(roomCode)
+        && (existing().hostId == request.auth.uid || existing().playerCount <= 1);
+
+      match /members/{userId} {
+        allow get: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(userId)
+          && exists(/databases/$(database)/documents/onlineRooms/$(roomCode));
+
+        allow list: if isSignedIn()
+          && exists(/databases/$(database)/documents/onlineRooms/$(roomCode));
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidOnlineRoomMember(incoming(), userId)
+          && incoming().joinedAt == request.time
+          && exists(/databases/$(database)/documents/onlineRooms/$(roomCode))
+          && incoming().isHost == (get(/databases/$(database)/documents/onlineRooms/$(roomCode)).data.hostId == userId);
+
+        allow update: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidOnlineRoomMember(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'skinId', 'level', 'ready', 'inMatch', 'isHost'])
+          && exists(/databases/$(database)/documents/onlineRooms/$(roomCode));
+
+        allow delete: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(userId)
+          && (
+            request.auth.uid == userId
+            || get(/databases/$(database)/documents/onlineRooms/$(roomCode)).data.hostId == request.auth.uid
+          );
+      }
+
+      match /chat/{msgId} {
+        allow get: if false;
+        allow list: if isSignedIn()
+          && exists(/databases/$(database)/documents/onlineRooms/$(roomCode));
+
+        allow create: if isSignedIn()
+          && isValidRoomCode(roomCode)
+          && isValidId(msgId)
+          && isValidOnlineRoomChat(incoming(), msgId)
+          && incoming().playerId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/onlineRooms/$(roomCode));
+
+        allow update, delete: if false;
       }
     }
   }

@@ -22,7 +22,7 @@ import {
 import { GodAdminPortal } from '../admin/GodAdminPortal';
 import { buildDynamicLeaderboardRivals, getRankForPoints, RANK_TIERS, xpForLevel } from '../game/data';
 import { t } from '../game/i18n';
-import { PRIME_TIER_STYLE, type PlayerEconomySnapshot } from '../game/primeApi';
+import { formatYosGems, PRIME_TIER_STYLE, type PlayerEconomySnapshot } from '../game/primeApi';
 import { squadClient, SquadClientState } from '../game/squadClient';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
@@ -249,6 +249,7 @@ export const SquadFriendsScreen: React.FC<{
   onToggleReady?: (ready: boolean) => void;
   onStartSquadMatch?: (modeId: GameModeId) => void;
   onSendChat: (text: string) => void;
+  onOpenOnlineRooms?: () => void;
 }> = ({
   save,
   squadState,
@@ -266,6 +267,7 @@ export const SquadFriendsScreen: React.FC<{
   onToggleReady,
   onStartSquadMatch,
   onSendChat,
+  onOpenOnlineRooms,
 }) => {
   const lang = save.settings.language;
   const [roomInput, setRoomInput] = useState('');
@@ -311,8 +313,8 @@ export const SquadFriendsScreen: React.FC<{
             <Wifi className={`w-3.5 h-3.5 ${squadState?.connected ? 'text-emerald-400' : 'text-amber-300'}`} />
             {liveRoom
               ? lang === 'ar'
-                ? `غرفة أونلاين مباشرة (${liveRoom.players.length}/4)`
-                : `Live Online Room (${liveRoom.players.length}/4)`
+                ? `غرفة أونلاين مباشرة (${liveRoom.players.length}/${liveRoom.maxPlayers ?? 4})`
+                : `Live Online Room (${liveRoom.players.length}/${liveRoom.maxPlayers ?? 4})`
               : lang === 'ar'
               ? 'أنشئ غرفة أونلاين أو ادخل برمز للّعب مع صديق حقيقي'
               : 'Create or join a live room code to play with a real friend'}
@@ -348,6 +350,16 @@ export const SquadFriendsScreen: React.FC<{
                       ? 'أنشئ غرفة وأرسل الرمز أو رابط الدعوة لصديقك ليفتح اللعبة ويدخل معك في نفس المباراة الحية!'
                       : 'Create a room and share the code or invite link so your friend drops into the same live match with you!'}
                   </p>
+                  {onOpenOnlineRooms && (
+                    <button
+                      onClick={onOpenOnlineRooms}
+                      className="w-full py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#0b0e14] text-xs font-black transition"
+                    >
+                      {lang === 'ar'
+                        ? `تصفح الرومات الأونلاين (${squadState?.publicRooms?.length ?? 0})`
+                        : `Browse Online Rooms (${squadState?.publicRooms?.length ?? 0})`}
+                    </button>
+                  )}
                   <button
                     onClick={onCreateRoom}
                     className="w-full py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-[#120426] text-xs font-black transition"
@@ -466,7 +478,9 @@ export const SquadFriendsScreen: React.FC<{
                         className="w-full py-2.5 rounded-xl yos-btn-play text-xs font-black flex items-center justify-center gap-2"
                       >
                         <Play className="w-4 h-4 fill-current" />
-                        {lang === 'ar' ? `ابدأ مباراة السكواد (${liveRoom.players.length}/4)` : `Start Squad Match (${liveRoom.players.length}/4)`}
+                        {lang === 'ar'
+                          ? `ابدأ مباراة السكواد (${liveRoom.players.length}/${liveRoom.maxPlayers ?? 4})`
+                          : `Start Squad Match (${liveRoom.players.length}/${liveRoom.maxPlayers ?? 4})`}
                       </button>
                     </div>
                   ) : (
@@ -506,6 +520,16 @@ export const SquadFriendsScreen: React.FC<{
                   <div className="flex items-center gap-2 min-w-0">
                     {m.isLeader && <Crown className="w-4 h-4 text-yellow-300 shrink-0" />}
                     <span className="text-xs font-bold text-white truncate">{m.name}</span>
+                    {m.id === 'owner_sq_simo' && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/40 text-[9px] font-black text-emerald-200 shrink-0">
+                        {lang === 'ar' ? 'رفايف · آلة الإنعاش' : 'REVIVE'}
+                      </span>
+                    )}
+                    {(m.id === 'owner_sq_abu_refai' || m.id === 'owner_sq_white444') && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/40 text-[9px] font-black text-rose-200 shrink-0">
+                        {lang === 'ar' ? 'هجوم خارق' : 'ASSAULT'}
+                      </span>
+                    )}
                   </div>
                   {m.id !== 'self' && (
                     <div className="flex items-center gap-1">
@@ -1011,7 +1035,7 @@ export const ProfileScreen: React.FC<{
                 className="flex items-center gap-1.5 px-3 py-1 rounded-lg bg-gradient-to-r from-[#1f103d] to-[#121f3d] border border-purple-400/50 hover:border-amber-300 text-xs font-black text-white"
               >
                 <Gem className="w-3.5 h-3.5 text-cyan-300" />
-                {(primeSnapshot?.wallet.balance ?? 0).toLocaleString()}
+                {formatYosGems(primeSnapshot?.wallet.balance ?? 0, primeSnapshot?.wallet.infinite)}
               </button>
             )}
             <span className="text-xs font-bold text-cyan-300">
@@ -1050,7 +1074,7 @@ export const ProfileScreen: React.FC<{
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-purple-200 font-bold pt-0.5">
                 <span className="flex items-center gap-1">
                   <Gem className="w-3.5 h-3.5 text-cyan-300" />
-                  {(primeSnapshot?.wallet.balance ?? 0).toLocaleString()} YOS GEMS
+                  {formatYosGems(primeSnapshot?.wallet.balance ?? 0, primeSnapshot?.wallet.infinite)} YOS GEMS
                 </span>
                 <span>
                   {lang === 'ar' ? 'المشتريات/الجوائز:' : 'Unlocked:'}{' '}

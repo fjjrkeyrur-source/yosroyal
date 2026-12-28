@@ -29,10 +29,13 @@ interface LobbyOverlayProps {
   save: PlayerSave;
   liveSquadCode?: string | null;
   liveSquadCount?: number;
+  liveSquadMax?: number;
+  onlineRoomsCount?: number;
   primeTierId?: PrimeTierId | null;
   partnerBadge?: PartnerBadgePublic | null;
   onStartMatch: () => void;
   onOpenModePicker: () => void;
+  onOpenOnlineRooms?: () => void;
   onNavigate: (s: ScreenId) => void;
   onRotateHero: (delta: number) => void;
   onTriggerEmote: () => void;
@@ -47,10 +50,13 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   save,
   liveSquadCode,
   liveSquadCount = 0,
+  liveSquadMax = 4,
+  onlineRoomsCount = 0,
   primeTierId = null,
   partnerBadge = null,
   onStartMatch,
   onOpenModePicker,
+  onOpenOnlineRooms,
   onNavigate,
   onRotateHero,
   onTriggerEmote,
@@ -120,30 +126,67 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           </div>
         </div>
 
-        {/* Squad Pedestal + Buttons */}
-        <button
-          onClick={partyBots[0] ? () => onRemovePartySlot(partyBots[0].id) : onInvitePartyBot}
-          className="pointer-events-auto hidden md:flex items-center justify-center w-10 h-10 rounded-full bg-[#0d1118]/90 border border-slate-400/35 hover:border-amber-400 hover:scale-105 text-white transition-all absolute top-[44%] left-[31%]"
-          title={partyBots[0] ? partyBots[0].name : lang === 'ar' ? 'دعوة عضو للفريق' : 'Invite to Squad'}
-        >
-          {partyBots[0] ? <span className="text-[11px] font-bold text-sky-300">×</span> : <Plus className="w-5 h-5" />}
-        </button>
-
-        <button
-          onClick={partyBots[1] ? () => onRemovePartySlot(partyBots[1].id) : onInvitePartyBot}
-          className="pointer-events-auto hidden md:flex items-center justify-center w-10 h-10 rounded-full bg-[#0d1118]/90 border border-slate-400/35 hover:border-amber-400 hover:scale-105 text-white transition-all absolute top-[44%] right-[31%]"
-          title={partyBots[1] ? partyBots[1].name : lang === 'ar' ? 'دعوة عضو للفريق' : 'Invite to Squad'}
-        >
-          {partyBots[1] ? <span className="text-[11px] font-bold text-sky-300">×</span> : <Plus className="w-5 h-5" />}
-        </button>
-
-        <button
-          onClick={partyBots[2] ? () => onRemovePartySlot(partyBots[2].id) : onInvitePartyBot}
-          className="pointer-events-auto hidden lg:flex items-center justify-center w-10 h-10 rounded-full bg-[#0d1118]/90 border border-slate-400/35 hover:border-amber-400 hover:scale-105 text-white transition-all absolute top-[47%] right-[16%]"
-          title={partyBots[2] ? partyBots[2].name : lang === 'ar' ? 'دعوة عضو للفريق' : 'Invite to Squad'}
-        >
-          {partyBots[2] ? <span className="text-[11px] font-bold text-sky-300">×</span> : <Plus className="w-5 h-5" />}
-        </button>
+        {/* Squad Pedestal + Buttons & Nameplates */}
+        {[
+          { idx: 0, posClass: 'top-[38%] sm:top-[41%] left-[12%] sm:left-[26%]' },
+          { idx: 1, posClass: 'top-[38%] sm:top-[41%] right-[12%] sm:right-[26%]' },
+          { idx: 2, posClass: 'top-[42%] sm:top-[45%] right-[3%] sm:right-[12%]' },
+        ].map(({ idx, posClass }) => {
+          const mate = partyBots[idx];
+          const isRevive = mate?.id === 'owner_sq_simo';
+          const isAssault = mate?.id === 'owner_sq_abu_refai' || mate?.id === 'owner_sq_white444';
+          if (mate) {
+            return (
+              <div
+                key={mate.id}
+                className={`pointer-events-auto flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-[#0d1118]/92 border shadow-lg absolute ${posClass} ${
+                  isRevive
+                    ? 'border-emerald-400/65'
+                    : isAssault
+                      ? 'border-rose-400/65'
+                      : 'border-sky-400/45'
+                }`}
+              >
+                <span
+                  className={`w-2 h-2 rounded-full shrink-0 ${
+                    isRevive ? 'bg-emerald-400' : isAssault ? 'bg-rose-400' : 'bg-sky-400'
+                  }`}
+                />
+                <span className="text-[10px] sm:text-xs font-extrabold text-white whitespace-nowrap">
+                  {mate.name}
+                </span>
+                {(isRevive || isAssault) && (
+                  <span
+                    className={`text-[8px] sm:text-[9px] font-black px-1 py-0.5 rounded ${
+                      isRevive
+                        ? 'bg-emerald-500/25 text-emerald-200'
+                        : 'bg-rose-500/25 text-rose-200'
+                    }`}
+                  >
+                    {isRevive ? (lang === 'ar' ? 'رفايف' : 'REV') : lang === 'ar' ? 'هجوم' : 'ATK'}
+                  </span>
+                )}
+                <button
+                  onClick={() => onRemovePartySlot(mate.id)}
+                  className="ms-0.5 text-[11px] font-bold text-slate-400 hover:text-rose-300 leading-none"
+                  title={lang === 'ar' ? 'إزالة من الفريق' : 'Remove from squad'}
+                >
+                  ×
+                </button>
+              </div>
+            );
+          }
+          return (
+            <button
+              key={`empty_${idx}`}
+              onClick={onInvitePartyBot}
+              className={`pointer-events-auto flex items-center justify-center w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#0d1118]/90 border border-slate-400/35 hover:border-amber-400 hover:scale-105 text-white transition-all absolute ${posClass}`}
+              title={lang === 'ar' ? 'دعوة عضو للفريق' : 'Invite to Squad'}
+            >
+              <Plus className="w-4 h-4 sm:w-5 sm:h-5" />
+            </button>
+          );
+        })}
 
         {/* News Card (Top Start corner - aligned with Play Dock, compact to preserve 3D viewport) */}
         <div className="hidden sm:block pointer-events-auto absolute top-2.5 md:top-3 left-3 md:left-5 w-[224px] md:w-[242px] rounded-xl overflow-hidden bg-[#0b0f18]/88 backdrop-blur-md border border-white/12 shadow-xl">
@@ -262,20 +305,24 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           {/* Compact 2x2 Shortcut Grid (Zero Truncation, Clean Pro Alignment) */}
           <div className="grid grid-cols-2 gap-1 sm:gap-1.5">
             <button
-              onClick={() => onNavigate('squad')}
+              onClick={() => (onOpenOnlineRooms ? onOpenOnlineRooms() : onNavigate('squad'))}
               className={`flex items-center justify-center gap-1 px-1.5 py-1 sm:py-1.5 rounded-lg border text-[9px] sm:text-[10.5px] font-bold transition-colors duration-150 whitespace-nowrap overflow-hidden ${
                 liveSquadCode
                   ? 'bg-emerald-500/18 border-emerald-400/45 text-emerald-200 hover:bg-emerald-500/28'
-                  : 'bg-cyan-500/12 border-cyan-400/30 text-cyan-200 hover:bg-cyan-500/22'
+                  : 'bg-cyan-500/15 border-cyan-400/45 text-cyan-200 hover:bg-cyan-500/28'
               }`}
             >
               <Users className="w-2.5 h-2.5 sm:w-3 sm:h-3 shrink-0" />
               <span className="truncate font-num tabular-nums">
                 {liveSquadCode
-                  ? `${liveSquadCode} (${liveSquadCount}/4)`
+                  ? `${liveSquadCode} (${liveSquadCount}/${liveSquadMax})`
                   : lang === 'ar'
-                    ? 'سكواد أونلاين'
-                    : 'Squad'}
+                    ? onlineRoomsCount > 0
+                      ? `رومات (${onlineRoomsCount})`
+                      : 'رومات أونلاين'
+                    : onlineRoomsCount > 0
+                      ? `Rooms (${onlineRoomsCount})`
+                      : 'Online Rooms'}
               </span>
             </button>
 

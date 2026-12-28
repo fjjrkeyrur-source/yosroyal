@@ -7,6 +7,9 @@ import {
   Hammer,
   Layers,
   Lock,
+  Maximize2,
+  Minimize2,
+  Move,
   OctagonX,
   RotateCcw,
   Shield,
@@ -170,12 +173,53 @@ export const ProBuilderPanel: React.FC<ProBuilderPanelProps> = ({
     origY: number;
   }>({ dragging: false, moved: false, startX: 0, startY: 0, origX: 0, origY: 0 });
 
+  const [winRect, setWinRect] = useState<{ x: number; y: number; w: number; h: number }>(() => {
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 720;
+    const defW = Math.min(vw - 24, vw < 640 ? 330 : 410);
+    const defH = Math.min(vh - 64, Math.round(vh * 0.78));
+    try {
+      const raw = localStorage.getItem('yosbros_hub_window_v1');
+      if (raw) {
+        const p = JSON.parse(raw);
+        if (typeof p.w === 'number' && typeof p.h === 'number') {
+          const w = Math.max(260, Math.min(vw - 12, p.w));
+          const h = Math.max(200, Math.min(vh - 12, p.h));
+          const x = Math.max(6, Math.min(vw - Math.min(w, vw - 12) - 6, typeof p.x === 'number' ? p.x : vw - w - 16));
+          const y = Math.max(6, Math.min(vh - Math.min(h, vh - 12) - 6, typeof p.y === 'number' ? p.y : 56));
+          return { x, y, w, h };
+        }
+      }
+    } catch {}
+    return { x: Math.max(6, vw - defW - 16), y: Math.min(vh - defH - 8, 52), w: defW, h: defH };
+  });
+
+  const winActionRef = useRef<{
+    mode: 'none' | 'drag' | 'resize';
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+    origW: number;
+    origH: number;
+  }>({ mode: 'none', startX: 0, startY: 0, origX: 0, origY: 0, origW: 0, origH: 0 });
+
   useEffect(() => {
     const onResize = () => {
       setPos((p) => ({
         x: Math.max(10, Math.min(window.innerWidth - 62, p.x)),
         y: Math.max(10, Math.min(window.innerHeight - 62, p.y)),
       }));
+      setWinRect((r) => {
+        const w = Math.max(260, Math.min(window.innerWidth - 12, r.w));
+        const h = Math.max(200, Math.min(window.innerHeight - 12, r.h));
+        return {
+          w,
+          h,
+          x: Math.max(6, Math.min(window.innerWidth - w - 6, r.x)),
+          y: Math.max(6, Math.min(window.innerHeight - h - 6, r.y)),
+        };
+      });
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -186,6 +230,86 @@ export const ProBuilderPanel: React.FC<ProBuilderPanelProps> = ({
       localStorage.setItem('yosbros_pro_builder_btn_pos_v1', JSON.stringify(pos));
     } catch {}
   }, [pos]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('yosbros_hub_window_v1', JSON.stringify(winRect));
+    } catch {}
+  }, [winRect]);
+
+  const startWinDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button,input,select,textarea')) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    winActionRef.current = {
+      mode: 'drag',
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: winRect.x,
+      origY: winRect.y,
+      origW: winRect.w,
+      origH: winRect.h,
+    };
+  };
+
+  const startWinResize = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    winActionRef.current = {
+      mode: 'resize',
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: winRect.x,
+      origY: winRect.y,
+      origW: winRect.w,
+      origH: winRect.h,
+    };
+  };
+
+  const onWinPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const act = winActionRef.current;
+    if (act.mode === 'none') return;
+    const dx = e.clientX - act.startX;
+    const dy = e.clientY - act.startY;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    if (act.mode === 'drag') {
+      setWinRect((r) => ({
+        ...r,
+        x: Math.max(6, Math.min(vw - r.w - 6, act.origX + dx)),
+        y: Math.max(6, Math.min(vh - Math.min(r.h, 60) - 6, act.origY + dy)),
+      }));
+    } else if (act.mode === 'resize') {
+      const signX = lang === 'ar' ? -1 : 1;
+      const maxW = lang === 'ar' ? act.origX + act.origW - 6 : vw - act.origX - 6;
+      const nextW = Math.max(260, Math.min(Math.max(260, maxW), act.origW + dx * signX));
+      const nextH = Math.max(200, Math.min(vh - act.origY - 6, act.origH + dy));
+      const nextX = lang === 'ar' ? Math.max(6, act.origX + (act.origW - nextW)) : act.origX;
+      setWinRect({ x: nextX, y: act.origY, w: nextW, h: nextH });
+    }
+  };
+
+  const stopWinAction = (e: React.PointerEvent<HTMLElement>) => {
+    if (winActionRef.current.mode === 'none') return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {}
+    winActionRef.current.mode = 'none';
+  };
+
+  const stepResize = (delta: number) => {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    setWinRect((r) => {
+      const w = Math.max(260, Math.min(vw - 12, r.w + delta));
+      const h = Math.max(200, Math.min(vh - 12, r.h + delta * 1.15));
+      return {
+        w,
+        h,
+        x: Math.max(6, Math.min(vw - w - 6, r.x)),
+        y: Math.max(6, Math.min(vh - h - 6, r.y)),
+      };
+    });
+  };
 
   if (!policy.globalEnabled) return null;
 
@@ -305,23 +429,32 @@ export const ProBuilderPanel: React.FC<ProBuilderPanelProps> = ({
         </button>
       )}
 
-      {/* Compact Unified Floating Hub Modal */}
+      {/* Movable & Resizable Unified Floating Hub Modal */}
       {open && (
         <div
           dir={lang === 'ar' ? 'rtl' : 'ltr'}
-          className="fixed inset-x-3 top-11 sm:inset-x-auto sm:end-4 sm:top-16 max-w-[330px] mx-auto sm:mx-0 sm:w-[410px] max-h-[78vh] sm:max-h-[84vh] z-[75] rounded-xl sm:rounded-2xl bg-[#0e060b]/92 backdrop-blur-md border border-red-500/50 shadow-[0_20px_70px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden text-[11px] sm:text-xs"
+          style={{ left: winRect.x, top: winRect.y, width: winRect.w, height: winRect.h }}
+          className="fixed z-[75] rounded-xl sm:rounded-2xl bg-[#0e060b]/92 backdrop-blur-md border border-red-500/50 shadow-[0_20px_70px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden text-[11px] sm:text-xs"
         >
-          {/* Header */}
-          <div className="px-2.5 sm:px-4 py-2 sm:py-3 bg-gradient-to-r from-[#2c0912] via-[#1b070e] to-[#260b16] border-b border-red-500/25 flex items-center justify-between gap-2 shrink-0">
+          {/* Draggable Header */}
+          <div
+            onPointerDown={startWinDrag}
+            onPointerMove={onWinPointerMove}
+            onPointerUp={stopWinAction}
+            onPointerCancel={stopWinAction}
+            title={lang === 'ar' ? 'اسحب الشريط لتحريك القائمة' : 'Drag header to move panel'}
+            className="px-2.5 sm:px-3.5 py-2 sm:py-2.5 bg-gradient-to-r from-[#2c0912] via-[#1b070e] to-[#260b16] border-b border-red-500/25 flex items-center justify-between gap-1.5 shrink-0 cursor-grab active:cursor-grabbing select-none touch-none"
+          >
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-lg sm:rounded-xl bg-red-600 flex items-center justify-center shadow-lg shrink-0">
+              <div className="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-red-600 flex items-center justify-center shadow-lg shrink-0">
                 <Flame className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-yellow-200" />
               </div>
               <div className="min-w-0">
-                <div className="font-black text-white text-[11px] sm:text-[13px] tracking-wide truncate">
-                  YOSBROS PRO BUILDER
+                <div className="font-black text-white text-[10.5px] sm:text-[12.5px] tracking-wide truncate flex items-center gap-1">
+                  <Move className="w-3 h-3 text-red-300/75 shrink-0" />
+                  <span className="truncate">YOSBROS HUB</span>
                 </div>
-                <div className="flex items-center gap-1.5 text-[10px]">
+                <div className="flex items-center gap-1.5 text-[9.5px]">
                   <span
                     className={`font-bold ${
                       !buildAllowed
@@ -350,11 +483,27 @@ export const ProBuilderPanel: React.FC<ProBuilderPanelProps> = ({
                 </div>
               </div>
             </div>
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => stepResize(-60)}
+                title={lang === 'ar' ? 'تصغير' : 'Shrink'}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100"
+              >
+                <Minimize2 className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => stepResize(60)}
+                title={lang === 'ar' ? 'تكبير' : 'Enlarge'}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-slate-100"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+              </button>
               <button
                 type="button"
                 onClick={() => onConfigChange({ ...config, enabled: !config.enabled })}
-                className={`px-2.5 py-1 rounded-lg font-black text-[10px] border ${
+                className={`px-2 py-1 rounded-lg font-black text-[10px] border ${
                   config.enabled
                     ? 'bg-emerald-500 text-slate-950 border-emerald-300'
                     : 'bg-white/10 text-slate-300 border-white/15'
@@ -867,6 +1016,24 @@ export const ProBuilderPanel: React.FC<ProBuilderPanelProps> = ({
               </div>
             )}
           </div>
+
+          {/* Corner Drag-to-Resize Handle */}
+          <button
+            type="button"
+            onPointerDown={startWinResize}
+            onPointerMove={onWinPointerMove}
+            onPointerUp={stopWinAction}
+            onPointerCancel={stopWinAction}
+            aria-label={lang === 'ar' ? 'اسحب لتغيير الحجم' : 'Drag to resize'}
+            title={lang === 'ar' ? 'اسحب لتكبير أو تصغير القائمة' : 'Drag to resize panel'}
+            className={`absolute bottom-0 ${
+              lang === 'ar' ? 'left-0 cursor-nesw-resize' : 'right-0 cursor-nwse-resize'
+            } w-6 h-6 flex items-end justify-center p-1 touch-none text-red-300/80 hover:text-amber-300`}
+          >
+            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" className={lang === 'ar' ? '-scale-x-100' : ''}>
+              <path d="M11 3L3 11M11 7L7 11M11 11H11.01" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </button>
         </div>
       )}
     </>

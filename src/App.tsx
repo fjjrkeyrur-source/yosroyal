@@ -60,6 +60,7 @@ import {
 } from './components/MetaScreens';
 import { FpsCounter } from './components/FpsCounter';
 import { ModePickerModal } from './components/ModePickerModal';
+import { OnlineRoomsModal } from './components/OnlineRoomsModal';
 import { BattlePassScreen, LockerScreen, QuestsScreen } from './components/ProgressionScreens';
 import { yosAudio } from './game/audio';
 import { BattleEngine } from './game/battleEngine';
@@ -75,8 +76,10 @@ import {
   applyXpAndLevel,
   createInitialSave,
   ensureOwnerAccountCosmetics,
+  ensureOwnerEliteParty,
   loadSave,
   OWNER_ACCOUNT_EMAIL,
+  OWNER_ELITE_PARTY,
   persistSave,
   sanitizeChatText,
   setLoadoutClass,
@@ -100,6 +103,7 @@ export default function App() {
   const [save, setSave] = useState<PlayerSave>(() => loadSave());
   const [screen, setScreen] = useState<ScreenId>('lobby');
   const [modePickerOpen, setModePickerOpen] = useState(false);
+  const [onlineRoomsOpen, setOnlineRoomsOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [shopPreviewSkin, setShopPreviewSkin] = useState<string | null>(null);
@@ -370,6 +374,9 @@ export default function App() {
   const isProtectedOwner = Boolean(
     cloudUser?.emailVerified && cloudUser.email?.toLowerCase() === OWNER_ACCOUNT_EMAIL,
   );
+  const isOwnerAccount = Boolean(
+    (cloudUser?.email ?? save.cloudLinkedEmail ?? '').trim().toLowerCase() === OWNER_ACCOUNT_EMAIL,
+  );
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -593,6 +600,7 @@ export default function App() {
         const modeId = ev.modeId as GameModeId;
         setSave((prev) => ({ ...prev, selectedMode: modeId }));
         setModePickerOpen(false);
+        setOnlineRoomsOpen(false);
         setShopPreviewSkin(null);
         setMatchSummary(null);
         setHud(null);
@@ -612,7 +620,7 @@ export default function App() {
           skinId: cur.equipped.skinId,
           level: cur.level,
         });
-        setScreen('squad');
+        setOnlineRoomsOpen(true);
         const cleanUrl = new URL(window.location.href);
         cleanUrl.searchParams.delete('room');
         window.history.replaceState({}, '', cleanUrl.toString());
@@ -837,11 +845,12 @@ export default function App() {
               if (cloudPurgeNeeded) {
                 localStorage.setItem('yosbros_code_skins_app_purged_v1', '1');
               }
-              const { nextSave: ownerSave, addedCount } = ensureOwnerAccountCosmetics(
+              const { nextSave: ownerCosmeticsSave, addedCount } = ensureOwnerAccountCosmetics(
                 purgedSave,
                 user.email,
                 user.emailVerified,
               );
+              const ownerSave = ensureOwnerEliteParty(ownerCosmeticsSave, user.email);
               let savedAt = updatedAtIso || new Date().toISOString();
               if (addedCount > 0 || ownerSave.level !== purgedSave.level || removedCount > 0 || cloudPurgeNeeded) {
                 const saved = await saveCloudProgress(user, ownerSave);
@@ -875,11 +884,12 @@ export default function App() {
             isGuest: false,
             cloudLinkedEmail: user.email || current.cloudLinkedEmail,
           };
-          const { nextSave: linked, addedCount } = ensureOwnerAccountCosmetics(
+          const { nextSave: linkedCosmetics, addedCount } = ensureOwnerAccountCosmetics(
             linkedBase,
             user.email,
             user.emailVerified,
           );
+          const linked = ensureOwnerEliteParty(linkedCosmetics, user.email);
           const { savedAtIso } = await saveCloudProgress(user, linked);
           if (addedCount > 0) {
             showToast(
@@ -913,11 +923,13 @@ export default function App() {
         user?.emailVerified && user.email?.toLowerCase() === OWNER_ACCOUNT_EMAIL,
       );
       clientAntiCheat.setProtectedOwnerBypass(verifiedOwner);
-      if (verifiedOwner) {
+      if (verifiedOwner || user?.email?.toLowerCase() === OWNER_ACCOUNT_EMAIL) {
         setBanStatus((prev) => (prev?.banned ? { ...prev, banned: false, ban: null } : prev));
+        setSave((prev) => ensureOwnerEliteParty(prev, user?.email));
       }
       setCloudUser(user);
       setAuthReady(true);
+      squadClient.refreshCloudSync();
       if (user) {
         void syncUserFromCloud(user, false).then(() => {
           void refreshBanStatus();
@@ -970,6 +982,7 @@ export default function App() {
     try {
       await signOutCloud();
       setCloudUser(null);
+      squadClient.refreshCloudSync();
       setCloudStatus('idle');
       setLastCloudSaveAt(null);
       setSave((prev) => ({ ...prev, isGuest: true, cloudLinkedEmail: undefined }));
@@ -1614,6 +1627,29 @@ export default function App() {
       showToast(lang === 'ar' ? 'الفريق مكتمل (4/4)' : 'Squad is full (4/4)');
       return;
     }
+    if (isOwnerAccount) {
+      const activeIds = new Set(save.partyMembers.map((m) => m.id));
+      const missingElite = OWNER_ELITE_PARTY.find((m) => !activeIds.has(m.id));
+      if (missingElite) {
+        setSave((prev) => ({
+          ...prev,
+          ownerSquadCustomized: true,
+          partyMembers: [
+            ...prev.partyMembers,
+            {
+              id: missingElite.id,
+              name: missingElite.name,
+              skinId: missingElite.skinId,
+              isLeader: false,
+              isBot: true,
+              ready: true,
+            },
+          ],
+        }));
+        yosAudio.playClick();
+        return;
+      }
+    }
     const skinPool = ['skin_nox_core', 'skin_solar_valkyrie', 'skin_phantom_echo', 'skin_aqua_drift'];
     const idx = save.partyMembers.length;
     setSave((prev) => ({
@@ -1690,6 +1726,7 @@ export default function App() {
           cloudEmail={cloudUser?.email}
           cloudStatus={cloudStatus}
           yosGems={primeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(primeSnapshot?.wallet.infinite)}
           primeTierId={primeSnapshot?.membership?.status === 'active' ? primeSnapshot.membership.tierId : null}
           partnerBadge={selfPartnerBadge}
           showPartnersTab={isActivePartner}
@@ -1720,6 +1757,8 @@ export default function App() {
               notifications: prev.notifications.map((n) => ({ ...n, read: true })),
             }));
           }}
+          onOpenOnlineRooms={() => setOnlineRoomsOpen(true)}
+          onlineRoomsCount={squadState.publicRooms.length}
         />
       )}
 
@@ -1729,10 +1768,13 @@ export default function App() {
           save={save}
           liveSquadCode={squadState.room?.code ?? null}
           liveSquadCount={squadState.room?.players.length ?? 0}
+          liveSquadMax={squadState.room?.maxPlayers ?? 4}
+          onlineRoomsCount={squadState.publicRooms.length}
           primeTierId={primeSnapshot?.membership?.status === 'active' ? primeSnapshot.membership.tierId : null}
           partnerBadge={selfPartnerBadge}
           onStartMatch={() => handleStartMatch()}
           onOpenModePicker={() => setModePickerOpen(true)}
+          onOpenOnlineRooms={() => setOnlineRoomsOpen(true)}
           onNavigate={handleNavigate}
           onRotateHero={(d) => lobbyCtrlRef.current?.rotateBy(d)}
           onTriggerEmote={handleTriggerLobbyEmote}
@@ -1740,6 +1782,7 @@ export default function App() {
           onRemovePartySlot={(id) =>
             setSave((prev) => ({
               ...prev,
+              ownerSquadCustomized: isOwnerAccount ? true : prev.ownerSquadCustomized,
               partyMembers: prev.partyMembers.filter((m) => m.id !== id),
             }))
           }
@@ -2053,6 +2096,7 @@ export default function App() {
           save={save}
           cloudEmail={cloudUser?.email ?? null}
           yosGems={primeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(primeSnapshot?.wallet.infinite)}
           onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
           onCosmeticsUnlocked={(ids) => {
             setSave((prev) => {
@@ -2205,6 +2249,7 @@ export default function App() {
             showToast(`${p.name} ✓`);
           }}
           yosGems={primeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(primeSnapshot?.wallet.infinite)}
           onOpenHipHopCollection={() => setScreen('hiphop')}
           onClose={() => setScreen('lobby')}
           onTriggerEmote={handleTriggerLobbyEmote}
@@ -2296,6 +2341,7 @@ export default function App() {
           onRemoveMember={(mid) =>
             setSave((prev) => ({
               ...prev,
+              ownerSquadCustomized: isOwnerAccount ? true : prev.ownerSquadCustomized,
               partyMembers: prev.partyMembers.filter((m) => m.id !== mid),
             }))
           }
@@ -2361,6 +2407,7 @@ export default function App() {
               ],
             }));
           }}
+          onOpenOnlineRooms={() => setOnlineRoomsOpen(true)}
         />
       )}
 
@@ -2515,6 +2562,16 @@ export default function App() {
         />
       )}
 
+      {/* Online Custom Rooms Browser & Waiting Room Modal */}
+      {onlineRoomsOpen && (
+        <OnlineRoomsModal
+          save={save}
+          squadState={squadState}
+          onClose={() => setOnlineRoomsOpen(false)}
+          onNotify={(msg) => showToast(msg)}
+        />
+      )}
+
       {/* Live Match HUD */}
       {isPlaying && hud && (
         <MatchHud
@@ -2552,6 +2609,7 @@ export default function App() {
           onToggleEdit={() => battleEngineRef.current?.toggleEditMode()}
           onRepairBuild={() => battleEngineRef.current?.repairNearestBuild()}
           onResetEdit={() => battleEngineRef.current?.resetNearestEdit()}
+          onDeployGlooWall={() => battleEngineRef.current?.deployGlooWall()}
           onFinishTraining={() => battleEngineRef.current?.finishTrainingSession()}
           onMobileMove={(mx, my) => battleEngineRef.current?.setVirtualMove(mx, my)}
           onMobileRotateCamera={(dx, dy) => battleEngineRef.current?.rotateCameraDelta(dx, dy)}

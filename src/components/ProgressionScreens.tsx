@@ -44,6 +44,7 @@ import {
 } from '../game/data';
 import { t } from '../game/i18n';
 import { StudioCameraFocus, StudioLightingPreset } from '../game/lobbyScene';
+import { formatYosGems } from '../game/primeApi';
 import { PantsIcon } from './PantsIcon';
 import {
   CharacterCustomization,
@@ -1002,6 +1003,7 @@ export const LockerScreen: React.FC<{
   onLoadPreset: (presetId: string) => void;
   onOpenHipHopCollection?: () => void;
   yosGems?: number;
+  yosGemsInfinite?: boolean;
   onClose?: () => void;
   onTriggerEmote?: () => void;
   studio?: StudioControlsProps;
@@ -1014,6 +1016,7 @@ export const LockerScreen: React.FC<{
   onLoadPreset,
   onOpenHipHopCollection,
   yosGems = 0,
+  yosGemsInfinite = false,
   onClose,
   onTriggerEmote,
   studio,
@@ -2063,7 +2066,7 @@ export const LockerScreen: React.FC<{
           </div>
           <div className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-sm bg-[#111726] border border-cyan-400/30 text-xs font-num font-bold text-cyan-300">
             <Gem className="w-3.5 h-3.5 text-cyan-300" />
-            <span>{yosGems.toLocaleString()}</span>
+            <span>{formatYosGems(yosGems, yosGemsInfinite)}</span>
           </div>
         </div>
 

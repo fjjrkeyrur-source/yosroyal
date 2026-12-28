@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 import { COSMETIC_MAP, getRankForPoints, PLAYER_CLASSES, RARITY_COLORS, WEAPONS, xpForLevel } from '../game/data';
 import { t } from '../game/i18n';
-import { PRIME_TIER_STYLE, type PlayerEconomySnapshot } from '../game/primeApi';
+import { formatYosGems, PRIME_TIER_STYLE, type PlayerEconomySnapshot } from '../game/primeApi';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
 import { RankBadge } from './RankBadge';
@@ -533,7 +533,7 @@ export const ProfileScreen: React.FC<{
                       <span className="text-slate-400">·</span>
                       <span className="text-cyan-300 font-num tabular-nums inline-flex items-center gap-1">
                         <Gem className="w-3.5 h-3.5" />
-                        {(primeSnapshot?.wallet.balance ?? 0).toLocaleString()}
+                        {formatYosGems(primeSnapshot?.wallet.balance ?? 0, primeSnapshot?.wallet.infinite)}
                       </span>
                     </div>
                     <div className="text-[11px] text-slate-300 flex flex-wrap items-center gap-2">

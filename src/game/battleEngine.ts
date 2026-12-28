@@ -99,6 +99,11 @@ interface Actor {
   reviveProgress: number;
   grounded: boolean;
   gliding: boolean;
+  inBus?: boolean;
+  busDropProgress?: number;
+  dropTargetX?: number;
+  dropTargetZ?: number;
+  landedGraceTimer?: number;
   weaponId: string;
   fireCooldown: number;
   aiMoveTarget: THREE.Vector3;
@@ -123,7 +128,50 @@ interface Actor {
   burnTimer?: number;
   burnTick?: number;
   burnAttacker?: Actor | null;
+  squadRole?: 'revive' | 'assault';
+  isOwnerEliteSquad?: boolean;
+  drivingVehicle?: VehicleEntity | null;
+  aiVehicleCooldown?: number;
+  aiStuckTimer?: number;
 }
+
+const OWNER_ELITE_SQUAD: Array<{
+  id: string;
+  name: string;
+  role: 'revive' | 'assault';
+  skinId: string;
+  primaryWeapon: string;
+  closeWeapon: string;
+  maxHp: number;
+}> = [
+  {
+    id: 'owner_sq_simo',
+    name: 'سيمو',
+    role: 'revive',
+    skinId: 'skin_cyber_angel',
+    primaryWeapon: 'pickaxe_yos',
+    closeWeapon: 'pickaxe_yos',
+    maxHp: 185,
+  },
+  {
+    id: 'owner_sq_abu_refai',
+    name: 'ابو رفاعي',
+    role: 'assault',
+    skinId: 'skin_abu_refai',
+    primaryWeapon: 'ar_astral_mythic',
+    closeWeapon: 'shotgun_comet_legend',
+    maxHp: 175,
+  },
+  {
+    id: 'owner_sq_white444',
+    name: 'وايت444',
+    role: 'assault',
+    skinId: 'skin_white444',
+    primaryWeapon: 'ar_astral_mythic',
+    closeWeapon: 'shotgun_comet_legend',
+    maxHp: 220,
+  },
+];
 
 interface VehicleEntity {
   id: string;
@@ -140,6 +188,7 @@ interface VehicleEntity {
   mesh: THREE.Group;
   wheels: THREE.Mesh[];
   headlight: THREE.SpotLight | null;
+  driverActorId?: string | null;
 }
 
 interface PlacedBuild {
@@ -161,6 +210,8 @@ interface PlacedBuild {
   mesh: THREE.Group;
   isColored?: boolean;
   colorHex?: string;
+  isGlooWall?: boolean;
+  glooSpawnAnim?: number;
 }
 
 interface ChestNode {
@@ -355,7 +406,7 @@ export class BattleEngine {
   private chests: ChestNode[] = [];
   private airdrops: SupplyDropNode[] = [];
   private airdropSpawnTimer = 14;
-  private rebootBeaconPos = { x: 8, z: -8 };
+  private rebootBeaconPos = { x: 0, z: 32 };
   private rebootBeaconRing: THREE.Mesh | null = null;
   private harvestNodes: HarvestNode[] = [];
   private trainingTargets: TrainingTarget[] = [];
@@ -481,6 +532,10 @@ export class BattleEngine {
   private adaptiveResMult = 1.0;
   private resolvedDprCap = 1.15;
   private adaptiveCheckAccum = 0;
+  private shadowUpdateAccum = 0;
+  private cullCheckAccum = 0;
+  private windCheckAccum = 0;
+  private botsBusActive = false;
   private nearWindTrees: BattleEngine['windTrees'] = [];
   private viewportW = 1280;
   private viewportH = 720;
@@ -528,6 +583,12 @@ export class BattleEngine {
   private reloadTimer = 0;
   private reloadDuration = 1.6;
   private mats = { wood: 150, stone: 100, metal: 60 };
+  private glooWalls = 3;
+  private maxGlooWalls = 10;
+  private glooCooldown = 0;
+  private glooTrainingRefillAccum = 0;
+  private glooWallTex: THREE.CanvasTexture | null = null;
+  private botGlooCooldowns = new Map<string, number>();
   private buildMode = false;
   private editMode = false;
   private selectedBuildPiece: BuildPieceType = 'wall';
@@ -584,6 +645,7 @@ export class BattleEngine {
   private isTournamentSpectate = false;
   private testWeaponId?: string;
   private isOpOwnerAccount = false;
+  private simoRebootTimer = 0;
   private tournamentWinnerName: string | null = null;
   private tournamentChampionActor: Actor | null = null;
   private tournamentCelebrationActive = false;
@@ -1156,6 +1218,12 @@ export class BattleEngine {
       }
       return;
     }
+    if (b.op === 'place' && b.material === 'gloo') {
+      if (existingIdx >= 0) return;
+      this.deployGlooWall(true, { id: b.id, x: b.x, y: b.y, z: b.z, rotY: b.rotY });
+      return;
+    }
+
     const pieceType = (['wall', 'floor', 'ramp', 'roof'].includes(b.type) ? b.type : 'wall') as BuildPieceType;
     const matType = (['wood', 'stone', 'metal'].includes(b.material) ? b.material : 'wood') as BuildMaterial;
     const editType = (['solid', 'window', 'door', 'half', 'arch'].includes(b.edit) ? b.edit : 'solid') as BuildEditMode;
@@ -2910,7 +2978,7 @@ export class BattleEngine {
     }
 
     // 9. Free Fire Squad Revival Vending Machine (آلة الإنعاش)
-    if (this.modeDef.teamSize > 1 && !this.modeDef.isTDM && !this.modeDef.isTraining && !this.modeDef.isCreative) {
+    if ((this.modeDef.teamSize > 1 || this.isOpOwnerAccount) && !this.modeDef.isTDM && !this.modeDef.isTraining && !this.modeDef.isCreative) {
       const rbx = this.rebootBeaconPos.x;
       const rbz = this.rebootBeaconPos.z;
       const rby = groundHeightAt(rbx, rbz);
@@ -3107,6 +3175,93 @@ export class BattleEngine {
       });
       g.rotation.y = i * 1.1;
     }
+  }
+
+  private spawnMedicVehicleForBot(bot: Actor): VehicleEntity {
+    const sx = bot.x + 2.4;
+    const sz = bot.z + 2.4;
+    const sy = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.2, groundHeightAt(sx, sz));
+    const g = new THREE.Group();
+    const wheels: THREE.Mesh[] = [];
+
+    const bodyMat = new THREE.MeshStandardMaterial({ color: '#059669', roughness: 0.28, metalness: 0.72 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#0f172a', roughness: 0.55, metalness: 0.45 });
+    const neonMat = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
+    const medicWhiteMat = new THREE.MeshBasicMaterial({ color: '#f8fafc' });
+    const medicRedMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
+    const tireMat = new THREE.MeshStandardMaterial({ color: '#121316', roughness: 0.9 });
+    const lampMat = new THREE.MeshBasicMaterial({ color: '#fef3c7' });
+
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.58, 4.4), bodyMat);
+    chassis.position.y = 0.66;
+    chassis.castShadow = true;
+    chassis.receiveShadow = true;
+    g.add(chassis);
+
+    const rollBar = new THREE.Mesh(new THREE.BoxGeometry(1.85, 0.14, 0.16), trimMat);
+    rollBar.position.set(0, 1.42, -0.55);
+    g.add(rollBar);
+
+    for (const sxBar of [-0.86, 0.86]) {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.65, 0.14), trimMat);
+      pillar.position.set(sxBar, 1.12, -0.55);
+      g.add(pillar);
+    }
+
+    const medicBeacon = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.14, 0.28), neonMat);
+    medicBeacon.position.set(0, 1.54, -0.55);
+    g.add(medicBeacon);
+
+    const crossBg = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.04, 0.76), medicWhiteMat);
+    crossBg.position.set(0, 0.97, 1.28);
+    g.add(crossBg);
+    const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.05, 0.18), medicRedMat);
+    crossH.position.set(0, 0.98, 1.28);
+    g.add(crossH);
+    const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.52), medicRedMat);
+    crossV.position.set(0, 0.98, 1.28);
+    g.add(crossV);
+
+    const wheelGeo = new THREE.CylinderGeometry(0.45, 0.45, 0.36, 14);
+    for (const wx of [-1.14, 1.14]) {
+      for (const wz of [-1.52, 1.52]) {
+        const w = new THREE.Mesh(wheelGeo, tireMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(wx, 0.45, wz);
+        g.add(w);
+        wheels.push(w);
+      }
+    }
+
+    for (const lx of [-0.72, 0.72]) {
+      const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.14, 0.08), lampMat);
+      lamp.position.set(lx, 0.74, 2.22);
+      g.add(lamp);
+    }
+
+    g.position.set(sx, sy, sz);
+    g.rotation.y = bot.yaw;
+    this.scene.add(g);
+
+    const veh: VehicleEntity = {
+      id: `veh_medic_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: 'sports_car',
+      name: { ar: 'سيارة إسعاف سيمو', en: "Simo's Medic Car" },
+      x: sx,
+      y: sy,
+      z: sz,
+      yaw: bot.yaw,
+      speed: 0,
+      fuel: 100,
+      maxSpeed: 36,
+      radius: 2.25,
+      mesh: g,
+      wheels,
+      headlight: null,
+      driverActorId: bot.id,
+    };
+    this.vehicles.push(veh);
+    return veh;
   }
 
   private buildTrainingArena() {
@@ -3935,11 +4090,24 @@ export class BattleEngine {
             ? { wood: 450, stone: 350, metal: 250 }
             : this.modeDef.id === 'box_fights' || this.modeDef.id === 'zone_wars' || this.modeDef.id === 'duel_2v2'
               ? { wood: 500, stone: 400, metal: 300 }
-              : {
-                  wood: 180 + (cls.id === 'engineer' ? 120 : cls.id === 'zaid_tech' ? 60 : 0),
-                  stone: 120 + (cls.id === 'engineer' ? 90 : cls.id === 'zaid_tech' ? 45 : 0),
-                  metal: 80 + (cls.id === 'engineer' ? 60 : cls.id === 'zaid_tech' ? 30 : 0),
-                };
+                : {
+                    wood: 180 + (cls.id === 'engineer' ? 120 : cls.id === 'zaid_tech' ? 60 : 0),
+                    stone: 120 + (cls.id === 'engineer' ? 90 : cls.id === 'zaid_tech' ? 45 : 0),
+                    metal: 80 + (cls.id === 'engineer' ? 60 : cls.id === 'zaid_tech' ? 30 : 0),
+                  };
+
+    this.glooCooldown = 0;
+    this.glooTrainingRefillAccum = 0;
+    this.botGlooCooldowns.clear();
+    const richGlooMode =
+      this.modeDef.isTraining ||
+      this.modeDef.isCreative ||
+      this.modeDef.id === 'box_fights' ||
+      this.modeDef.id === 'zone_wars' ||
+      this.modeDef.id === 'duel_2v2' ||
+      this.modeDef.id === 'cyber_wars';
+    this.maxGlooWalls = richGlooMode ? 12 : 10;
+    this.glooWalls = richGlooMode ? 10 : this.modeDef.id === 'clash_squad' ? 4 : 3;
 
     // Starter loadout
     if (this.modeDef.id === 'cyber_wars') {
@@ -4192,17 +4360,33 @@ export class BattleEngine {
     const activeMap = getActiveMapProfile();
     const eligiblePois = ISLAND_POIS.filter((p) => Math.hypot(p.x, p.z) <= activeMap.radius - p.r * 0.35 - 16);
     const tdmMateLimit = Math.max(0, Math.floor(this.modeDef.maxPlayers / 2) - 1 - realMates.length);
+    const spawnOwnerSquad =
+      this.isOpOwnerAccount &&
+      !this.modeDef.isTraining &&
+      !this.modeDef.isCreative &&
+      !this.isTournamentSpectate;
+    const activePartyIds = new Set(this.save.partyMembers.map((m) => m.id));
+    const activePartyNames = new Set(this.save.partyMembers.map((m) => m.name));
+    const activeOwnerSquad = this.save.ownerSquadCustomized
+      ? OWNER_ELITE_SQUAD.filter((spec) => activePartyIds.has(spec.id) || activePartyNames.has(spec.name))
+      : OWNER_ELITE_SQUAD;
+    let ownerSquadSpawned = 0;
 
     for (let i = 0; i < botCount; i++) {
+      const brMateLimit =
+        spawnOwnerSquad && this.save.ownerSquadCustomized
+          ? activeOwnerSquad.length
+          : Math.max(0, this.modeDef.teamSize - 1 - realMates.length);
       const isMate = this.modeDef.isTDM
         ? i < tdmMateLimit
-        : this.modeDef.teamSize > 1 && i < Math.max(0, this.modeDef.teamSize - 1 - realMates.length);
+        : (this.modeDef.teamSize > 1 || (spawnOwnerSquad && brMateLimit > 0)) && i < brMateLimit;
       const teamId = isMate
         ? 0
         : this.modeDef.isTDM
           ? 1
           : this.modeDef.teamSize > 1
-            ? Math.floor((i + 1 + realMates.length) / Math.max(1, this.modeDef.teamSize))
+            ? Math.floor((i + 1 + realMates.length - (spawnOwnerSquad && this.save.ownerSquadCustomized ? brMateLimit : 0)) / Math.max(1, this.modeDef.teamSize)) +
+              (spawnOwnerSquad && this.save.ownerSquadCustomized ? 1 : 0)
             : i + 1;
       const poiPool = eligiblePois.length > 0 ? eligiblePois : ISLAND_POIS.slice(0, 8);
       const poiPick = poiPool[i % poiPool.length];
@@ -4214,9 +4398,10 @@ export class BattleEngine {
         bx = 0;
         bz = -12;
       } else if (this.isTournamentSpectate) {
-        // Pack pro tournament bots into an active central arena ring so live spectating starts with action!
-        const tourneyRing = this.modeDef.id === 'box_fights' ? 12 : Math.min(64, Math.max(24, this.mapRadius * 0.28));
-        const jitter = (i % 3) * 10;
+        // Spread tournament bots across a realistic arena ring so they don't all insta-die on frame 1
+        const tourneyRing =
+          this.modeDef.id === 'box_fights' ? 14 : Math.min(110, Math.max(58, this.mapRadius * 0.42));
+        const jitter = (i % 4) * 14;
         bx = Math.cos(ang) * (tourneyRing + jitter);
         bz = Math.sin(ang) * (tourneyRing + jitter);
       } else if (isArenaSpawnMode) {
@@ -4255,9 +4440,13 @@ export class BattleEngine {
           bz = (bz / curR) * maxSpawnR;
         }
       }
+      const ownerSquadSpec =
+        spawnOwnerSquad && isMate && ownerSquadSpawned < activeOwnerSquad.length
+          ? activeOwnerSquad[ownerSquadSpawned++]
+          : null;
       const by = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.5, groundHeightAt(bx, bz));
-      const skinId = skinPool[i % skinPool.length];
-      const rig = createHeroRig({ skinId, showShadow: !this.isSoftwareGl && i < 18, isBot: !isMate });
+      const skinId = ownerSquadSpec ? ownerSquadSpec.skinId : skinPool[i % skinPool.length];
+      const rig = createHeroRig({ skinId, showShadow: !this.isSoftwareGl && (i < 18 || Boolean(ownerSquadSpec)), isBot: !isMate });
       rig.group.position.set(bx, by, bz);
       this.scene.add(rig.group);
 
@@ -4324,17 +4513,15 @@ export class BattleEngine {
         setHeroRigWeapon(rig, botDef.category, botDef.color, isMate ? '#38bdf8' : this.isTournamentMatch ? '#facc15' : '#fb7185');
       }
 
-      const botMaxHp = isOneShotMode ? 50 : 100;
+      const botMaxHp = isOneShotMode ? 50 : this.isTournamentMatch ? 120 : 100;
       const botMaxShield = isOneShotMode ? 0 : 100;
       const botStartShield = isOneShotMode
         ? 0
-        : this.isTournamentMatch || this.modeDef.id === 'cyber_wars'
+        : this.isTournamentMatch || this.modeDef.id === 'cyber_wars' || this.modeDef.id === 'blitz_royale'
           ? 100
-          : this.modeDef.id === 'blitz_royale'
-            ? 85
-            : isArenaSpawnMode
-              ? 75
-              : 35;
+          : isArenaSpawnMode
+            ? 80
+            : 75;
 
       const rankBaseSkill = THREE.MathUtils.clamp(
         0.52 + (this.save.rankPoints / 6800) * 0.42 + (this.modeDef.isRanked ? 0.08 : 0),
@@ -4356,9 +4543,24 @@ export class BattleEngine {
       const closeSwapPool = ['shotgun_comet_legend', 'shotgun_nova_rare', 'smg_shadow_pulse', 'smg_volt_uncommon'];
       const botCloseWeaponId = allowCloseSwap ? closeSwapPool[i % closeSwapPool.length] : undefined;
 
+      const finalBotWeaponId = ownerSquadSpec ? ownerSquadSpec.primaryWeapon : botWeaponId;
+      const finalBotCloseId = ownerSquadSpec ? ownerSquadSpec.closeWeapon : botCloseWeaponId;
+      const finalBotDef = WEAPON_MAP[finalBotWeaponId];
+      if (ownerSquadSpec && finalBotDef) {
+        setHeroRigWeapon(rig, finalBotDef.category, finalBotDef.color, ownerSquadSpec.role === 'revive' ? '#10b981' : '#ef4444');
+      }
+      const finalBotMaxHp = ownerSquadSpec ? ownerSquadSpec.maxHp : botMaxHp;
+      const finalBotStartShield = ownerSquadSpec ? botMaxShield : botStartShield;
+      const finalBotSkill = ownerSquadSpec ? 1.0 : botSkill;
+      const finalBotPlaystyle = ownerSquadSpec ? (ownerSquadSpec.role === 'revive' ? 'tactician' : 'rusher') : botPlaystyle;
+
       this.actors.push({
-        id: `bot_${i}`,
-        name: this.isTournamentMatch ? TOURNAMENT_PRO_NAMES[i % TOURNAMENT_PRO_NAMES.length] : BOT_NAMES[i % BOT_NAMES.length],
+        id: ownerSquadSpec ? ownerSquadSpec.id : `bot_${i}`,
+        name: ownerSquadSpec
+          ? ownerSquadSpec.name
+          : this.isTournamentMatch
+            ? TOURNAMENT_PRO_NAMES[i % TOURNAMENT_PRO_NAMES.length]
+            : BOT_NAMES[i % BOT_NAMES.length],
         teamId: this.isTournamentSpectate ? i + 1 : teamId,
         isPlayer: false,
         isBot: true,
@@ -4371,26 +4573,28 @@ export class BattleEngine {
         vy: 0,
         vz: 0,
         yaw: Math.atan2(-bx, -bz),
-        hp: botMaxHp,
-        maxHp: botMaxHp,
-        shield: botStartShield,
+        hp: finalBotMaxHp,
+        maxHp: finalBotMaxHp,
+        shield: finalBotStartShield,
         maxShield: botMaxShield,
         alive: true,
         downed: false,
         reviveProgress: 0,
         grounded: true,
         gliding: false,
-        weaponId: botWeaponId,
-        fireCooldown: this.isTournamentMatch
-          ? 0.25 + Math.random() * 0.45
-          : Math.max(0.26, 0.78 - botSkill * 0.4) + Math.random() * 0.55,
+        weaponId: finalBotWeaponId,
+        fireCooldown: ownerSquadSpec
+          ? 0.25
+          : this.isTournamentMatch
+            ? 0.25 + Math.random() * 0.45
+            : Math.max(0.26, 0.78 - botSkill * 0.4) + Math.random() * 0.55,
         aiMoveTarget: new THREE.Vector3(bx, by, bz),
-        aiTimer: Math.random() * (this.isTournamentMatch ? 0.5 : 1.2),
+        aiTimer: ownerSquadSpec ? 0.2 : Math.random() * (this.isTournamentMatch ? 0.5 : 1.2),
         aiBuildCooldown: 0,
-        aiSkill: botSkill,
-        aiPlaystyle: botPlaystyle,
-        aiPrimaryWeaponId: botWeaponId,
-        aiCloseWeaponId: botCloseWeaponId,
+        aiSkill: finalBotSkill,
+        aiPlaystyle: finalBotPlaystyle,
+        aiPrimaryWeaponId: finalBotWeaponId,
+        aiCloseWeaponId: finalBotCloseId,
         aiHealCooldown: 0,
         aiStrafeSign: i % 2 === 0 ? 1 : -1,
         aiAggroTimer: 0,
@@ -4401,7 +4605,86 @@ export class BattleEngine {
         emoteTimer: 0,
         stance: 'stand',
         recoilKick: 0,
+        ...(ownerSquadSpec ? { squadRole: ownerSquadSpec.role, isOwnerEliteSquad: true } : {}),
       });
+    }
+
+    // Ensure selected owner elite squadmates spawn freely on the map even in Solo / Duo modes
+    if (spawnOwnerSquad) {
+      const freePoiPool = eligiblePois.length > 0 ? eligiblePois : ISLAND_POIS.slice(0, 8);
+      while (ownerSquadSpawned < activeOwnerSquad.length) {
+        const idx = ownerSquadSpawned;
+        const spec = activeOwnerSquad[ownerSquadSpawned++];
+        const freePoi = freePoiPool[(idx * 3 + 1) % freePoiPool.length];
+        const sqAng = idx * 2.09 + Math.random() * 1.4;
+        const freeSpread = this.usesBusDrop() ? 14 + Math.random() * Math.max(18, freePoi.r * 0.7) : 16;
+        let sx = this.usesBusDrop()
+          ? freePoi.x + Math.cos(sqAng) * freeSpread
+          : startX + Math.cos(sqAng) * freeSpread;
+        let sz = this.usesBusDrop()
+          ? freePoi.z + Math.sin(sqAng) * freeSpread
+          : startZ + Math.sin(sqAng) * freeSpread;
+        const maxSpawnR = Math.max(36, activeMap.radius - 26);
+        const curR = Math.hypot(sx, sz);
+        if (curR > maxSpawnR) {
+          sx = (sx / curR) * maxSpawnR;
+          sz = (sz / curR) * maxSpawnR;
+        }
+        const sy = Math.max(WATER_LEVEL + 0.5, groundHeightAt(sx, sz));
+        const rig = createHeroRig({ skinId: spec.skinId, showShadow: !this.isSoftwareGl, isBot: false });
+        rig.group.position.set(sx, sy, sz);
+        this.scene.add(rig.group);
+        const wDef = WEAPON_MAP[spec.primaryWeapon];
+        if (wDef) {
+          setHeroRigWeapon(rig, wDef.category, wDef.color, spec.role === 'revive' ? '#10b981' : '#ef4444');
+        }
+        this.actors.push({
+          id: spec.id,
+          name: spec.name,
+          teamId: 0,
+          isPlayer: false,
+          isBot: true,
+          skinId: spec.skinId,
+          rig,
+          x: sx,
+          y: sy,
+          z: sz,
+          vx: 0,
+          vy: 0,
+          vz: 0,
+          yaw: 0,
+          hp: spec.maxHp,
+          maxHp: spec.maxHp,
+          shield: isOneShotMode ? 0 : 100,
+          maxShield: isOneShotMode ? 0 : 100,
+          alive: true,
+          downed: false,
+          reviveProgress: 0,
+          grounded: true,
+          gliding: false,
+          weaponId: spec.primaryWeapon,
+          fireCooldown: 0.25,
+          aiMoveTarget: new THREE.Vector3(sx, sy, sz),
+          aiTimer: 0.2,
+          aiBuildCooldown: 0,
+          aiSkill: 1.0,
+          aiPlaystyle: spec.role === 'revive' ? 'tactician' : 'rusher',
+          aiPrimaryWeaponId: spec.primaryWeapon,
+          aiCloseWeaponId: spec.closeWeapon,
+          aiHealCooldown: 0,
+          aiStrafeSign: ownerSquadSpawned % 2 === 0 ? 1 : -1,
+          aiAggroTimer: 0,
+          aiKills: 0,
+          hitFlashTimer: 0,
+          respawnTimer: 0,
+          emote: null,
+          emoteTimer: 0,
+          stance: 'stand',
+          recoilKick: 0,
+          squadRole: spec.role,
+          isOwnerEliteSquad: true,
+        });
+      }
     }
 
     // Spawn box-fight starter arena ring around center
@@ -4423,19 +4706,31 @@ export class BattleEngine {
       .map((a) => ({ actor: a, x: a.x, y: a.y, z: a.z, yaw: a.yaw }));
 
     // Initial match phase
+    const usesBus = this.usesBusDrop();
     if (this.isTournamentSpectate) {
       this.phase = 'spectating';
-      this.shuttleGroup.visible = false;
       this.player.alive = false;
       this.player.rig.group.visible = false;
-      const aliveBots = this.actors.filter((a) => !a.isPlayer && a.alive);
-      if (aliveBots.length > 0) {
-        this.spectatingActor = aliveBots[0];
-        this.camYaw = this.spectatingActor.yaw + Math.PI;
-        this.camPitch = 0.34;
-        this.shakeAmp = 0;
-        this.spectateManualOrbitCooldown = 0;
+      if (usesBus) {
+        this.busProgress = 0.08;
+        this.shuttleGroup.visible = true;
+        this.botsBusActive = true;
+        this.updateShuttlePosition();
+        this.prepareBotsForBusDrop(0.12, 0.62);
+        this.spectatingActor = null;
         this.camReady = false;
+      } else {
+        this.shuttleGroup.visible = false;
+        this.botsBusActive = false;
+        const aliveBots = this.actors.filter((a) => !a.isPlayer && a.alive);
+        if (aliveBots.length > 0) {
+          this.spectatingActor = aliveBots[0];
+          this.camYaw = this.spectatingActor.yaw + Math.PI;
+          this.camPitch = 0.34;
+          this.shakeAmp = 0;
+          this.spectateManualOrbitCooldown = 0;
+          this.camReady = false;
+        }
       }
     } else if (this.modeDef.isTraining || this.modeDef.isCreative) {
       this.phase = 'active';
@@ -4873,18 +5168,60 @@ export class BattleEngine {
       this.player.rig.group.position.set(this.player.x, this.player.y, this.player.z);
       this.player.rig.group.visible = true;
       this.shuttleGroup.visible = false;
+      this.botsBusActive = false;
       this.phase = 'active';
       this.camReady = false;
     } else {
       this.phase = 'bus';
-      this.busProgress = 0.08;
+      this.busProgress = 0.06;
       this.shuttleGroup.visible = true;
+      this.botsBusActive = true;
       this.player.rig.group.visible = false;
       this.updateShuttlePosition();
+      this.prepareBotsForBusDrop(0.10, 0.85);
       this.camReady = false;
     }
     yosAudio.playStormWarn();
     this.emitHud();
+  }
+
+  private usesBusDrop(): boolean {
+    return (
+      !this.modeDef.isTDM &&
+      !this.modeDef.instantCombat &&
+      !this.modeDef.isTraining &&
+      !this.modeDef.isCreative
+    );
+  }
+
+  private prepareBotsForBusDrop(minProgress: number, maxProgress: number) {
+    const bots = this.actors.filter((a) => a.isBot);
+    const total = Math.max(1, bots.length);
+    const span = Math.max(0.1, maxProgress - minProgress);
+    const busY = this.mapRadius > 400 ? 122 : 110;
+    for (let i = 0; i < bots.length; i++) {
+      const bot = bots[i];
+      const frac = total > 1 ? i / (total - 1) : 0.5;
+      // Stagger jump progress across the flight path with slight natural jitter
+      const jitter = ((i * 37) % 11) / 110 - 0.05;
+      bot.inBus = true;
+      bot.gliding = false;
+      bot.grounded = false;
+      bot.alive = true;
+      bot.downed = false;
+      bot.hp = bot.maxHp;
+      bot.dropTargetX = bot.x;
+      bot.dropTargetZ = bot.z;
+      bot.busDropProgress = THREE.MathUtils.clamp(minProgress + frac * span + jitter, minProgress, maxProgress);
+      bot.x = this.shuttleGroup.position.x;
+      bot.y = busY - 2;
+      bot.z = this.shuttleGroup.position.z;
+      bot.vx = 0;
+      bot.vy = 0;
+      bot.vz = 0;
+      bot.landedGraceTimer = 0;
+      bot.rig.group.visible = false;
+    }
   }
 
   private updateShuttlePosition() {
@@ -4895,9 +5232,11 @@ export class BattleEngine {
     const y = this.mapRadius > 400 ? 124 : 112;
     this.shuttleGroup.position.set(x, y, z);
     this.shuttleGroup.rotation.y = -Math.atan2(zSpan * 2, span * 2);
-    this.player.x = x;
-    this.player.y = y - 2;
-    this.player.z = z;
+    if (this.phase === 'bus') {
+      this.player.x = x;
+      this.player.y = y - 2;
+      this.player.z = z;
+    }
   }
 
   private updateStormVisuals() {
@@ -5090,10 +5429,205 @@ export class BattleEngine {
     return true;
   }
 
+  private getGlooWallTexture(): THREE.CanvasTexture {
+    if (this.glooWallTex) return this.glooWallTex;
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#bae6fd');
+      grad.addColorStop(0.28, '#38bdf8');
+      grad.addColorStop(0.75, '#0284c7');
+      grad.addColorStop(1, '#0c4a6e');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+
+      // Subtle glossy cryo-hex facets
+      ctx.strokeStyle = 'rgba(224, 242, 254, 0.42)';
+      ctx.lineWidth = 2;
+      const stepX = 44;
+      const stepY = 38;
+      for (let row = 0; row < 8; row++) {
+        for (let col = 0; col < 8; col++) {
+          const cx = col * stepX + (row % 2 ? stepX * 0.5 : 0);
+          const cy = row * stepY;
+          ctx.beginPath();
+          for (let i = 0; i < 6; i++) {
+            const ang = (Math.PI / 3) * i + Math.PI / 6;
+            const px = cx + Math.cos(ang) * 20;
+            const py = cy + Math.sin(ang) * 20;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+      }
+
+      // Vertical frosted ice streaks
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(36, 12, 18, 220);
+      ctx.fillRect(142, 0, 12, 180);
+      ctx.fillRect(204, 24, 22, 210);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.glooWallTex = tex;
+    return tex;
+  }
+
+  private createGlooWallMesh(): THREE.Group {
+    const group = new THREE.Group();
+    const bodyMat = new THREE.MeshStandardMaterial({
+      color: '#38bdf8',
+      map: this.getGlooWallTexture(),
+      emissive: '#0ea5e9',
+      emissiveIntensity: 0.48,
+      roughness: 0.16,
+      metalness: 0.25,
+      transparent: true,
+      opacity: 0.88,
+    });
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: '#e0f2fe',
+      emissive: '#7dd3fc',
+      emissiveIntensity: 0.85,
+      roughness: 0.12,
+      metalness: 0.4,
+    });
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: '#0c4a6e',
+      emissive: '#0284c7',
+      emissiveIntensity: 0.25,
+      roughness: 0.55,
+      metalness: 0.35,
+    });
+
+    // Central curved-feel shield slab
+    const center = new THREE.Mesh(new THREE.BoxGeometry(2.65, 3.15, 0.46), bodyMat);
+    center.position.set(0, 1.58, 0);
+    center.castShadow = true;
+    center.receiveShadow = true;
+    group.add(center);
+
+    // Left & right angled protective wings (Free Fire Gloo Wall silhouette)
+    const wingGeo = new THREE.BoxGeometry(1.42, 2.95, 0.42);
+    const leftWing = new THREE.Mesh(wingGeo, bodyMat);
+    leftWing.position.set(-1.78, 1.48, 0.34);
+    leftWing.rotation.y = 0.46;
+    leftWing.castShadow = true;
+    leftWing.receiveShadow = true;
+    group.add(leftWing);
+
+    const rightWing = new THREE.Mesh(wingGeo, bodyMat);
+    rightWing.position.set(1.78, 1.48, 0.34);
+    rightWing.rotation.y = -0.46;
+    rightWing.castShadow = true;
+    rightWing.receiveShadow = true;
+    group.add(rightWing);
+
+    // Reinforced frosted bottom anchor
+    const baseCenter = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.34, 0.62), baseMat);
+    baseCenter.position.set(0, 0.17, 0);
+    group.add(baseCenter);
+
+    // Glowing cryo top crest + vertical ribs
+    const topCrest = new THREE.Mesh(new THREE.BoxGeometry(2.7, 0.14, 0.5), rimMat);
+    topCrest.position.set(0, 3.18, 0);
+    group.add(topCrest);
+
+    const ribGeo = new THREE.BoxGeometry(0.14, 3.22, 0.52);
+    const leftRib = new THREE.Mesh(ribGeo, rimMat);
+    leftRib.position.set(-1.26, 1.61, 0.04);
+    group.add(leftRib);
+    const rightRib = new THREE.Mesh(ribGeo, rimMat);
+    rightRib.position.set(1.26, 1.61, 0.04);
+    group.add(rightRib);
+
+    return group;
+  }
+
+  public deployGlooWall(
+    isRemote = false,
+    forced?: { id: string; x: number; y: number; z: number; rotY: number; teamId?: number },
+  ): boolean {
+    if (!isRemote && !forced) {
+      if (this.phase !== 'active' && this.phase !== 'waiting') return false;
+      if (this.activeVehicle || !this.player.alive) return false;
+      if (this.glooCooldown > 0 || this.glooWalls <= 0) return false;
+    }
+
+    const rotY = forced ? forced.rotY : this.camYaw;
+    const dist = 3.6;
+    const x = forced ? forced.x : this.player.x - Math.sin(rotY) * dist;
+    const z = forced ? forced.z : this.player.z - Math.cos(rotY) * dist;
+    const groundY = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.2, groundHeightAt(x, z));
+    const y = forced ? forced.y : Math.max(groundY, this.player.y - 0.15);
+    const teamId = forced?.teamId ?? 0;
+
+    const mesh = this.createGlooWallMesh();
+    mesh.position.set(x, y, z);
+    mesh.rotation.y = rotY;
+    mesh.scale.set(1, 0.08, 1);
+    mesh.updateMatrix();
+    this.scene.add(mesh);
+
+    const buildId = forced?.id ?? `gloo_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const maxHp = 600;
+    this.builds.push({
+      id: buildId,
+      type: 'wall',
+      material: 'metal',
+      edit: 'solid',
+      teamId,
+      x,
+      y,
+      z,
+      rotY,
+      cosNeg: Math.cos(-rotY),
+      sinNeg: Math.sin(-rotY),
+      cosPos: Math.cos(rotY),
+      sinPos: Math.sin(rotY),
+      hp: maxHp,
+      maxHp,
+      mesh,
+      isGlooWall: true,
+      glooSpawnAnim: 0.01,
+    });
+
+    this.spawnBurst(x, y + 1.5, z, '#38bdf8', 12);
+    this.spawnBurst(x, y + 0.6, z, '#e0f2fe', 8);
+
+    if (!isRemote && !forced) {
+      this.glooWalls = Math.max(0, this.glooWalls - 1);
+      this.glooCooldown = 0.35;
+      this.buildsPlaced++;
+      yosAudio.playBuild();
+      if (squadClient.getState().room) {
+        squadClient.sendBuild({
+          op: 'place',
+          id: buildId,
+          type: 'wall',
+          material: 'gloo',
+          edit: 'solid',
+          x,
+          y,
+          z,
+          rotY,
+          hp: maxHp,
+        });
+      }
+    }
+    return true;
+  }
+
   private cycleEditOnNearestBuild(): boolean {
     let best: PlacedBuild | null = null;
     let bestDist = 9.5;
     for (const b of this.builds) {
+      if (b.isGlooWall) continue;
       if (b.teamId !== 0 && !this.modeDef.isCreative && !this.modeDef.isTraining) continue;
       const d = Math.hypot(b.x - this.player.x, b.z - this.player.z);
       if (d < bestDist) {
@@ -5211,7 +5745,10 @@ export class BattleEngine {
   public dropFromBus() {
     if (this.phase !== 'bus') return;
     this.phase = 'gliding';
-    this.shuttleGroup.visible = false;
+    // Keep the airplane flying in the sky if bots are still onboard dropping
+    if (!this.botsBusActive) {
+      this.shuttleGroup.visible = false;
+    }
     this.player.rig.group.visible = true;
     this.player.gliding = true;
     this.player.grounded = false;
@@ -7681,6 +8218,9 @@ export class BattleEngine {
     if (e.code === 'Digit3') this.selectSlot(2);
     if (e.code === 'Digit4') this.selectSlot(3);
     if (e.code === 'Digit5') this.selectSlot(4);
+    if (e.code === 'Digit6' || e.code === 'KeyY') {
+      this.deployGlooWall();
+    }
     if (e.code === this.settings.keybinds.buildToggle || e.code === 'KeyB') {
       this.setBuildMode(!this.buildMode);
     }
@@ -8059,6 +8599,7 @@ export class BattleEngine {
         this.mats.wood += 120;
         this.mats.stone += 90;
         this.mats.metal += 60;
+        this.glooWalls = Math.min(this.maxGlooWalls, this.glooWalls + 3);
         this.player.shield = this.player.maxShield;
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 50);
         const isSniperLootMode =
@@ -8102,6 +8643,7 @@ export class BattleEngine {
           this.mats.stone += 40;
           this.mats.metal += 30;
         }
+        this.glooWalls = Math.min(this.maxGlooWalls, this.glooWalls + 2);
         this.player.shield = Math.min(this.player.maxShield, this.player.shield + 35);
         const isSniperChestMode =
           this.modeDef.id === 'sniper_battle' ||
@@ -8144,6 +8686,19 @@ export class BattleEngine {
     // Check nearby drivable vehicle
     for (const v of this.vehicles) {
       if (Math.hypot(v.x - this.player.x, v.z - this.player.z) < 4.8) {
+        if (v.driverActorId) {
+          const prevDriver = this.actors.find((a) => a.id === v.driverActorId);
+          if (prevDriver) {
+            prevDriver.drivingVehicle = null;
+            prevDriver.aiVehicleCooldown = 2.5;
+            prevDriver.x = v.x + Math.cos(v.yaw) * 2.4;
+            prevDriver.z = v.z - Math.sin(v.yaw) * 2.4;
+            prevDriver.y = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.3, groundHeightAt(prevDriver.x, prevDriver.z));
+            prevDriver.rig.group.position.set(prevDriver.x, prevDriver.y, prevDriver.z);
+            prevDriver.rig.group.visible = true;
+          }
+          v.driverActorId = null;
+        }
         this.activeVehicle = v;
         this.buildMode = false;
         this.editMode = false;
@@ -8577,8 +9132,14 @@ export class BattleEngine {
 
     if (hitBuildIndex >= 0 && def.category !== 'explosive') {
       const hitBuild = this.builds[hitBuildIndex];
-      const sparkColor = hitBuild.material === 'wood' ? '#d97706' : hitBuild.material === 'stone' ? '#cbd5e1' : '#22d3ee';
-      this.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, sparkColor, 7);
+      const sparkColor = hitBuild.isGlooWall
+        ? '#38bdf8'
+        : hitBuild.material === 'wood'
+          ? '#d97706'
+          : hitBuild.material === 'stone'
+            ? '#cbd5e1'
+            : '#22d3ee';
+      this.spawnBurst(hitPoint.x, hitPoint.y, hitPoint.z, sparkColor, hitBuild.isGlooWall ? 9 : 7);
       this.damageBuildAtIndex(hitBuildIndex, Math.round(def.damage * 0.85), true);
       yosAudio.playHit(false);
       if (item.ammoInMag === 0) this.startReload();
@@ -8694,6 +9255,7 @@ export class BattleEngine {
   }
 
   private isBuildGrounded(b: PlacedBuild): boolean {
+    if (b.isGlooWall) return true;
     const terrainY = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.5, groundHeightAt(b.x, b.z));
     return b.y <= terrainY + 0.85;
   }
@@ -8758,12 +9320,26 @@ export class BattleEngine {
     const b = this.builds[idx];
     if (!b) return;
     b.hp -= dmg;
+    if (b.isGlooWall && b.hp > 0) {
+      const ratio = Math.max(0.32, b.hp / b.maxHp);
+      b.mesh.traverse((child) => {
+        if (child instanceof THREE.Mesh && child.material instanceof THREE.MeshStandardMaterial && child.material.transparent) {
+          child.material.opacity = 0.45 + ratio * 0.43;
+        }
+      });
+    }
     if (b.hp <= 0) {
       const bx = b.x;
       const by = b.y;
       const bz = b.z;
       const wasColored = Boolean(b.isColored);
-      this.spawnBurst(bx, by + 1.5, bz, b.colorHex ?? (b.material === 'wood' ? '#b45309' : '#94a3b8'), 12);
+      this.spawnBurst(
+        bx,
+        by + 1.5,
+        bz,
+        b.isGlooWall ? '#bae6fd' : b.colorHex ?? (b.material === 'wood' ? '#b45309' : '#94a3b8'),
+        b.isGlooWall ? 18 : 12,
+      );
       this.scene.remove(b.mesh);
       this.builds.splice(idx, 1);
       if (fromPlayer && squadClient.getState().room) {
@@ -8818,9 +9394,9 @@ export class BattleEngine {
     const limit = maxT + 4.5;
     if (rdx * rdx + rdz * rdz > limit * limit) return null;
 
-    // Transform ray origin & direction into build's local space using cached trig
-    const cos = b.cosNeg;
-    const sin = b.sinNeg;
+    // Transform ray origin & direction into build's local space (exact inverse of Three.js rotation.y = b.rotY)
+    const cos = b.cosPos;
+    const sin = b.sinPos;
     const ox = -rdx;
     const oz = -rdz;
     const lox = ox * cos - oz * sin;
@@ -8832,6 +9408,46 @@ export class BattleEngine {
     const ldz = dir.x * sin + dir.z * cos;
 
     if (b.type === 'wall') {
+      if (b.isGlooWall) {
+        const minT = 0.04;
+        let bestT: number | null = null;
+        // Central shield slab (z = 0, width 2.75m, height 3.45m)
+        if (Math.abs(ldz) >= 0.0001) {
+          const t = -loz / ldz;
+          if (t >= minT && t <= maxT) {
+            const hx = lox + ldx * t;
+            const hy = loy + ldy * t;
+            if (Math.abs(hx) <= 1.48 && hy >= -0.6 && hy <= 3.55) {
+              bestT = t;
+            }
+          }
+        }
+        // Angled protective side wings matching createGlooWallMesh (leftWing/rightWing)
+        for (const side of [-1, 1] as const) {
+          const wx = side * 1.78;
+          const wz = 0.34;
+          const wingAngle = -side * 0.46; // left(-1): +0.46, right(+1): -0.46
+          const wc = Math.cos(wingAngle);
+          const ws = Math.sin(wingAngle);
+          const wox = lox - wx;
+          const woz = loz - wz;
+          const localOx = wox * wc - woz * ws;
+          const localOz = wox * ws + woz * wc;
+          const localDx = ldx * wc - ldz * ws;
+          const localDz = ldx * ws + ldz * wc;
+          if (Math.abs(localDz) >= 0.0001) {
+            const t = -localOz / localDz;
+            if (t >= minT && t <= maxT && (bestT === null || t < bestT)) {
+              const hx = localOx + localDx * t;
+              const hy = loy + ldy * t;
+              if (Math.abs(hx) <= 0.85 && hy >= -0.6 && hy <= 3.35) {
+                bestT = t;
+              }
+            }
+          }
+        }
+        return bestT;
+      }
       if (Math.abs(ldz) < 0.0001) return null;
       const t = -loz / ldz;
       if (t < 0.25 || t > maxT) return null;
@@ -8897,8 +9513,8 @@ export class BattleEngine {
       const rx = x - b.x;
       const rz = z - b.z;
       if (rx > 3.2 || rx < -3.2 || rz > 3.2 || rz < -3.2) continue;
-      const cos = b.cosNeg;
-      const sin = b.sinNeg;
+      const cos = b.cosPos;
+      const sin = b.sinPos;
       const lx = rx * cos - rz * sin;
       const lz = rx * sin + rz * cos;
 
@@ -8921,7 +9537,8 @@ export class BattleEngine {
           if (top <= currentY + stepUp && top > supportY) supportY = top;
         }
       } else if (b.type === 'wall') {
-        if (Math.abs(lx) <= 2.0 && Math.abs(lz) <= 0.48) {
+        const halfWallW = b.isGlooWall ? 2.35 : 2.0;
+        if (Math.abs(lx) <= halfWallW && Math.abs(lz) <= 0.48) {
           const top = b.edit === 'half' ? b.y + 1.55 : b.y + 3.4;
           if (top <= currentY + stepUp && top > supportY) supportY = top;
         }
@@ -8937,8 +9554,8 @@ export class BattleEngine {
       const rx = x - b.x;
       const rz = z - b.z;
       if (rx > 3.1 || rx < -3.1 || rz > 3.1 || rz < -3.1) continue;
-      const cos = b.cosNeg;
-      const sin = b.sinNeg;
+      const cos = b.cosPos;
+      const sin = b.sinPos;
       const lx = rx * cos - rz * sin;
       const lz = rx * sin + rz * cos;
       if (Math.abs(lx) > 2.08 || Math.abs(lz) > 2.08) continue;
@@ -8960,87 +9577,95 @@ export class BattleEngine {
     return ceilingY;
   }
 
-  private resolveSolidCollisions(actor: { x: number; y: number; z: number }, prevX: number, prevZ: number, actorRadius = 0.58) {
-    // Run 2 resolution passes so ramp + wall corners cannot push actors through each other
-    if (this.builds.length > 0) {
-      for (let pass = 0; pass < 2; pass++) {
-        for (const b of this.builds) {
-          const rx = actor.x - b.x;
-          const rz = actor.z - b.z;
-          if (rx > 3.4 || rx < -3.4 || rz > 3.4 || rz < -3.4) continue;
-          if (b.type === 'wall') {
-            const wallTop = b.edit === 'half' ? b.y + 1.52 : b.y + 3.35;
-            if (actor.y >= wallTop - 0.18 || actor.y + 1.75 <= b.y) continue;
+  private resolveBuildOnlyCollisions(actor: { x: number; y: number; z: number }, prevX: number, prevZ: number, actorRadius = 0.58) {
+    if (this.builds.length === 0) return;
+    const maxReach = 3.5 + actorRadius;
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of this.builds) {
+        const rx = actor.x - b.x;
+        const rz = actor.z - b.z;
+        if (rx > maxReach || rx < -maxReach || rz > maxReach || rz < -maxReach) continue;
+        if (b.type === 'wall') {
+          const wallTop = b.isGlooWall ? b.y + 3.45 : b.edit === 'half' ? b.y + 1.52 : b.y + 3.35;
+          const wallBottom = b.isGlooWall ? b.y - 0.55 : b.y;
+          if (actor.y >= wallTop - 0.18 || actor.y + 1.75 <= wallBottom) continue;
 
-            const cos = b.cosNeg;
-            const sin = b.sinNeg;
-            const lx = rx * cos - rz * sin;
-            const lz = rx * sin + rz * cos;
+          // Exact inverse of Three.js rotation.y = b.rotY
+          const cos = b.cosPos;
+          const sin = b.sinPos;
+          let lx = rx * cos - rz * sin;
+          let lz = rx * sin + rz * cos;
 
-            const halfW = 2.0 + actorRadius * 0.65;
-            const halfT = 0.18 + actorRadius;
-            if (Math.abs(lx) >= halfW || Math.abs(lz) >= halfT) continue;
+          const halfW = (b.isGlooWall ? 2.48 : 2.0) + actorRadius * 0.65;
+          const minLz = -(b.isGlooWall ? 0.34 : 0.18) - actorRadius;
+          const maxLz = (b.isGlooWall ? (Math.abs(lx) > 1.2 ? 0.72 : 0.34) : 0.18) + actorRadius;
+          if (Math.abs(lx) >= halfW || lz <= minLz || lz >= maxLz) continue;
 
-            // Allow walking through edited doorway & arch openings
-            if (b.edit === 'door' && Math.abs(lx) < 0.62 && actor.y < b.y + 2.2) continue;
-            if (b.edit === 'arch' && Math.abs(lx) < 1.06 && actor.y < b.y + 2.45) continue;
+          // Allow walking through edited doorway & arch openings
+          if (b.edit === 'door' && Math.abs(lx) < 0.62 && actor.y < b.y + 2.2) continue;
+          if (b.edit === 'arch' && Math.abs(lx) < 1.06 && actor.y < b.y + 2.45) continue;
 
-            const prx = prevX - b.x;
-            const prz = prevZ - b.z;
-            const plz = prx * sin + prz * cos;
-            const pushSide = plz >= 0 ? 1 : -1;
-            const newLz = pushSide * halfT;
-
-            const invCos = b.cosPos;
-            const invSin = b.sinPos;
-            actor.x = b.x + lx * invCos - newLz * invSin;
-            actor.z = b.z + lx * invSin + newLz * invCos;
-          } else if (b.type === 'ramp') {
-            const cos = b.cosNeg;
-            const sin = b.sinNeg;
-            let lx = rx * cos - rz * sin;
-            let lz = rx * sin + rz * cos;
-
-            const halfW = 2.0 + actorRadius * 0.75;
-            const halfL = 2.0 + actorRadius * 0.75;
-            if (Math.abs(lx) >= halfW || Math.abs(lz) >= halfL) continue;
-
-            const frac = THREE.MathUtils.clamp((lz + 2.0) / 4.0, 0, 1);
-            const rampTop = b.y + frac * 3.4 + 0.14;
-            const rampBottom = rampTop - 0.34;
-
-            // Allow walking/climbing on top OR walking freely under high overhang where headroom >= 1.72m
-            if (actor.y >= rampTop - 0.78 || actor.y + 1.72 <= rampBottom) continue;
-
-            const prx = prevX - b.x;
-            const prz = prevZ - b.z;
-            const plx = prx * cos - prz * sin;
-            const plz = prx * sin + prz * cos;
-
-            if (Math.abs(plx) >= halfW - 0.18) {
-              lx = (plx >= 0 ? 1 : -1) * halfW;
-            } else if (plz >= halfL - 0.18) {
-              lz = halfL;
-            } else if (plz <= -halfL + 0.18) {
-              lz = -halfL;
-            } else {
-              // Actor walked from under the high overhang into the sloped underside: slide along safeLz
-              const safeLz = ((actor.y + 1.92 - b.y) / 3.4) * 4.0 - 2.0;
-              if (safeLz <= halfL) {
-                lz = Math.max(lz, Math.min(halfL, safeLz));
-              } else {
-                lx = (plx >= 0 ? 1 : -1) * halfW;
-              }
-            }
-
-            const invCos = b.cosPos;
-            const invSin = b.sinPos;
-            actor.x = b.x + lx * invCos - lz * invSin;
-            actor.z = b.z + lx * invSin + lz * invCos;
+          const prx = prevX - b.x;
+          const prz = prevZ - b.z;
+          const plx = prx * cos - prz * sin;
+          const plz = prx * sin + prz * cos;
+          if (b.isGlooWall && Math.abs(plx) >= halfW - 0.18) {
+            lx = (plx >= 0 ? 1 : -1) * halfW;
+          } else {
+            lz = plz >= 0 ? maxLz : minLz;
           }
+
+          // Exact forward Three.js rotation.y = b.rotY
+          actor.x = b.x + lx * cos + lz * sin;
+          actor.z = b.z - lx * sin + lz * cos;
+        } else if (b.type === 'ramp') {
+          const cos = b.cosPos;
+          const sin = b.sinPos;
+          let lx = rx * cos - rz * sin;
+          let lz = rx * sin + rz * cos;
+
+          const halfW = 2.0 + actorRadius * 0.75;
+          const halfL = 2.0 + actorRadius * 0.75;
+          if (Math.abs(lx) >= halfW || Math.abs(lz) >= halfL) continue;
+
+          const frac = THREE.MathUtils.clamp((lz + 2.0) / 4.0, 0, 1);
+          const rampTop = b.y + frac * 3.4 + 0.14;
+          const rampBottom = rampTop - 0.34;
+
+          // Allow walking/climbing on top OR walking freely under high overhang where headroom >= 1.72m
+          if (actor.y >= rampTop - 0.78 || actor.y + 1.72 <= rampBottom) continue;
+
+          const prx = prevX - b.x;
+          const prz = prevZ - b.z;
+          const plx = prx * cos - prz * sin;
+          const plz = prx * sin + prz * cos;
+
+          if (Math.abs(plx) >= halfW - 0.18) {
+            lx = (plx >= 0 ? 1 : -1) * halfW;
+          } else if (plz >= halfL - 0.18) {
+            lz = halfL;
+          } else if (plz <= -halfL + 0.18) {
+            lz = -halfL;
+          } else {
+            // Actor walked from under the high overhang into the sloped underside: slide along safeLz
+            const safeLz = ((actor.y + 1.92 - b.y) / 3.4) * 4.0 - 2.0;
+            if (safeLz <= halfL) {
+              lz = Math.max(lz, Math.min(halfL, safeLz));
+            } else {
+              lx = (plx >= 0 ? 1 : -1) * halfW;
+            }
+          }
+
+          actor.x = b.x + lx * cos + lz * sin;
+          actor.z = b.z - lx * sin + lz * cos;
         }
       }
     }
+  }
+
+  private resolveSolidCollisions(actor: { id?: string; x: number; y: number; z: number }, prevX: number, prevZ: number, actorRadius = 0.58) {
+    // Run 2 resolution passes so ramp + wall corners cannot push actors through each other
+    this.resolveBuildOnlyCollisions(actor, prevX, prevZ, actorRadius);
 
     // 2. Harvest nodes (tree trunks, boulders, metal crates) with fast AABB reject
     const nodeLimit = 1.85 + actorRadius;
@@ -9082,7 +9707,9 @@ export class BattleEngine {
 
     // 4. Parked vehicles
     for (const v of this.vehicles) {
+      if (v === actor) continue;
       if (this.activeVehicle === v && actor === this.player) continue;
+      if (v.driverActorId && actor.id === v.driverActorId) continue;
       const minDist = v.radius + actorRadius;
       const dx = actor.x - v.x;
       const dz = actor.z - v.z;
@@ -9125,8 +9752,8 @@ export class BattleEngine {
       const rx = this.player.x - b.x;
       const rz = this.player.z - b.z;
       if (rx > 3.4 || rx < -3.4 || rz > 3.4 || rz < -3.4) continue;
-      const cos = b.cosNeg;
-      const sin = b.sinNeg;
+      const cos = b.cosPos;
+      const sin = b.sinPos;
       const lx = rx * cos - rz * sin;
       const lz = rx * sin + rz * cos;
 
@@ -9816,6 +10443,10 @@ export class BattleEngine {
       }
       return;
     }
+    if (target.inBus) return;
+    if (target.isBot && attacker.isBot && (target.gliding || (target.landedGraceTimer ?? 0) > 0)) {
+      return;
+    }
     let remaining = amount;
     const hitShield = target.shield > 0;
     if (target.shield > 0) {
@@ -9831,6 +10462,31 @@ export class BattleEngine {
       target.aiTimer = 0;
       target.emote = null;
       target.emoteTimer = 0;
+      // Defensive Free Fire-style bot Gloo Wall when low HP
+      if (
+        target.hp > 0 &&
+        target.hp < target.maxHp * 0.58 &&
+        !target.gliding &&
+        !this.modeDef.isTraining &&
+        this.builds.length < 480
+      ) {
+        const lastCd = this.botGlooCooldowns.get(target.id) ?? 0;
+        if (this.elapsed >= lastCd) {
+          this.botGlooCooldowns.set(target.id, this.elapsed + 16);
+          const toAttackerYaw = Math.atan2(target.x - attacker.x, target.z - attacker.z);
+          const gx = target.x - Math.sin(toAttackerYaw) * 2.8;
+          const gz = target.z - Math.cos(toAttackerYaw) * 2.8;
+          const gy = Math.max(WATER_LEVEL + 0.2, groundHeightAt(gx, gz));
+          this.deployGlooWall(true, {
+            id: `botgloo_${target.id}_${Math.round(this.elapsed * 10)}`,
+            x: gx,
+            y: Math.max(gy, target.y - 0.1),
+            z: gz,
+            rotY: toAttackerYaw,
+            teamId: target.teamId,
+          });
+        }
+      }
     }
     if (attacker.isBot && amount > 0 && (target.shield <= 0 || target.hp + target.shield < 68)) {
       attacker.aiAggroTimer = 3.2;
@@ -9868,21 +10524,41 @@ export class BattleEngine {
       const hasStandingTeammate = this.actors.some(
         (a) => a.id !== target.id && a.teamId === target.teamId && a.alive && !a.downed,
       );
+      const hasAliveReviverOnTeam = Boolean(
+        this.rebootBeaconRing &&
+          this.actors.some(
+            (a) => a.id !== target.id && a.teamId === target.teamId && a.alive && a.squadRole === 'revive',
+          ),
+      );
       if (
-        this.modeDef.teamSize > 1 &&
+        (this.modeDef.teamSize > 1 || target.isOwnerEliteSquad || (target.isPlayer && hasStandingTeammate)) &&
         !this.modeDef.isTDM &&
         !target.downed &&
-        target.teamId === 0 &&
-        hasStandingTeammate
+        hasStandingTeammate &&
+        !hasAliveReviverOnTeam
       ) {
         target.downed = true;
-        target.hp = 35;
+        target.hp = target.isOwnerEliteSquad ? 75 : 45;
+        if (target.drivingVehicle) {
+          target.drivingVehicle.driverActorId = null;
+          target.drivingVehicle.speed = 0;
+          target.drivingVehicle = null;
+        }
         return;
       }
       target.alive = false;
       target.downed = false;
       target.hp = 0;
       target.rig.group.visible = false;
+      if (target.isPlayer && this.activeVehicle) {
+        this.activeVehicle.speed = 0;
+        this.activeVehicle = null;
+      }
+      if (target.drivingVehicle) {
+        target.drivingVehicle.driverActorId = null;
+        target.drivingVehicle.speed = 0;
+        target.drivingVehicle = null;
+      }
       this.spawnBurst(target.x, target.y + 1.2, target.z, '#ec4899', 18);
 
       this.killFeed.unshift({
@@ -9897,6 +10573,7 @@ export class BattleEngine {
 
       if (attacker.isPlayer) {
         this.eliminations++;
+        this.glooWalls = Math.min(this.maxGlooWalls, this.glooWalls + 1);
         yosAudio.playElim();
         if (squadClient.getState().room) {
           squadClient.sendKillfeed(attacker.name, target.name, weaponLabel, headshot);
@@ -10009,9 +10686,14 @@ export class BattleEngine {
         else this.tdmScoreRed++;
         target.respawnTimer = this.modeDef.id === 'gun_game' ? 1.8 : 2.8;
       } else if (this.phase === 'spectating' && this.spectatingActor?.id === target.id) {
-        const nextAlive = attacker.isBot && attacker.alive && attacker.id !== target.id
-          ? attacker
-          : this.actors.find((a) => !a.isPlayer && a.alive && a.id !== target.id) ?? null;
+        const nextTeamMate = this.actors.find(
+          (a) => !a.isPlayer && a.teamId === 0 && a.alive && a.id !== target.id,
+        );
+        const nextAlive =
+          nextTeamMate ??
+          (attacker.isBot && attacker.alive && attacker.id !== target.id
+            ? attacker
+            : this.actors.find((a) => !a.isPlayer && a.alive && a.id !== target.id) ?? null);
         if (nextAlive) {
           this.spectatingActor = nextAlive;
           this.camYaw = nextAlive.yaw + Math.PI;
@@ -10024,15 +10706,47 @@ export class BattleEngine {
         target.respawnTimer = 2.2;
       }
       if (target.isPlayer && !this.modeDef.isTDM) {
+        const aliveReviver =
+          this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive && a.squadRole === 'revive') ??
+          this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive);
+        if (aliveReviver && this.rebootBeaconRing) {
+          this.simoRebootTimer = 0;
+          this.phase = 'spectating';
+          this.spectatingActor = aliveReviver;
+          this.camYaw = aliveReviver.yaw + Math.PI;
+          this.camPitch = 0.34;
+          this.shakeAmp = 0;
+          this.camReady = false;
+          this.killFeed.unshift({
+            id: `kf_rev_go_${Date.now()}`,
+            killer: aliveReviver.name,
+            victim: this.save.settings.language === 'ar' ? 'متجه لآلة الإنعاش!' : 'Heading to Revival Machine!',
+            weapon: 'REVIVE',
+            headshot: false,
+            at: this.elapsed,
+          });
+          this.killFeed = this.killFeed.slice(0, 5);
+        } else {
+          this.triggerMatchEnd(false);
+        }
+      } else if (
+        !this.resultSent &&
+        !this.modeDef.isTDM &&
+        !this.modeDef.isCreative &&
+        !this.modeDef.isTraining &&
+        target.teamId === 0 &&
+        !this.player.alive &&
+        !this.actors.some((a) => a.teamId === 0 && a.alive)
+      ) {
         this.triggerMatchEnd(false);
       } else if (
         !this.resultSent &&
         !this.modeDef.isTDM &&
         !this.modeDef.isCreative &&
         !this.modeDef.isTraining &&
-        (this.phase === 'active' || this.phase === 'gliding') &&
+        (this.phase === 'active' || this.phase === 'gliding' || this.phase === 'spectating') &&
         target.teamId !== 0 &&
-        this.player.alive &&
+        (this.player.alive || this.actors.some((a) => !a.isPlayer && a.teamId === 0 && a.alive)) &&
         this.actors.some((a) => a.teamId !== 0)
       ) {
         const aliveEnemiesNow = this.actors.filter((a) => a.alive && a.teamId !== 0).length;
@@ -10340,9 +11054,9 @@ export class BattleEngine {
     this.avgFrameMs = this.avgFrameMs * 0.92 + frameMs * 0.08;
     this.adaptiveCheckAccum += dt;
     const highFpsMode = capFps === 0 || capFps >= 120;
-    const dropThresholdMs = highFpsMode ? 7.5 : 21;
-    const boostThresholdMs = highFpsMode ? 4.8 : 14.5;
-    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 1.0) {
+    const dropThresholdMs = highFpsMode ? 12.5 : 21;
+    const boostThresholdMs = highFpsMode ? 6.2 : 14;
+    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 2.5) {
       this.adaptiveCheckAccum = 0;
       let nextMult = this.adaptiveResMult;
       if (this.avgFrameMs > dropThresholdMs && this.adaptiveResMult > 0.72) {
@@ -10394,12 +11108,14 @@ export class BattleEngine {
     this.frameCounter++;
     this.updateCamera(dt);
     this.updateEffects(dt);
+    this.shadowUpdateAccum += dt;
     if (this.sunLight.castShadow) {
       const movedShadow =
         Math.abs(this.player.x - this.lastShadowRenderX) > 0.65 ||
         Math.abs(this.player.z - this.lastShadowRenderZ) > 0.65;
-      const shadowCadence = this.avgFrameMs > 9 ? 12 : 7;
-      if (this.frameCounter % shadowCadence === 0 && (movedShadow || this.frameCounter % 24 === 0)) {
+      const shadowIntervalSec = this.avgFrameMs > 11 ? 0.22 : 0.14;
+      if (this.shadowUpdateAccum >= shadowIntervalSec && (movedShadow || this.shadowUpdateAccum >= 0.45)) {
+        this.shadowUpdateAccum = 0;
         this.lastShadowRenderX = this.player.x;
         this.lastShadowRenderZ = this.player.z;
         this.renderer.shadowMap.needsUpdate = true;
@@ -10520,7 +11236,20 @@ export class BattleEngine {
           this.player.alive = false;
           this.player.downed = false;
           this.player.rig.group.visible = false;
-          this.triggerMatchEnd(false);
+          const aliveReviver =
+            this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive && a.squadRole === 'revive') ??
+            this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive);
+          if (aliveReviver && this.rebootBeaconRing) {
+            this.simoRebootTimer = 0;
+            this.phase = 'spectating';
+            this.spectatingActor = aliveReviver;
+            this.camYaw = aliveReviver.yaw + Math.PI;
+            this.camPitch = 0.34;
+            this.shakeAmp = 0;
+            this.camReady = false;
+          } else {
+            this.triggerMatchEnd(false);
+          }
         }
       }
     }
@@ -10617,6 +11346,8 @@ export class BattleEngine {
       this.busProgress += dt * 0.036;
       for (const r of this.shuttleRotors) r.rotation.y += dt * 22;
       this.updateShuttlePosition();
+      // Let bots jump out of the airplane and parachute down live while player is onboard!
+      this.updateBots(dt);
       this.acSampleAccum += dt;
       if (this.acSampleAccum >= 0.7 && this.callbacks.onAntiCheatSample) {
         this.acSampleAccum = 0;
@@ -10649,6 +11380,31 @@ export class BattleEngine {
         this.dropFromBus();
       }
       return;
+    }
+
+    // Keep airplane flying across the sky after the player jumps (or during tournament spectate) until all bots drop
+    if (this.botsBusActive) {
+      this.busProgress += dt * 0.036;
+      for (const r of this.shuttleRotors) r.rotation.y += dt * 22;
+      this.updateShuttlePosition();
+      const anyStillInBus = this.actors.some((a) => a.isBot && a.alive && a.inBus);
+      if (this.busProgress >= 0.98 || !anyStillInBus) {
+        for (const a of this.actors) {
+          if (a.isBot && a.alive && a.inBus) {
+            a.inBus = false;
+            a.gliding = true;
+            a.grounded = false;
+            a.x = this.shuttleGroup.position.x + (Math.random() - 0.5) * 8;
+            a.y = this.shuttleGroup.position.y - 2;
+            a.z = this.shuttleGroup.position.z + (Math.random() - 0.5) * 8;
+            a.vy = -6.5;
+            a.rig.group.position.set(a.x, a.y, a.z);
+            a.rig.group.visible = true;
+          }
+        }
+        this.botsBusActive = false;
+        this.shuttleGroup.visible = false;
+      }
     }
 
     // Player movement (Vehicle driving OR On-Foot / Swim / Slide / Crouch / Prone)
@@ -10832,6 +11588,7 @@ export class BattleEngine {
       // Solid collisions with waiting arena props or ground island builds/obstacles
       if (isWaiting) {
         this.resolveWaitingCollisions(this.player, prevX, prevZ, 0.58);
+        this.resolveBuildOnlyCollisions(this.player, prevX, prevZ, 0.58);
       } else if (!(devAllowed && this.devConfig.noClip)) {
         this.resolveSolidCollisions(this.player, prevX, prevZ, 0.58);
       }
@@ -11184,18 +11941,18 @@ export class BattleEngine {
         }
       }
       if (this.stormShrinking) {
-        const stormShrinkRate = isTurboStorm ? 13.6 : 6.8;
+        const stormShrinkRate = isTurboStorm ? 10.5 : 5.2;
         this.stormRadius = Math.max(this.nextStormRadius, this.stormRadius - dt * stormShrinkRate);
       }
       this.updateStormVisuals();
 
-      // Storm damage tick
+      // Storm damage tick (fairer early phases so bots rotate in instead of dying quickly)
       this.stormDmgAccum += dt;
-      if (this.stormDmgAccum >= 1.0) {
+      if (this.stormDmgAccum >= 1.2) {
         this.stormDmgAccum = 0;
-        const dmg = 2 + this.stormPhase * 2;
+        const dmg = Math.round(1 + this.stormPhase * 1.5);
         for (const a of this.actors) {
-          if (!a.alive) continue;
+          if (!a.alive || a.inBus || a.gliding) continue;
           const dist = Math.hypot(a.x - this.stormCenterX, a.z - this.stormCenterZ);
           if (dist > this.stormRadius) {
             this.applyDamage(a, dmg, false, a, 'Storm');
@@ -11589,6 +12346,178 @@ export class BattleEngine {
     return false;
   }
 
+  private smashBlockingStructuresAround(
+    bot: Actor,
+    cx: number,
+    cy: number,
+    cz: number,
+    reach: number,
+    stepDt: number,
+    forceAll = false,
+  ): boolean {
+    let hitAny = false;
+    const playFx = bot.fireCooldown <= 0;
+
+    // 1. Smash blocking placed builds (walls, ramps, gloo walls, overhead roofs/floors)
+    for (let pass = 0; pass < 3; pass++) {
+      let bestIdx = -1;
+      let bestDistSq = reach * reach;
+      for (let i = 0; i < this.builds.length; i++) {
+        const b = this.builds[i];
+        if (b.y > cy + 4.4 || b.y + 3.8 < cy - 1.2) continue;
+        if (b.type === 'floor' && !forceAll && b.y < cy + 0.35) continue;
+        const dSq = (b.x - cx) * (b.x - cx) + (b.z - cz) * (b.z - cz);
+        if (dSq <= bestDistSq) {
+          bestDistSq = dSq;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx < 0) break;
+      hitAny = true;
+      const targetBuild = this.builds[bestIdx];
+      const dmg = Math.max(95, Math.round(980 * stepDt));
+      if (playFx && targetBuild) {
+        this.spawnBurst(
+          targetBuild.x,
+          targetBuild.y + 1.3,
+          targetBuild.z,
+          targetBuild.isGlooWall ? '#bae6fd' : targetBuild.material === 'wood' ? '#d97706' : '#cbd5e1',
+          6,
+        );
+      }
+      this.damageBuildAtIndex(bestIdx, dmg, false);
+    }
+
+    // 2. Smash blocking trees, boulders & metal crates
+    for (let i = this.harvestNodes.length - 1; i >= 0; i--) {
+      const node = this.harvestNodes[i];
+      if (cy > node.y + 3.4) continue;
+      const nodeRadius = node.material === 'wood' ? 0.68 : node.material === 'stone' ? 1.55 : 1.75;
+      const maxR = reach + nodeRadius;
+      const dSq = (node.x - cx) * (node.x - cx) + (node.z - cz) * (node.z - cz);
+      if (dSq <= maxR * maxR) {
+        hitAny = true;
+        node.hp -= Math.max(55, Math.round(580 * stepDt));
+        if (node.hp <= 0) {
+          this.spawnBurst(node.x, node.y + 1.8, node.z, node.material === 'wood' ? '#b45309' : '#94a3b8', 10);
+          this.scene.remove(node.mesh);
+          this.harvestNodes.splice(i, 1);
+        } else if (playFx) {
+          this.spawnBurst(node.x, node.y + 1.5, node.z, node.material === 'wood' ? '#b45309' : '#94a3b8', 5);
+        }
+      }
+    }
+
+    if (hitAny) {
+      bot.recoilKick = 0.85;
+      if (playFx) {
+        bot.fireCooldown = 0.22;
+        if (
+          this.spectatingActor === bot ||
+          Math.hypot(cx - this.player.x, cz - this.player.z) < 42
+        ) {
+          yosAudio.playHit(false);
+        }
+      }
+    }
+    return hitAny;
+  }
+
+  private steerAroundSolidObstacles(
+    x: number,
+    y: number,
+    z: number,
+    goalX: number,
+    goalZ: number,
+    radius: number,
+    sideSign: number,
+  ): { tx: number; tz: number; blocked: boolean } {
+    const dx = goalX - x;
+    const dz = goalZ - z;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1.5 || this.solidObstacles.length === 0) {
+      return { tx: goalX, tz: goalZ, blocked: false };
+    }
+    const ux = dx / dist;
+    const uz = dz / dist;
+    const lookAhead = Math.min(dist, 15.0);
+    let nearestObs: { x: number; z: number; hw: number; hd: number; topY: number } | null = null;
+    let bestRayStep = Infinity;
+
+    for (const obs of this.solidObstacles) {
+      if (y >= obs.topY - 0.2) continue;
+      const ehw = obs.hw + radius + 1.5;
+      const ehd = obs.hd + radius + 1.5;
+      for (let s = 1; s <= 6; s++) {
+        const t = (lookAhead * s) / 6;
+        const px = x + ux * t;
+        const pz = z + uz * t;
+        if (Math.abs(px - obs.x) < ehw && Math.abs(pz - obs.z) < ehd) {
+          if (t < bestRayStep) {
+            bestRayStep = t;
+            nearestObs = obs;
+          }
+          break;
+        }
+      }
+    }
+
+    if (!nearestObs) {
+      return { tx: goalX, tz: goalZ, blocked: false };
+    }
+
+    const margin = radius + 2.5;
+    const ox = nearestObs.hw + margin;
+    const oz = nearestObs.hd + margin;
+    const corners: Array<[number, number]> = [
+      [nearestObs.x - ox, nearestObs.z - oz],
+      [nearestObs.x + ox, nearestObs.z - oz],
+      [nearestObs.x - ox, nearestObs.z + oz],
+      [nearestObs.x + ox, nearestObs.z + oz],
+    ];
+
+    let bestCorner: [number, number] | null = null;
+    let bestScore = Infinity;
+    for (const [cx, cz] of corners) {
+      // Skip paths whose midpoint still cuts directly through nearestObs
+      const mx = (x + cx) * 0.5;
+      const mz = (z + cz) * 0.5;
+      const cutsObs =
+        Math.abs(mx - nearestObs.x) < nearestObs.hw + radius * 0.7 &&
+        Math.abs(mz - nearestObs.z) < nearestObs.hd + radius * 0.7;
+      if (cutsObs) continue;
+
+      let insideOther = false;
+      for (const other of this.solidObstacles) {
+        if (other === nearestObs || y >= other.topY - 0.2) continue;
+        if (Math.abs(cx - other.x) < other.hw + radius && Math.abs(cz - other.z) < other.hd + radius) {
+          insideOther = true;
+          break;
+        }
+      }
+      const tieBias = (sideSign >= 0 ? 1 : -1) * ((cx - nearestObs.x) * -uz + (cz - nearestObs.z) * ux) > 0 ? -0.6 : 0;
+      const score =
+        Math.hypot(cx - x, cz - z) +
+        Math.hypot(goalX - cx, goalZ - cz) * 0.85 +
+        (insideOther ? 28 : 0) +
+        tieBias;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCorner = [cx, cz];
+      }
+    }
+
+    if (bestCorner) {
+      return { tx: bestCorner[0], tz: bestCorner[1], blocked: true };
+    }
+    const sign = sideSign >= 0 ? 1 : -1;
+    return {
+      tx: x + (-uz * sign) * 9,
+      tz: z + (ux * sign) * 9,
+      blocked: true,
+    };
+  }
+
   private updateBots(dt: number) {
     let botIdx = 0;
     for (const bot of this.actors) {
@@ -11624,8 +12553,86 @@ export class BattleEngine {
 
       if (bot.downed) continue;
       if (this.tournamentCelebrationActive && bot === this.tournamentChampionActor) continue;
+      if ((bot.landedGraceTimer ?? 0) > 0) {
+        bot.landedGraceTimer = Math.max(0, (bot.landedGraceTimer ?? 0) - dt);
+      }
+
+      // Airplane drop: bot waits inside the dropship until its staggered jump point
+      if (bot.inBus) {
+        const dropAt = bot.busDropProgress ?? 0.4;
+        if (this.busProgress >= dropAt) {
+          bot.inBus = false;
+          bot.gliding = true;
+          bot.grounded = false;
+          bot.x = this.shuttleGroup.position.x + (Math.random() - 0.5) * 6;
+          bot.y = this.shuttleGroup.position.y - 2.2;
+          bot.z = this.shuttleGroup.position.z + (Math.random() - 0.5) * 6;
+          bot.vy = -7.2;
+          bot.rig.group.position.set(bot.x, bot.y, bot.z);
+          bot.rig.group.visible = true;
+          if (this.phase === 'spectating' && !this.spectatingActor) {
+            this.spectatingActor = bot;
+            this.camYaw = bot.yaw + Math.PI;
+            this.camPitch = 0.34;
+          }
+        }
+        continue;
+      }
+
+      // Parachuting / Gliding down from the airplane toward assigned island spot
+      if (bot.gliding) {
+        const tx = bot.dropTargetX ?? bot.x;
+        const tz = bot.dropTargetZ ?? bot.z;
+        const gdx = tx - bot.x;
+        const gdz = tz - bot.z;
+        const gDist = Math.hypot(gdx, gdz);
+        const glideSpeed = bot.isOwnerEliteSquad ? 28 : 20;
+        if (gDist > 1.5) {
+          bot.vx = (gdx / gDist) * glideSpeed;
+          bot.vz = (gdz / gDist) * glideSpeed;
+          bot.x += bot.vx * dt;
+          bot.z += bot.vz * dt;
+          bot.yaw = Math.atan2(bot.vx, bot.vz);
+        } else {
+          bot.vx = 0;
+          bot.vz = 0;
+        }
+        const maxR = Math.max(36, this.mapRadius - 20);
+        const rNow = Math.hypot(bot.x, bot.z);
+        if (rNow > maxR) {
+          bot.x = (bot.x / rNow) * maxR;
+          bot.z = (bot.z / rNow) * maxR;
+        }
+        bot.vy = Math.max(-11.5, bot.vy - 3.6 * dt);
+        bot.y += bot.vy * dt;
+        const groundY = this.modeDef.isTraining
+          ? 0
+          : Math.max(WATER_LEVEL + 0.3, groundHeightAt(bot.x, bot.z));
+        if (bot.y <= groundY) {
+          bot.y = groundY;
+          bot.vy = 0;
+          bot.gliding = false;
+          bot.grounded = true;
+          bot.landedGraceTimer = this.isTournamentMatch ? 4.5 : 3.5;
+          bot.fireCooldown = 1.6 + Math.random() * 1.4;
+        }
+        bot.rig.group.position.set(bot.x, bot.y, bot.z);
+        bot.rig.group.rotation.y = bot.yaw;
+        animateHeroRig(bot.rig, this.elapsed + botIdx * 0.3, {
+          speed: gDist > 1.5 ? 10 : 0,
+          grounded: false,
+          gliding: true,
+          stance: 'stand',
+          inMatch: true,
+        });
+        continue;
+      }
 
       if (this.phase === 'waiting') {
+        if (bot.drivingVehicle) {
+          bot.drivingVehicle.driverActorId = null;
+          bot.drivingVehicle = null;
+        }
         if (!bot.rig.group.visible) continue;
         bot.aiTimer -= dt;
         if (bot.aiTimer <= 0) {
@@ -11694,11 +12701,12 @@ export class BattleEngine {
       const isTourneyPro = this.isTournamentMatch;
       const skill = bot.aiSkill ?? (isTourneyPro ? 0.96 : 0.68);
       const playstyle = bot.aiPlaystyle ?? 'tactician';
-      const isHumanPro = isTourneyPro || skill >= 0.7;
+      const isEliteAlly = Boolean(bot.isOwnerEliteSquad);
+      const isHumanPro = isTourneyPro || skill >= 0.7 || isEliteAlly;
       const isMidHuman = isHumanPro || skill >= 0.54;
 
-      const isVeryFarBot = !isTourneyPro && distPlayerSq > 165 * 165;
-      const isFarBot = !isTourneyPro && distPlayerSq > 88 * 88;
+      const isVeryFarBot = !isTourneyPro && !isEliteAlly && distPlayerSq > 165 * 165;
+      const isFarBot = !isTourneyPro && !isEliteAlly && distPlayerSq > 88 * 88;
       if (isVeryFarBot) {
         if ((botIdx + this.frameCounter) % 3 !== 0) continue;
       } else if (isFarBot && ((botIdx + this.frameCounter) & 1) !== 0) {
@@ -11711,12 +12719,14 @@ export class BattleEngine {
       if ((bot.aiHealCooldown ?? 0) > 0) bot.aiHealCooldown = Math.max(0, (bot.aiHealCooldown ?? 0) - stepDt);
       if ((bot.aiAggroTimer ?? 0) > 0) bot.aiAggroTimer = Math.max(0, (bot.aiAggroTimer ?? 0) - stepDt);
 
-      // Human-like target selection: scan wider at higher rank & prioritize weak/third-party targets
+      // Human-like target selection: skip anyone still inside airplane or gliding down
       let enemy: Actor | null = null;
-      const scanRange = isTourneyPro ? 125 : 72 + skill * 38;
+      const scanRange = isEliteAlly ? 125 : isTourneyPro ? 82 : 66 + skill * 26;
       let bestScoreSq = scanRange * scanRange;
       for (const other of this.actors) {
         if (!other.alive || other.teamId === bot.teamId) continue;
+        if (other.inBus || other.gliding) continue;
+        if ((other.landedGraceTimer ?? 0) > 0 && other.isBot) continue;
         if (other.isPlayer && (this.phase === 'bus' || this.phase === 'gliding' || this.isTournamentSpectate)) continue;
         const edx = other.x - bot.x;
         const edz = other.z - bot.z;
@@ -11729,6 +12739,8 @@ export class BattleEngine {
       }
       const enemyDist = enemy ? Math.hypot(enemy.x - bot.x, enemy.z - bot.z) : scanRange;
 
+      const isPureReviveRole = bot.squadRole === 'revive';
+
       // Cancel celebration emote immediately when an opponent enters range
       if (bot.emote && enemy && enemyDist < 26) {
         bot.emote = null;
@@ -11736,7 +12748,7 @@ export class BattleEngine {
       }
 
       // Dynamic human weapon swapping: shotgun/SMG close, primary rifle/sniper at range
-      if (bot.aiCloseWeaponId && bot.aiPrimaryWeaponId && enemy && !isFarBot) {
+      if (!isPureReviveRole && bot.aiCloseWeaponId && bot.aiPrimaryWeaponId && enemy && !isFarBot) {
         const wantWeaponId =
           enemyDist < 13.0 ? bot.aiCloseWeaponId : enemyDist > 17.5 ? bot.aiPrimaryWeaponId : bot.weaponId;
         if (wantWeaponId !== bot.weaponId && WEAPON_MAP[wantWeaponId]) {
@@ -11745,7 +12757,7 @@ export class BattleEngine {
       }
 
       // Real Chest & Landed Supply Drop Looting when not in immediate close fight
-      if (!this.modeDef.isTraining && !isFarBot && (!enemy || enemyDist > 22)) {
+      if (!isPureReviveRole && !this.modeDef.isTraining && !isFarBot && (!enemy || enemyDist > 22)) {
         for (const ad of this.airdrops) {
           if (ad.opened || !ad.landed) continue;
           const adSq = (ad.x - bot.x) * (ad.x - bot.x) + (ad.z - bot.z) * (ad.z - bot.z);
@@ -11793,8 +12805,23 @@ export class BattleEngine {
 
       // Allied Duo/Squad Teammate Revive Check
       let downedMate: Actor | null = null;
-      if (this.modeDef.teamSize > 1 && !this.modeDef.isTDM && (!enemy || enemyDist > 9.5)) {
-        let bestMateSq = 34 * 34;
+      const hasAliveReviveRole = this.actors.some(
+        (mate) => mate.teamId === bot.teamId && mate.alive && mate.squadRole === 'revive',
+      );
+      const isReviveSpecialist =
+        bot.squadRole === 'revive' || (isEliteAlly && !hasAliveReviveRole && !this.player.alive);
+      const deadSquadMates =
+        isReviveSpecialist && this.rebootBeaconRing
+          ? this.actors.filter((mate) => mate.id !== bot.id && mate.teamId === bot.teamId && !mate.alive)
+          : [];
+      const needRebootRun = deadSquadMates.length > 0;
+      if (
+        (this.modeDef.teamSize > 1 || isEliteAlly) &&
+        !this.modeDef.isTDM &&
+        !isPureReviveRole &&
+        (isReviveSpecialist || !enemy || enemyDist > 9.5)
+      ) {
+        let bestMateSq = isReviveSpecialist ? 99999 * 99999 : 34 * 34;
         for (const mate of this.actors) {
           if (mate.id === bot.id || mate.teamId !== bot.teamId || !mate.alive || !mate.downed) continue;
           const mSq = (mate.x - bot.x) * (mate.x - bot.x) + (mate.z - bot.z) * (mate.z - bot.z);
@@ -11835,18 +12862,86 @@ export class BattleEngine {
       const desiredRange = aggroPush && !isBotSniper ? Math.max(7.5, baseDesiredRange * 0.65) : baseDesiredRange;
 
       // Human-like cover heal / shield pop when damaged and given breathing room
-      const needsHeal = bot.hp < 68 || (bot.maxShield > 0 && bot.shield < 35);
-      if (isMidHuman && needsHeal && enemyDist > 15 && (bot.aiHealCooldown ?? 0) <= 0) {
-        bot.hp = Math.min(bot.maxHp, bot.hp + (isHumanPro ? 24 : 16));
-        bot.shield = Math.min(bot.maxShield, bot.shield + (isHumanPro ? 28 : 18));
-        bot.aiHealCooldown = Math.max(4.0, 7.8 - skill * 3.4);
-        this.spawnBurst(bot.x, bot.y + 1.4, bot.z, bot.hp < 70 ? '#4ade80' : '#38bdf8', 6);
-        if (this.modeDef.buildEnabled && !this.modeDef.isTraining && enemy && bot.aiBuildCooldown <= 0) {
+      const needsHeal = bot.hp < (isEliteAlly ? bot.maxHp * 0.85 : 78) || (bot.maxShield > 0 && bot.shield < (isEliteAlly ? 80 : 45));
+      if (isMidHuman && needsHeal && (isEliteAlly || enemyDist > 12) && (bot.aiHealCooldown ?? 0) <= 0) {
+        bot.hp = Math.min(bot.maxHp, bot.hp + (isEliteAlly ? 45 : isHumanPro ? 28 : 18));
+        bot.shield = Math.min(bot.maxShield, bot.shield + (isEliteAlly ? 45 : isHumanPro ? 32 : 20));
+        bot.aiHealCooldown = isEliteAlly ? 2.4 : Math.max(3.5, 6.4 - skill * 2.2);
+        this.spawnBurst(bot.x, bot.y + 1.4, bot.z, bot.hp < bot.maxHp * 0.7 ? '#4ade80' : '#38bdf8', 6);
+        if (!isPureReviveRole && this.modeDef.buildEnabled && !this.modeDef.isTraining && enemy && bot.aiBuildCooldown <= 0) {
           this.executeBotTacticalBuild(bot, enemy, enemyDist, isTourneyPro, isProMode, skill, playstyle);
         }
       }
 
-      if (this.stormWall.visible && stormDist > this.stormRadius * 0.85) {
+      if (needRebootRun) {
+        // سيمو (Revive Specialist): sprint straight to the Revival Vending Machine and reboot all dead squadmates!
+        const rbx = this.rebootBeaconPos.x;
+        const rbz = this.rebootBeaconPos.z;
+        goalX = rbx;
+        goalZ = rbz;
+        const beaconDist = Math.hypot(bot.x - rbx, bot.z - rbz);
+        if (beaconDist < 6.0) {
+          this.simoRebootTimer += stepDt;
+          if (Math.random() < 0.35) {
+            this.spawnBurst(rbx, groundHeightAt(rbx, rbz) + 1.6, rbz, '#38bdf8', 5);
+          }
+          if (this.simoRebootTimer >= 1.6) {
+            this.simoRebootTimer = 0;
+            const rby = Math.max(WATER_LEVEL + 0.5, groundHeightAt(rbx, rbz));
+            for (const mate of deadSquadMates) {
+              const rx = rbx + (Math.random() - 0.5) * 3.0;
+              const rz = rbz + (Math.random() - 0.5) * 3.0;
+              mate.alive = true;
+              mate.downed = false;
+              mate.reviveProgress = 0;
+              mate.hp = mate.maxHp;
+              mate.shield = mate.maxShield;
+              mate.x = rx;
+              mate.z = rz;
+              mate.y = Math.max(rby, groundHeightAt(rx, rz));
+              mate.vx = 0;
+              mate.vy = 0;
+              mate.vz = 0;
+              mate.rig.group.position.set(mate.x, mate.y, mate.z);
+              mate.rig.group.visible = true;
+              this.spawnBurst(mate.x, mate.y + 1.5, mate.z, '#22c55e', 20);
+              if (mate.isPlayer) {
+                this.phase = 'active';
+                this.spectatingActor = null;
+                this.camReady = false;
+                this.revives++;
+                yosAudio.playVictory();
+              }
+              this.killFeed.unshift({
+                id: `kf_reboot_${Date.now()}_${Math.random()}`,
+                killer: bot.name,
+                victim: this.save.settings.language === 'ar' ? `أعاد إنعاش ${mate.name}` : `Rebooted ${mate.name}`,
+                weapon: 'REVIVE MACHINE',
+                headshot: false,
+                at: this.elapsed,
+              });
+              this.killFeed = this.killFeed.slice(0, 5);
+            }
+          }
+        }
+      } else if (downedMate && isReviveSpecialist) {
+        const mateDist = Math.hypot(downedMate.x - bot.x, downedMate.z - bot.z);
+        goalX = downedMate.x;
+        goalZ = downedMate.z;
+        if (mateDist < 4.8) {
+          if (enemy && this.modeDef.buildEnabled && !this.modeDef.isTraining && bot.aiBuildCooldown <= 0) {
+            this.executeBotTacticalBuild(bot, enemy, enemyDist, isTourneyPro, isProMode, skill, 'tactician');
+          }
+          downedMate.reviveProgress += stepDt * 1.15;
+          if (downedMate.reviveProgress >= 1) {
+            downedMate.downed = false;
+            downedMate.hp = downedMate.maxHp;
+            downedMate.shield = Math.max(downedMate.shield, Math.round(downedMate.maxShield * 0.6));
+            downedMate.reviveProgress = 0;
+            this.spawnBurst(downedMate.x, downedMate.y + 1.4, downedMate.z, '#4ade80', 18);
+          }
+        }
+      } else if (this.stormWall.visible && stormDist > this.stormRadius * 0.85) {
         goalX = this.stormCenterX + (Math.random() - 0.5) * 28;
         goalZ = this.stormCenterZ + (Math.random() - 0.5) * 28;
         if (
@@ -11876,7 +12971,7 @@ export class BattleEngine {
             this.spawnBurst(downedMate.x, downedMate.y + 1.4, downedMate.z, '#4ade80', 14);
           }
         }
-      } else if (enemy) {
+      } else if (!isPureReviveRole && enemy) {
         if (enemyDist > desiredRange + 6) {
           // Approach diagonally like a real human pushing cover instead of running in a dead straight line
           if (isMidHuman) {
@@ -11906,7 +13001,7 @@ export class BattleEngine {
             : Math.max(0.4, 1.32 - skill * 0.8) + Math.random() * 0.32;
         }
       } else if (bot.aiTimer <= 0) {
-        bot.aiTimer = isHumanPro ? 1.35 : 2.1 + Math.random() * 1.9;
+        bot.aiTimer = isPureReviveRole ? 4.2 : isHumanPro ? 1.35 : 2.1 + Math.random() * 1.9;
         let pickedLootOrMate = false;
 
         // 1. Prioritize nearby landed Mythic Supply Drops
@@ -11928,22 +13023,7 @@ export class BattleEngine {
           }
         }
 
-        // 2. Allied Duo/Squad bots regroup near player when wandering far out of combat
-        if (
-          !pickedLootOrMate &&
-          bot.teamId === 0 &&
-          !this.isTournamentSpectate &&
-          this.player.alive &&
-          !this.modeDef.isTDM &&
-          distPlayerSq > 42 * 42
-        ) {
-          const rAng = botIdx * 1.9 + this.elapsed * 0.3;
-          goalX = this.player.x + Math.cos(rAng) * 18;
-          goalZ = this.player.z + Math.sin(rAng) * 18;
-          pickedLootOrMate = true;
-        }
-
-        // 3. Otherwise seek unopened chests
+        // 2. Seek unopened chests freely across the map
         if (!pickedLootOrMate && !this.modeDef.isTraining && this.chests.length > 0 && Math.random() < 0.56) {
           let bestChestDistSq = 95 * 95;
           let bestChest: { x: number; z: number } | null = null;
@@ -11977,6 +13057,179 @@ export class BattleEngine {
       const dx = goalX - bot.x;
       const dz = goalZ - bot.z;
       const d = Math.hypot(dx, dz);
+
+      // سيمو (Pure Revive Driver): never shoots — always drives a Medic Car to escort the squad, revive mates, or reach the Revival Machine!
+      if (isPureReviveRole && (this.phase === 'active' || this.phase === 'spectating')) {
+        bot.aiVehicleCooldown = Math.max(0, (bot.aiVehicleCooldown ?? 0) - stepDt);
+        if (
+          (!bot.drivingVehicle || bot.drivingVehicle === this.activeVehicle || bot.drivingVehicle.driverActorId !== bot.id) &&
+          bot.aiVehicleCooldown <= 0
+        ) {
+          let chosenVeh: VehicleEntity | null = null;
+          let bestVehSq = 28 * 28;
+          for (const v of this.vehicles) {
+            if (v === this.activeVehicle || v.driverActorId || !v.id.startsWith('veh_medic_')) continue;
+            const vSq = (v.x - bot.x) * (v.x - bot.x) + (v.z - bot.z) * (v.z - bot.z);
+            if (vSq < bestVehSq) {
+              bestVehSq = vSq;
+              chosenVeh = v;
+            }
+          }
+          if (!chosenVeh && !this.modeDef.isTraining && !this.modeDef.isCreative) {
+            chosenVeh = this.spawnMedicVehicleForBot(bot);
+          }
+          if (chosenVeh) {
+            chosenVeh.driverActorId = bot.id;
+            bot.drivingVehicle = chosenVeh;
+          }
+        }
+
+        const v = bot.drivingVehicle;
+        if (v && v !== this.activeVehicle && v.driverActorId === bot.id) {
+          if (bot.fireCooldown > 0) bot.fireCooldown = Math.max(0, bot.fireCooldown - stepDt);
+          const isChannelingReviveOrReboot =
+            needRebootRun && Math.hypot(v.x - this.rebootBeaconPos.x, v.z - this.rebootBeaconPos.z) < 7.2;
+
+          if (isChannelingReviveOrReboot) {
+            v.speed = THREE.MathUtils.damp(v.speed, 0, 8, stepDt);
+            v.mesh.position.set(v.x, v.y, v.z);
+            v.mesh.rotation.y = v.yaw;
+            this.smashBlockingStructuresAround(bot, bot.x, bot.y, bot.z, 3.6, stepDt, true);
+            const kdx = this.rebootBeaconPos.x - bot.x;
+            const kdz = this.rebootBeaconPos.z - bot.z;
+            const kDist = Math.hypot(kdx, kdz);
+            if (kDist > 3.2) {
+              bot.x += (kdx / kDist) * Math.min(kDist, 9.5 * stepDt);
+              bot.z += (kdz / kDist) * Math.min(kDist, 9.5 * stepDt);
+            }
+            bot.y = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.3, groundHeightAt(bot.x, bot.z));
+            bot.yaw = Math.atan2(this.rebootBeaconPos.x - bot.x, this.rebootBeaconPos.z - bot.z);
+            bot.vx = 0;
+            bot.vz = 0;
+            bot.grounded = true;
+            bot.stance = 'stand';
+            bot.rig.group.visible = true;
+            bot.rig.group.position.set(bot.x, bot.y, bot.z);
+            bot.rig.group.rotation.y = bot.yaw;
+            animateHeroRig(bot.rig, this.elapsed + botIdx * 0.2, {
+              speed: kDist > 3.2 ? 9.5 : 0,
+              grounded: true,
+              emote: null,
+              stance: bot.stance,
+              recoilKick: bot.recoilKick,
+              inMatch: true,
+            });
+            continue;
+          }
+
+          // Smash any builds/trees/rocks directly ahead of the Medic Car so Simo never gets trapped in boxes
+          this.smashBlockingStructuresAround(bot, v.x, v.y, v.z, v.radius + 2.9, stepDt, false);
+
+          const detour = this.steerAroundSolidObstacles(
+            v.x,
+            v.y,
+            v.z,
+            goalX,
+            goalZ,
+            v.radius,
+            bot.aiStrafeSign ?? (botIdx % 2 === 0 ? 1 : -1),
+          );
+          const vdx = detour.tx - v.x;
+          const vdz = detour.tz - v.z;
+          const vd = Math.hypot(vdx, vdz);
+          const urgentDrive = needRebootRun || downedMate !== null || vd > 22 || detour.blocked;
+          const targetSpd = urgentDrive
+            ? v.maxSpeed
+            : vd > 5.5
+              ? Math.min(v.maxSpeed * 0.72, vd * 1.45)
+              : 0;
+
+          if (vd > 1.2) {
+            const desiredYaw = Math.atan2(vdx, vdz);
+            let dyaw = desiredYaw - v.yaw;
+            while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+            while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+            v.yaw += dyaw * Math.min(1, stepDt * 5.2);
+          }
+
+          v.speed = THREE.MathUtils.damp(v.speed, targetSpd, targetSpd > 0 ? 4.2 : 4.5, stepDt);
+          v.fuel = 100;
+          const prevVx = v.x;
+          const prevVz = v.z;
+          v.x += Math.sin(v.yaw) * v.speed * stepDt;
+          v.z += Math.cos(v.yaw) * v.speed * stepDt;
+          this.resolveSolidCollisions(v, prevVx, prevVz, v.radius);
+          const movedV = Math.hypot(v.x - prevVx, v.z - prevVz);
+          if (Math.abs(targetSpd) > 2 && movedV < Math.max(0.05, Math.abs(v.speed) * stepDt * 0.35)) {
+            bot.aiStuckTimer = (bot.aiStuckTimer ?? 0) + stepDt;
+            const brokeSomething = this.smashBlockingStructuresAround(bot, v.x, v.y, v.z, v.radius + 3.8, stepDt, true);
+            if (!brokeSomething) {
+              if (!bot.aiStrafeSign) bot.aiStrafeSign = botIdx % 2 === 0 ? 1 : -1;
+              if (bot.aiStuckTimer > 0.35) {
+                const sign = bot.aiStrafeSign;
+                v.yaw += sign * 2.4 * stepDt * 3.0;
+                const sideAng = v.yaw + sign * (Math.PI * 0.5);
+                const pushStep = bot.aiStuckTimer > 1.2 ? 4.2 : 12 * stepDt;
+                const sx = v.x + Math.sin(sideAng) * pushStep - Math.sin(v.yaw) * 3.5 * stepDt;
+                const sz = v.z + Math.cos(sideAng) * pushStep - Math.cos(v.yaw) * 3.5 * stepDt;
+                const pX = v.x;
+                const pZ = v.z;
+                v.x = sx;
+                v.z = sz;
+                this.resolveSolidCollisions(v, pX, pZ, v.radius);
+                if (bot.aiStuckTimer > 1.2) {
+                  bot.aiStrafeSign = -sign;
+                  bot.aiStuckTimer = 0.2;
+                }
+              } else {
+                v.yaw += bot.aiStrafeSign * 2.1 * stepDt * 3.0;
+                v.speed = Math.max(v.speed, v.maxSpeed * 0.65);
+              }
+            }
+          } else {
+            bot.aiStuckTimer = 0;
+          }
+
+          const maxR = this.modeDef.isTraining ? 70 : this.mapRadius - 6;
+          const rad = Math.hypot(v.x, v.z);
+          if (rad > maxR) {
+            v.x = (v.x / rad) * maxR;
+            v.z = (v.z / rad) * maxR;
+            v.speed *= 0.5;
+          }
+          v.y = Math.max(WATER_LEVEL + 0.15, this.getSupportHeightAt(v.x, v.z, v.y));
+          v.mesh.position.set(v.x, v.y, v.z);
+          v.mesh.rotation.y = v.yaw;
+          for (const w of v.wheels) {
+            w.rotation.x += v.speed * stepDt * 2.2;
+          }
+          if (Math.abs(v.speed) > 6 && Math.random() < 0.3) {
+            this.spawnBurst(v.x - Math.sin(v.yaw) * 2.1, v.y + 0.25, v.z - Math.cos(v.yaw) * 2.1, '#38bdf8', 1);
+          }
+
+          bot.x = v.x;
+          bot.z = v.z;
+          bot.y = v.y + 0.42;
+          bot.yaw = v.yaw;
+          bot.vx = Math.sin(v.yaw) * v.speed;
+          bot.vz = Math.cos(v.yaw) * v.speed;
+          bot.vy = 0;
+          bot.grounded = true;
+          bot.stance = 'crouch';
+          bot.rig.group.visible = true;
+          bot.rig.group.position.set(bot.x, bot.y, bot.z);
+          bot.rig.group.rotation.y = bot.yaw;
+          animateHeroRig(bot.rig, this.elapsed + botIdx * 0.2, {
+            speed: 0,
+            grounded: true,
+            emote: null,
+            stance: 'crouch',
+            recoilKick: bot.recoilKick,
+            inMatch: true,
+          });
+          continue;
+        }
+      }
       const botRawGround = this.modeDef.isTraining ? 0 : groundHeightAt(bot.x, bot.z);
       const botInWater = !this.modeDef.isTraining && botRawGround < WATER_LEVEL - 0.35;
 
@@ -11999,6 +13252,10 @@ export class BattleEngine {
         : enemy && enemyDist < 18
           ? 7.0 + skill * 3.1
           : 8.8 + skill * 3.6;
+      const isWhite444 = bot.id === 'owner_sq_white444';
+      if (needRebootRun || (downedMate && isReviveSpecialist)) spd *= 1.42;
+      else if (isWhite444) spd *= 1.24;
+      else if (isEliteAlly) spd *= 1.16;
       if (aggroPush) spd *= 1.07;
       if (isSliding) spd *= 1.4;
       if ((bot.slowTimer ?? 0) > 0) spd *= Math.max(0.25, 1 - (bot.slowFactor ?? 0));
@@ -12030,6 +13287,11 @@ export class BattleEngine {
         }
         const movedDist = Math.hypot(bot.x - bPrevX, bot.z - bPrevZ);
         actualSpeed = stepDt > 0 ? movedDist / stepDt : 0;
+
+        if (isPureReviveRole || needRebootRun) {
+          if (bot.fireCooldown > 0) bot.fireCooldown = Math.max(0, bot.fireCooldown - stepDt);
+          this.smashBlockingStructuresAround(bot, bot.x, bot.y, bot.z, 3.8, stepDt, movedDist < spd * stepDt * 0.45);
+        }
 
         // Smart obstacle unstuck: jump + flank sideways if blocked by a wall/rock!
         if (isMidHuman && !isFarBot && !botInWater && movedDist < spd * stepDt * 0.28) {
@@ -12123,12 +13385,13 @@ export class BattleEngine {
           grounded: bot.grounded && !botInWater,
           emote: bot.emote,
           stance: bot.stance,
+          recoilKick: bot.recoilKick,
           inMatch: true,
         });
       }
 
       // Bot combat with predictive lead aiming, jump-shot peeks & smart wall reaction!
-      if (enemy && enemyDist < engageDist && bot.fireCooldown <= 0) {
+      if (!isPureReviveRole && enemy && enemyDist < engageDist && bot.fireCooldown <= 0) {
         const botWeaponName = botWeaponDef?.name.en ?? (isBotSniper ? 'Zenith Sniper' : 'Nebula AR');
         bot.yaw = Math.atan2(enemy.x - bot.x, enemy.z - bot.z);
         const weaponCategory = botWeaponDef?.category;
@@ -12140,23 +13403,30 @@ export class BattleEngine {
         }
 
         const baseCd = isBotSniper
-          ? 1.68 - skill * 0.78
+          ? 2.45 - skill * 0.7
           : weaponCategory === 'shotgun'
-            ? 0.96 - skill * 0.34
+            ? 1.45 - skill * 0.3
             : weaponCategory === 'smg'
-              ? 0.38 - skill * 0.15
-              : 0.86 - skill * 0.46;
-        bot.fireCooldown = Math.max(0.2, baseCd) + Math.random() * (0.56 - skill * 0.26);
+              ? 0.62 - skill * 0.14
+              : 1.18 - skill * 0.36;
+        bot.fireCooldown = isWhite444
+          ? Math.max(0.14, baseCd * 0.4) + Math.random() * 0.1
+          : isEliteAlly
+            ? Math.max(0.18, baseCd * 0.52) + Math.random() * 0.14
+            : Math.max(0.38, baseCd) + 0.35 + Math.random() * 0.55;
 
         const highGroundBonus = bot.y > enemy.y + 2.2 ? 0.04 : 0;
-        const hitChance =
-          (enemy.isPlayer
-            ? isBotSniper
-              ? 0.18 + skill * 0.29
-              : 0.24 + skill * 0.36
-            : isBotSniper
-              ? 0.3 + skill * 0.27
-              : 0.38 + skill * 0.29) + highGroundBonus;
+        const hitChance = isWhite444
+          ? 0.94
+          : isEliteAlly
+            ? 0.84
+            : (enemy.isPlayer
+                ? isBotSniper
+                  ? 0.16 + skill * 0.2
+                  : 0.2 + skill * 0.24
+                : isBotSniper
+                  ? 0.18 + skill * 0.18
+                  : 0.22 + skill * 0.2) + highGroundBonus;
         const spreadTight = Math.max(0.28, 0.8 - skill * 0.48);
         const missSpread = Math.max(1.75, 4.1 - skill * 2.15);
 
@@ -12169,7 +13439,7 @@ export class BattleEngine {
         const predZ = enemy.z + enemy.vz * leadTime;
 
         const from = _v3A.set(bot.x, bot.y + 1.4, bot.z);
-        const aimHeight = this.modeDef.id === 'headshot_only' ? 1.62 : 1.24;
+        const aimHeight = this.modeDef.id === 'headshot_only' || isWhite444 ? 1.62 : 1.24;
         const to = _v3B.set(
           predX + (Math.random() - 0.5) * (Math.random() < hitChance ? spreadTight : missSpread),
           enemy.y + aimHeight + (Math.random() - 0.5) * Math.max(0.55, 1.32 - skill * 0.65),
@@ -12204,16 +13474,32 @@ export class BattleEngine {
         } else {
           this.spawnTracer(from, to, isTourneyPro ? '#facc15' : isBotSniper ? '#38bdf8' : '#fb7185');
           if (Math.random() < hitChance) {
-            const isCrit =
-              this.modeDef.id === 'headshot_only'
-                ? Math.random() < 0.28 + skill * 0.22
-                : Math.random() < skill * 0.26 + highGroundBonus;
-            const baseDmg = isBotSniper
-              ? Math.round(25 + skill * 15) + Math.floor(Math.random() * 16)
+            const isCrit = isWhite444
+              ? Math.random() < 0.8
+              : isEliteAlly
+                ? Math.random() < 0.38
+                : this.modeDef.id === 'headshot_only'
+                  ? Math.random() < 0.22 + skill * 0.16
+                  : Math.random() < skill * 0.14 + highGroundBonus;
+            const rawBaseDmg = isBotSniper
+              ? Math.round(22 + skill * 12) + Math.floor(Math.random() * 12)
               : weaponCategory === 'shotgun' && enemyDist < 13.5
-                ? Math.round(17 + skill * 15) + Math.floor(Math.random() * 10)
-                : Math.round(9 + skill * 7) + Math.floor(Math.random() * 7);
-            this.applyDamage(enemy, isCrit ? Math.round(baseDmg * 1.45) : baseDmg, isCrit, bot, botWeaponName);
+                ? Math.round(14 + skill * 12) + Math.floor(Math.random() * 8)
+                : Math.round(8 + skill * 6) + Math.floor(Math.random() * 5);
+            const botVsBotMult = isWhite444
+              ? 2.15
+              : isEliteAlly
+                ? bot.squadRole === 'assault'
+                  ? 1.65
+                  : 1.25
+                : enemy.isBot
+                  ? isTourneyPro
+                    ? 0.5
+                    : 0.58
+                  : 0.85;
+            const critMult = isWhite444 ? 1.75 : 1.35;
+            const scaledDmg = Math.max(3, Math.round((isCrit ? rawBaseDmg * critMult : rawBaseDmg) * botVsBotMult));
+            this.applyDamage(enemy, scaledDmg, isCrit, bot, botWeaponName);
           }
           // Shotgun -> SMG/AR swap follow-up after firing up close!
           if (
@@ -12237,6 +13523,7 @@ export class BattleEngine {
           this.executeBotTacticalBuild(bot, enemy, enemyDist, isTourneyPro, isProMode, skill, playstyle);
         }
       } else if (
+        !isPureReviveRole &&
         enemy &&
         this.modeDef.buildEnabled &&
         !botInWater &&
@@ -12259,7 +13546,7 @@ export class BattleEngine {
     const sx = (Math.sin(st * 1.13) + Math.sin(st * 2.41) * 0.5) * this.shakeAmp * 0.42;
     const sy = (Math.cos(st * 1.37) + Math.sin(st * 2.83) * 0.45) * this.shakeAmp * 0.42;
 
-    if (this.phase === 'bus') {
+    if (this.phase === 'bus' || (this.phase === 'spectating' && this.botsBusActive && (!this.spectatingActor || this.spectatingActor.inBus))) {
       const targetPos = _v3B.set(
         this.shuttleGroup.position.x - 16,
         this.shuttleGroup.position.y + 11,
@@ -12740,8 +14027,10 @@ export class BattleEngine {
     const px = this.player.x;
     const pz = this.player.z;
 
-    // Shadow-frustum castShadow optimization every 8 frames starting frame 1 (100% of world remains visible; objects outside ±104m cannot reach the sun shadow box anyway)
-    if ((this.frameCounter & 7) === 1 && this.sunLight.castShadow) {
+    // Shadow-frustum castShadow optimization time-based (~4.5 Hz) so high FPS doesn't waste CPU
+    this.cullCheckAccum += dt;
+    if (this.cullCheckAccum >= 0.22 && this.sunLight.castShadow) {
+      this.cullCheckAccum = 0;
       const shadowMaxSq = 104 * 104;
       const allowTreeShadow = !this.isSoftwareGl && this.settings.graphicsQuality !== 'low';
       for (const wt of this.windTrees) {
@@ -12782,9 +14071,11 @@ export class BattleEngine {
       }
     }
 
-    // Sway nearby trees smoothly using cached active subset rebuilt every 12 frames (cuts 300+ tree loop every frame!)
+    // Sway nearby trees smoothly using cached active subset rebuilt time-based (~3 Hz) instead of per-frame-count
     const stormWind = this.weatherPreset === 'thunderstorm' || this.weatherPreset === 'overcast_rain' ? 2.1 : 1.0;
-    if (this.frameCounter % 12 === 1 || this.nearWindTrees.length === 0) {
+    this.windCheckAccum += dt;
+    if (this.windCheckAccum >= 0.35 || this.nearWindTrees.length === 0) {
+      this.windCheckAccum = 0;
       this.nearWindTrees.length = 0;
       for (const wt of this.windTrees) {
         const dx = wt.group.position.x - px;
@@ -12838,6 +14129,26 @@ export class BattleEngine {
       }
     }
     this.pingMarker.rotation.y += dt * 1.5;
+
+    // Gloo Wall cooldown, pop-up deployment animation, and Training refill
+    if (this.glooCooldown > 0) {
+      this.glooCooldown = Math.max(0, this.glooCooldown - dt);
+    }
+    if (this.modeDef.isTraining && this.glooWalls < this.maxGlooWalls) {
+      this.glooTrainingRefillAccum += dt;
+      if (this.glooTrainingRefillAccum >= 8) {
+        this.glooTrainingRefillAccum = 0;
+        this.glooWalls++;
+      }
+    }
+    for (const b of this.builds) {
+      if (b.isGlooWall && b.glooSpawnAnim !== undefined && b.glooSpawnAnim < 1) {
+        b.glooSpawnAnim = Math.min(1, b.glooSpawnAnim + dt * 7.2);
+        const eased = 1 - Math.pow(1 - b.glooSpawnAnim, 3);
+        b.mesh.scale.set(0.88 + 0.12 * eased, 0.08 + 0.92 * eased, 1);
+        b.mesh.updateMatrix();
+      }
+    }
   }
 
   private getCurrentZoneName(): LocalizedText {
@@ -12916,6 +14227,9 @@ export class BattleEngine {
       editsMade: this.editsMade,
       bonusXp: this.bonusXp,
       mats: { ...this.mats },
+      glooWalls: this.glooWalls,
+      maxGlooWalls: this.maxGlooWalls,
+      glooCooldown: this.glooCooldown,
       inventory: this.inventory.map((i) => ({ ...i })),
       activeSlot: this.activeSlot,
       isReloading: this.isReloading,
@@ -12958,6 +14272,23 @@ export class BattleEngine {
       spectatingHp: this.spectatingActor ? Math.round(this.spectatingActor.hp) : undefined,
       spectatingShield: this.spectatingActor ? Math.round(this.spectatingActor.shield) : undefined,
       spectatingWeapon: this.spectatingActor ? WEAPON_MAP[this.spectatingActor.weaponId]?.name.en : undefined,
+      spectatingReviveStatus: (() => {
+        if (this.phase !== 'spectating' || this.player.alive || this.resultSent || !this.rebootBeaconRing) {
+          return null;
+        }
+        const aliveRev =
+          this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive && a.squadRole === 'revive') ??
+          this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive);
+        if (!aliveRev) return null;
+        return {
+          reviverName: aliveRev.name,
+          distanceM: Math.max(
+            0,
+            Math.round(Math.hypot(aliveRev.x - this.rebootBeaconPos.x, aliveRev.z - this.rebootBeaconPos.z)),
+          ),
+          progress: Math.min(1, this.simoRebootTimer / 1.6),
+        };
+      })(),
       isTournamentMatch: this.isTournamentMatch,
       isTournamentSpectate: this.isTournamentSpectate,
       tournamentWinnerName: this.tournamentWinnerName,
@@ -12978,7 +14309,14 @@ export class BattleEngine {
       aimingTarget: this.aimingTarget,
       teammates: this.actors
         .filter((a) => !a.isPlayer && a.teamId === 0)
-        .map((a) => ({ name: a.name, hp: Math.round(a.hp), shield: Math.round(a.shield), alive: a.alive, downed: a.downed })),
+        .map((a) => ({
+          name: a.name,
+          hp: Math.round((a.hp / Math.max(1, a.maxHp)) * 100),
+          shield: Math.round(a.shield),
+          alive: a.alive,
+          downed: a.downed,
+          ...(a.squadRole ? { role: a.squadRole } : {}),
+        })),
       activeEmote: this.player.emote,
       pingPos: this.pingPos,
       stance: this.player.stance,

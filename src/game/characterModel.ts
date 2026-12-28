@@ -52,6 +52,10 @@ import {
   buildCriminalHeroRig,
   type CriminalRigRefs,
 } from './criminalModel';
+import {
+  buildElitePackHeroRig,
+  isElitePackSkin,
+} from './eliteSkinsModel';
 
 export type CharacterStance = 'stand' | 'crouch' | 'prone' | 'slide' | 'swim' | 'mantle';
 
@@ -5120,6 +5124,9 @@ export function createHeroRig(opts: {
   }
   if (opts.skinId === 'skin_criminal_red') {
     return finalizePants(buildCriminalHeroRig());
+  }
+  if (isElitePackSkin(opts.skinId)) {
+    return finalizePants(buildElitePackHeroRig(opts.skinId));
   }
   const skin = COSMETIC_MAP[opts.skinId] ?? COSMETIC_MAP.skin_nova_vibe;
   const back = COSMETIC_MAP[opts.backblingId ?? 'back_wings_mini'] ?? COSMETIC_MAP.back_wings_mini;
