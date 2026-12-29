@@ -234,6 +234,7 @@ export const RankedScreen: React.FC<{
 
 export const SquadFriendsScreen: React.FC<{
   save: PlayerSave;
+  maxPartySize?: number;
   squadState?: SquadClientState;
   partnerBadges?: PartnerBadgePublic[];
   inviteUrl?: string;
@@ -250,8 +251,11 @@ export const SquadFriendsScreen: React.FC<{
   onStartSquadMatch?: (modeId: GameModeId) => void;
   onSendChat: (text: string) => void;
   onOpenOnlineRooms?: () => void;
+  chatSending?: boolean;
+  chatError?: string | null;
 }> = ({
   save,
+  maxPartySize = 4,
   squadState,
   partnerBadges = [],
   inviteUrl,
@@ -268,6 +272,8 @@ export const SquadFriendsScreen: React.FC<{
   onStartSquadMatch,
   onSendChat,
   onOpenOnlineRooms,
+  chatSending = false,
+  chatError = null,
 }) => {
   const lang = save.settings.language;
   const [roomInput, setRoomInput] = useState('');
@@ -513,13 +519,13 @@ export const SquadFriendsScreen: React.FC<{
             {/* Local Party Members */}
             <div className="p-4 rounded-xl bg-[#220b45] border border-white/10 space-y-2.5">
               <div className="font-bold text-sm text-white">
-                {lang === 'ar' ? `الفريق المحلي / البوتات (${save.partyMembers.length}/4)` : `Local Party / Bots (${save.partyMembers.length}/4)`}
+                {lang === 'ar' ? `الفريق المحلي / البوتات (${save.partyMembers.length}/${maxPartySize})` : `Local Party / Bots (${save.partyMembers.length}/${maxPartySize})`}
               </div>
               {save.partyMembers.map((m) => (
                 <div key={m.id} className="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-white/5">
                   <div className="flex items-center gap-2 min-w-0">
                     {m.isLeader && <Crown className="w-4 h-4 text-yellow-300 shrink-0" />}
-                    <span className="text-xs font-bold text-white truncate">{m.name}</span>
+                    <span className={`text-xs font-bold truncate ${m.id === 'owner_sq_m10' ? 'text-amber-200' : 'text-white'}`}>{m.name}</span>
                     {m.id === 'owner_sq_simo' && (
                       <span className="px-1.5 py-0.5 rounded bg-emerald-500/25 border border-emerald-400/40 text-[9px] font-black text-emerald-200 shrink-0">
                         {lang === 'ar' ? 'رفايف · آلة الإنعاش' : 'REVIVE'}
@@ -528,6 +534,11 @@ export const SquadFriendsScreen: React.FC<{
                     {(m.id === 'owner_sq_abu_refai' || m.id === 'owner_sq_white444') && (
                       <span className="px-1.5 py-0.5 rounded bg-rose-500/25 border border-rose-400/40 text-[9px] font-black text-rose-200 shrink-0">
                         {lang === 'ar' ? 'هجوم خارق' : 'ASSAULT'}
+                      </span>
+                    )}
+                    {m.id === 'owner_sq_m10' && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-500/25 border border-amber-400/50 text-[9px] font-black text-amber-200 shrink-0">
+                        {lang === 'ar' ? 'هجوم 60%' : 'ASSAULT 60%'}
                       </span>
                     )}
                   </div>
@@ -630,11 +641,21 @@ export const SquadFriendsScreen: React.FC<{
                   <span className="text-purple-100">{m.text}</span>
                 </div>
               ))}
+              {chatSending && (
+                <div className="p-2 rounded-lg bg-amber-500/10 border border-amber-400/25 text-xs text-amber-200">
+                  {lang === 'ar' ? 'الفريق يكتب رداً...' : 'Squad is replying...'}
+                </div>
+              )}
+              {chatError && (
+                <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200">
+                  {chatError}
+                </div>
+              )}
             </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!chatText.trim()) return;
+                if (!chatText.trim() || chatSending) return;
                 onSendChat(chatText);
                 setChatText('');
               }}
@@ -643,10 +664,11 @@ export const SquadFriendsScreen: React.FC<{
               <input
                 value={chatText}
                 onChange={(e) => setChatText(e.target.value)}
-                placeholder={lang === 'ar' ? 'اكتب رسالة...' : 'Send a message...'}
-                className="flex-1 px-3 py-2 rounded-lg bg-[#140529] border border-white/15 text-xs text-white"
+                disabled={chatSending}
+                placeholder={lang === 'ar' ? 'كلّم فريقك بأي شيء...' : 'Send a message...'}
+                className="flex-1 px-3 py-2 rounded-lg bg-[#140529] border border-white/15 text-xs text-white disabled:opacity-50"
               />
-              <button type="submit" className="p-2 rounded-lg bg-yellow-400 text-[#16072b]">
+              <button type="submit" disabled={chatSending} className="p-2 rounded-lg bg-yellow-400 disabled:opacity-50 text-[#16072b]">
                 <Send className="w-4 h-4" />
               </button>
             </form>

@@ -14,6 +14,8 @@ import {
 import { LobbyOverlay } from './components/LobbyOverlay';
 import { LobbyTopBar } from './components/LobbyTopBar';
 import { MatchHud } from './components/MatchHud';
+import { SquadChatPanel } from './components/SquadChatPanel';
+import { squadVoice } from './game/squadVoice';
 import { PrimeAndGemsScreen } from './components/PrimeAndGemsScreen';
 import { GiftCenterScreen } from './components/GiftCenterScreen';
 import { TestLabScreen } from './components/TestLabScreen';
@@ -111,6 +113,12 @@ export default function App() {
   const [yoskiroIntroOpen, setYoskiroIntroOpen] = useState(false);
   const yoskiroIntroPlayedRef = useRef(false);
   const [hud, setHud] = useState<HudSnapshot | null>(null);
+  const hudRef = useRef<HudSnapshot | null>(null);
+  hudRef.current = hud;
+  const [squadChatOpen, setSquadChatOpen] = useState(false);
+  const [matchChatOpen, setMatchChatOpen] = useState(false);
+  const [squadChatSending, setSquadChatSending] = useState(false);
+  const [squadChatError, setSquadChatError] = useState<string | null>(null);
   const [matchSummary, setMatchSummary] = useState<MatchResultSummary | null>(null);
   const [matchNonce, setMatchNonce] = useState(0);
   const [liveConfig, setLiveConfig] = useState<PublicGameConfig | null>(null);
@@ -845,14 +853,23 @@ export default function App() {
               if (cloudPurgeNeeded) {
                 localStorage.setItem('yosbros_code_skins_app_purged_v1', '1');
               }
-              const { nextSave: ownerCosmeticsSave, addedCount } = ensureOwnerAccountCosmetics(
+              const { nextSave: ownerCosmeticsSave, addedCount, equippedVoidEclipse } = ensureOwnerAccountCosmetics(
                 purgedSave,
                 user.email,
                 user.emailVerified,
               );
               const ownerSave = ensureOwnerEliteParty(ownerCosmeticsSave, user.email);
+              const cloudOwnedSet = new Set(Array.isArray(data.ownedCosmetics) ? data.ownedCosmetics : []);
+              const cloudMissingCosmetics = ownerSave.ownedCosmetics.some((id) => !cloudOwnedSet.has(id));
               let savedAt = updatedAtIso || new Date().toISOString();
-              if (addedCount > 0 || ownerSave.level !== purgedSave.level || removedCount > 0 || cloudPurgeNeeded) {
+              if (
+                addedCount > 0 ||
+                equippedVoidEclipse ||
+                cloudMissingCosmetics ||
+                ownerSave.level !== purgedSave.level ||
+                removedCount > 0 ||
+                cloudPurgeNeeded
+              ) {
                 const saved = await saveCloudProgress(user, ownerSave);
                 savedAt = saved.savedAtIso;
                 if (removedCount > 0) {
@@ -861,11 +878,17 @@ export default function App() {
                       ? `تمت إزالة ${removedCount} سكن وعنصر أكواد من حسابك بنجاح!`
                       : `Removed ${removedCount} code skins & bundles from your account!`,
                   );
-                } else if (addedCount > 0) {
+                } else if (equippedVoidEclipse) {
                   showToast(
                     ownerSave.settings.language === 'ar'
-                      ? `تمت إضافة ${addedCount} سكن وعنصر مفقود لحسابك!`
-                      : `Added ${addedCount} missing skins & cosmetics to your account!`,
+                      ? 'تمت إضافة وتجهيز سكن الثقب الأسود (VOID ECLIPSE) لحسابك وحفظه سحابياً! ✓'
+                      : 'VOID ECLIPSE added & equipped to your account and saved to cloud! ✓',
+                  );
+                } else if (addedCount > 0 || cloudMissingCosmetics) {
+                  showToast(
+                    ownerSave.settings.language === 'ar'
+                      ? 'تمت إضافة السكنات والعناصر المفقودة لحسابك وحفظها سحابياً! ✓'
+                      : 'Added missing skins & cosmetics to your account and saved to cloud! ✓',
                   );
                 }
               }
@@ -884,14 +907,20 @@ export default function App() {
             isGuest: false,
             cloudLinkedEmail: user.email || current.cloudLinkedEmail,
           };
-          const { nextSave: linkedCosmetics, addedCount } = ensureOwnerAccountCosmetics(
+          const { nextSave: linkedCosmetics, addedCount, equippedVoidEclipse } = ensureOwnerAccountCosmetics(
             linkedBase,
             user.email,
             user.emailVerified,
           );
           const linked = ensureOwnerEliteParty(linkedCosmetics, user.email);
           const { savedAtIso } = await saveCloudProgress(user, linked);
-          if (addedCount > 0) {
+          if (equippedVoidEclipse) {
+            showToast(
+              linked.settings.language === 'ar'
+                ? 'تمت إضافة وتجهيز سكن الثقب الأسود (VOID ECLIPSE) لحسابك وحفظه سحابياً! ✓'
+                : 'VOID ECLIPSE added & equipped to your account and saved to cloud! ✓',
+            );
+          } else if (addedCount > 0) {
             showToast(
               linked.settings.language === 'ar'
                 ? `تمت إضافة ${addedCount} سكن وعنصر مفقود لحسابك!`
@@ -1034,6 +1063,7 @@ export default function App() {
       sfx: save.settings.sfxVolume,
       music: save.settings.musicVolume,
     });
+    squadVoice.setGlobalMuted(save.settings.muted);
     if (!save.settings.muted && save.settings.musicVolume > 0.005 && screen !== 'playing') {
       yosAudio.startMusic('lobby');
     }
@@ -1045,9 +1075,10 @@ export default function App() {
   const isInLuckRoyale = screen === 'luck_royale';
   useEffect(() => {
     if (isPlaying || isInLab || isInLuckRoyale || !lobbyHostRef.current) return;
+    const maxSlots = isOwnerAccount ? 4 : 3;
     const partySkins = saveRef.current.partyMembers
       .filter((m) => m.id !== 'self')
-      .slice(0, 3)
+      .slice(0, maxSlots)
       .map((m) => m.skinId);
 
     let ctrl: LobbyStageController | null = null;
@@ -1061,6 +1092,7 @@ export default function App() {
         wrapId: saveRef.current.equipped.wrapId,
         emote: lobbyEmote,
         partySkins,
+        maxPartySlots: maxSlots,
         focusShowcase: screen === 'locker' || screen === 'magic_cube',
         showcaseSide: screen === 'locker' ? 'right' : 'left',
         custom: saveRef.current.equipped.custom,
@@ -1089,9 +1121,10 @@ export default function App() {
   // Sync Lobby 3D Hero when cosmetics, party, studio controls, or screen preview change
   useEffect(() => {
     if (!lobbyCtrlRef.current) return;
+    const maxSlots = isOwnerAccount ? 4 : 3;
     const partySkins = save.partyMembers
       .filter((m) => m.id !== 'self')
-      .slice(0, 3)
+      .slice(0, maxSlots)
       .map((m) => m.skinId);
     const inStudio = screen === 'locker' || screen === 'magic_cube';
     lobbyCtrlRef.current.updateState({
@@ -1103,6 +1136,7 @@ export default function App() {
       wrapId: save.equipped.wrapId,
       emote: lobbyEmote,
       partySkins,
+      maxPartySlots: maxSlots,
       focusShowcase: inStudio,
       showcaseSide: screen === 'locker' ? 'right' : 'left',
       custom: save.equipped.custom,
@@ -1121,7 +1155,7 @@ export default function App() {
       studioAnim: inStudio ? studioAnim : 'idle',
       expression: inStudio ? studioExpression : save.equipped.custom?.expression,
     });
-  }, [save.equipped, save.partyMembers, shopPreviewSkin, lobbyEmote, screen, studioFocus, studioLight, studioAnim, studioExpression]);
+  }, [save.equipped, save.partyMembers, shopPreviewSkin, lobbyEmote, screen, studioFocus, studioLight, studioAnim, studioExpression, isOwnerAccount]);
 
   // Mount / unmount 3D Battle Royale Engine
   useEffect(() => {
@@ -1136,6 +1170,9 @@ export default function App() {
         saveRef.current.trainingSubMode,
         {
           onHudUpdate: (snap) => setHud(snap),
+          onSquadVoiceEvent: (ev) => {
+            void squadVoiceEventHandlerRef.current?.(ev);
+          },
           onAntiCheatSample: (sample) => {
             clientAntiCheat.evaluateMatchSample(saveRef.current, sample, handleLiveBanEnforced);
           },
@@ -1290,6 +1327,35 @@ export default function App() {
     setMatchNonce((n) => n + 1);
     setScreen('playing');
   };
+
+  const handleStartMatchRef = useRef(handleStartMatch);
+  handleStartMatchRef.current = handleStartMatch;
+
+  // Auto-Enter Match & Auto-Requeue from the owner/hack menu
+  useEffect(() => {
+    if (!devAuthed || !devConfig.autoEnterMatch) return;
+    if (banStatus?.banned || liveConfig?.maintenanceMode) return;
+    if (screen === 'lobby' && !modePickerOpen) {
+      const t = window.setTimeout(() => {
+        if (!banStatusRef.current?.banned) {
+          handleStartMatchRef.current();
+        }
+      }, 1600);
+      return () => window.clearTimeout(t);
+    }
+    if (screen === 'playing' && matchSummary) {
+      const t = window.setTimeout(() => {
+        if (!banStatusRef.current?.banned) {
+          handleStartMatchRef.current(
+            undefined,
+            matchLaunchOptsRef.current.spectate,
+            matchLaunchOptsRef.current,
+          );
+        }
+      }, 2800);
+      return () => window.clearTimeout(t);
+    }
+  }, [devAuthed, devConfig.autoEnterMatch, screen, matchSummary, modePickerOpen, banStatus?.banned, liveConfig?.maintenanceMode]);
 
   const handleEquip = (itemId: string) => {
     const item = COSMETIC_MAP[itemId];
@@ -1623,8 +1689,9 @@ export default function App() {
   );
 
   const handleInvitePartyBot = () => {
-    if (save.partyMembers.length >= 4) {
-      showToast(lang === 'ar' ? 'الفريق مكتمل (4/4)' : 'Squad is full (4/4)');
+    const maxSquadSize = isOwnerAccount ? 5 : 4;
+    if (save.partyMembers.length >= maxSquadSize) {
+      showToast(lang === 'ar' ? `الفريق مكتمل (${maxSquadSize}/${maxSquadSize})` : `Squad is full (${maxSquadSize}/${maxSquadSize})`);
       return;
     }
     if (isOwnerAccount) {
@@ -1705,6 +1772,304 @@ export default function App() {
     window.setTimeout(() => setLobbyEmote(null), 2600);
   };
 
+  const handleClearSquadChat = useCallback(() => {
+    squadVoice.stopAll();
+    setSquadChatError(null);
+    setSave((prev) => ({
+      ...prev,
+      chatMessages: [],
+    }));
+  }, []);
+
+  const squadVoiceEventHandlerRef = useRef<
+    | ((ev: { kind: 'kill' | 'headshot' | 'died' | 'reboot_done'; actorId: string; actorName: string; detail: string }) => Promise<void>)
+    | null
+  >(null);
+  squadVoiceEventHandlerRef.current = async (ev) => {
+    if (squadClient.getState().room) return;
+    const curSave = saveRef.current;
+    if (!squadVoice.isEnabled() || curSave.settings.muted || squadVoice.isBusy()) return;
+    const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, isOwnerAccount ? 4 : 3);
+    if (squadMembers.length === 0) return;
+    const curHud = hudRef.current;
+    try {
+      const res = await fetch('/api/squad-chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: `حدث داخل المباراة الآن: ${ev.detail}. علّق بجملة واحدة قصيرة عفوية تناسب اللحظة.`,
+          playerName: curSave.displayName,
+          lang: curSave.settings.language,
+          members: squadMembers.map((m) => ({ id: m.id, name: m.name, skinId: m.skinId })),
+          history: curSave.chatMessages
+            .filter((m) => !m.system)
+            .slice(-6)
+            .map((m) => ({
+              sender: m.sender,
+              text: m.text,
+              isPlayer: m.sender === curSave.displayName,
+            })),
+          matchContext: curHud
+            ? {
+                inMatch: true,
+                phase: curHud.phase,
+                modeId: curHud.modeId,
+                hp: curHud.hp,
+                maxHp: curHud.maxHp,
+                shield: curHud.shield,
+                aliveCount: curHud.aliveCount,
+                eliminations: curHud.eliminations,
+                headshots: curHud.headshots,
+              }
+            : { inMatch: true },
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        replies?: Array<{ memberId: string; sender: string; text: string }>;
+      };
+      if (!res.ok || !data.ok || !Array.isArray(data.replies) || data.replies.length === 0) return;
+      const pick = data.replies.find((r) => r.memberId === ev.actorId) ?? data.replies[0];
+      const msgId = `msg_${Date.now()}_ev_${pick.memberId}`;
+      setSave((prev) => ({
+        ...prev,
+        chatMessages: [
+          ...prev.chatMessages.slice(-34),
+          {
+            id: msgId,
+            memberId: pick.memberId,
+            sender: pick.sender,
+            text: pick.text,
+            at: new Date().toISOString(),
+          },
+        ],
+      }));
+      squadVoice.enqueue({
+        messageId: msgId,
+        memberId: pick.memberId,
+        sender: pick.sender,
+        text: pick.text,
+      });
+    } catch {
+      // ignore transient background voice event error
+    }
+  };
+
+  // Spontaneous live spoken banter in the Lobby (100% dynamic via /api/squad-chat + TTS)
+  const lobbyBanterInFlightRef = useRef(false);
+  const squadChatSendingRef = useRef(false);
+  squadChatSendingRef.current = squadChatSending;
+
+  useEffect(() => {
+    if (screen !== 'lobby') return;
+    let alive = true;
+    let timerId: number | null = null;
+    let turnCount = 0;
+
+    const triggerLobbyBanter = async () => {
+      if (!alive || lobbyBanterInFlightRef.current || squadChatSendingRef.current) return;
+      if (document.hidden || squadClient.getState().room) return;
+      const curSave = saveRef.current;
+      if (!squadVoice.isEnabled() || curSave.settings.muted || squadVoice.isBusy()) return;
+      const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, isOwnerAccount ? 4 : 3);
+      if (squadMembers.length === 0) return;
+
+      lobbyBanterInFlightRef.current = true;
+      turnCount++;
+      try {
+        const modePrompt =
+          turnCount === 1
+            ? `أنتم الآن واقفون في اللوبي مع القائد ${curSave.displayName} قبل بداية مباراة في طور (${curSave.selectedMode}). رحّبوا به أو دردشوا معه ومع بعضكم بعفوية قصيرة (1 أو 2 رسائل فقط).`
+            : `دردشة عفوية جديدة في اللوبي مع ${curSave.displayName} أو بين أعضاء الفريق أنفسهم (1 أو 2 رسائل قصيرة ومضحكة أو حماسية، ولا تكرروا كلاماً سابقاً).`;
+
+        const res = await fetch('/api/squad-chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: modePrompt,
+            playerName: curSave.displayName,
+            lang: curSave.settings.language,
+            members: squadMembers.map((m) => ({ id: m.id, name: m.name, skinId: m.skinId })),
+            history: curSave.chatMessages
+              .filter((m) => !m.system)
+              .slice(-10)
+              .map((m) => ({
+                sender: m.sender,
+                text: m.text,
+                isPlayer: m.sender === curSave.displayName,
+              })),
+            matchContext: { inMatch: false },
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          replies?: Array<{ memberId: string; sender: string; text: string }>;
+        };
+        if (!alive || !res.ok || !data.ok || !Array.isArray(data.replies) || data.replies.length === 0) return;
+
+        const chosen = data.replies.slice(0, 2);
+        for (let i = 0; i < chosen.length; i++) {
+          if (!alive) break;
+          const r = chosen[i];
+          const msgId = `msg_${Date.now()}_lb_${i}_${r.memberId}`;
+          setSave((prev) => ({
+            ...prev,
+            chatMessages: [
+              ...prev.chatMessages.slice(-34),
+              {
+                id: msgId,
+                memberId: r.memberId,
+                sender: r.sender,
+                text: r.text,
+                at: new Date().toISOString(),
+              },
+            ],
+          }));
+          squadVoice.enqueue({
+            messageId: msgId,
+            memberId: r.memberId,
+            sender: r.sender,
+            text: r.text,
+          });
+        }
+      } catch {
+        // ignore transient lobby banter network errors
+      } finally {
+        lobbyBanterInFlightRef.current = false;
+      }
+    };
+
+    const scheduleNext = (delayMs: number) => {
+      if (!alive) return;
+      timerId = window.setTimeout(async () => {
+        await triggerLobbyBanter();
+        scheduleNext(45_000 + Math.floor(Math.random() * 15_000));
+      }, delayMs);
+    };
+
+    scheduleNext(3_500);
+    return () => {
+      alive = false;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [screen]);
+
+  const handleSendSquadChat = useCallback(
+    async (text: string) => {
+      const clean = sanitizeChatText(text);
+      if (!clean) return;
+      if (squadClient.getState().room) {
+        squadClient.sendChat(clean);
+        return;
+      }
+
+      const curSave = saveRef.current;
+      const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, isOwnerAccount ? 4 : 3);
+      const historyPayload = curSave.chatMessages
+        .filter((m) => !m.system)
+        .slice(-8)
+        .map((m) => ({
+          sender: m.sender,
+          text: m.text,
+          isPlayer: m.sender === curSave.displayName,
+        }));
+
+      const userMsg = {
+        id: `msg_${Date.now()}_u`,
+        sender: curSave.displayName,
+        text: clean,
+        at: new Date().toISOString(),
+      };
+      setSquadChatError(null);
+      setSave((prev) => ({
+        ...prev,
+        chatMessages: [...prev.chatMessages.slice(-34), userMsg],
+      }));
+
+      if (squadMembers.length === 0) {
+        return;
+      }
+
+      setSquadChatSending(true);
+      try {
+        const curHud = hudRef.current;
+        const matchContext =
+          screen === 'playing' && curHud
+            ? {
+                inMatch: true,
+                phase: curHud.phase,
+                modeId: curHud.modeId,
+                hp: curHud.hp,
+                maxHp: curHud.maxHp,
+                shield: curHud.shield,
+                aliveCount: curHud.aliveCount,
+                eliminations: curHud.eliminations,
+                headshots: curHud.headshots,
+              }
+            : { inMatch: false };
+
+        const res = await fetch('/api/squad-chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            message: clean,
+            playerName: curSave.displayName,
+            lang: curSave.settings.language,
+            members: squadMembers.map((m) => ({ id: m.id, name: m.name, skinId: m.skinId })),
+            history: historyPayload,
+            matchContext,
+          }),
+        });
+        const data = (await res.json()) as {
+          ok?: boolean;
+          replies?: Array<{ memberId: string; sender: string; text: string }>;
+          error?: string;
+          message?: string;
+        };
+
+        if (!res.ok || !data.ok || !Array.isArray(data.replies) || data.replies.length === 0) {
+          setSquadChatError(
+            data.message ||
+              (curSave.settings.language === 'ar'
+                ? 'تعذر الحصول على رد من الفريق الآن.'
+                : 'Could not get a squad reply right now.'),
+          );
+          return;
+        }
+
+        const nowTs = Date.now();
+        const newMsgs = data.replies.map((r, i) => ({
+          id: `msg_${nowTs}_${i}_${r.memberId}`,
+          memberId: r.memberId,
+          sender: r.sender,
+          text: r.text,
+          at: new Date().toISOString(),
+        }));
+        setSave((prev) => ({
+          ...prev,
+          chatMessages: [...prev.chatMessages.slice(-34), ...newMsgs],
+        }));
+        for (const m of newMsgs) {
+          squadVoice.enqueue({
+            messageId: m.id,
+            memberId: m.memberId,
+            sender: m.sender,
+            text: m.text,
+          });
+        }
+      } catch {
+        setSquadChatError(
+          saveRef.current.settings.language === 'ar'
+            ? 'حدث خطأ في الاتصال بالخادم.'
+            : 'Network error while reaching squad chat.',
+        );
+      } finally {
+        setSquadChatSending(false);
+      }
+    },
+    [screen],
+  );
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#0b0e14]">
       {/* Isolated 3D WebGL Canvas Hosts (never re-rendered by HUD ticks!) */}
@@ -1769,6 +2134,7 @@ export default function App() {
           liveSquadCode={squadState.room?.code ?? null}
           liveSquadCount={squadState.room?.players.length ?? 0}
           liveSquadMax={squadState.room?.maxPlayers ?? 4}
+          maxPartySize={isOwnerAccount ? 5 : 4}
           onlineRoomsCount={squadState.publicRooms.length}
           primeTierId={primeSnapshot?.membership?.status === 'active' ? primeSnapshot.membership.tierId : null}
           partnerBadge={selfPartnerBadge}
@@ -1820,6 +2186,24 @@ export default function App() {
             }));
             showToast(lang === 'ar' ? 'تم حفظ التشكيلة في المكعب!' : 'Preset saved to cube!');
           }}
+          chatOpen={squadChatOpen}
+          onToggleChat={() => setSquadChatOpen((v) => !v)}
+        />
+      )}
+
+      {screen === 'lobby' && (
+        <SquadChatPanel
+          variant="lobby"
+          open={squadChatOpen}
+          onToggleOpen={() => setSquadChatOpen((v) => !v)}
+          lang={lang}
+          playerName={save.displayName}
+          partyMembers={save.partyMembers}
+          messages={squadState.room ? squadState.room.chat : save.chatMessages}
+          sending={squadChatSending}
+          error={squadChatError}
+          onSend={handleSendSquadChat}
+          onClear={squadState.room ? undefined : handleClearSquadChat}
         />
       )}
 
@@ -2299,12 +2683,14 @@ export default function App() {
       {screen === 'squad' && (
         <SquadFriendsScreen
           save={save}
+          maxPartySize={isOwnerAccount ? 5 : 4}
           squadState={squadState}
           partnerBadges={partnerBadges}
           inviteUrl={squadClient.getInviteUrl()}
           onInviteFriend={(fid) => {
             const f = save.friends.find((x) => x.id === fid);
-            if (!f || save.partyMembers.length >= 4) return;
+            const maxSquadSize = isOwnerAccount ? 5 : 4;
+            if (!f || save.partyMembers.length >= maxSquadSize) return;
             if (save.partyMembers.some((m) => m.name === f.name)) return;
             setSave((prev) => ({
               ...prev,
@@ -2393,20 +2779,10 @@ export default function App() {
             squadClient.startMatch(modeId);
           }}
           onSendChat={(text) => {
-            const clean = sanitizeChatText(text);
-            if (!clean) return;
-            if (squadClient.getState().room) {
-              squadClient.sendChat(clean);
-              return;
-            }
-            setSave((prev) => ({
-              ...prev,
-              chatMessages: [
-                ...prev.chatMessages.slice(-24),
-                { id: `msg_${Date.now()}`, sender: prev.displayName, text: clean, at: new Date().toISOString() },
-              ],
-            }));
+            void handleSendSquadChat(text);
           }}
+          chatSending={squadChatSending}
+          chatError={squadChatError}
           onOpenOnlineRooms={() => setOnlineRoomsOpen(true)}
         />
       )}
@@ -2629,6 +3005,22 @@ export default function App() {
           onSubmitTrainingCode={(code) => battleEngineRef.current?.submitTrainingCode(code)}
           onCloseTrainingTerminal={() => battleEngineRef.current?.closeCodeTerminal()}
           devConfig={devAuthed ? devConfig : undefined}
+        />
+      )}
+
+      {isPlaying && hud && (
+        <SquadChatPanel
+          variant="match"
+          open={matchChatOpen}
+          onToggleOpen={() => setMatchChatOpen((v) => !v)}
+          lang={lang}
+          playerName={save.displayName}
+          partyMembers={save.partyMembers}
+          messages={squadState.room ? squadState.room.chat : save.chatMessages}
+          sending={squadChatSending}
+          error={squadChatError}
+          onSend={handleSendSquadChat}
+          onClear={squadState.room ? undefined : handleClearSquadChat}
         />
       )}
 

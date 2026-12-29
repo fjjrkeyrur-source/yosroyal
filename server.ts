@@ -14,6 +14,7 @@ import { registerYoskiroRoutes } from './server/yoskiro.ts';
 import { registerHipHopRoutes } from './server/hiphop.ts';
 import { registerVault50Routes } from './server/vault50.ts';
 import { registerLuckyRoyaleRoutes } from './server/luckyRoyale.ts';
+import { registerSquadChatRoutes } from './server/squadChat.ts';
 import { isProtectedOwnerPlayer, issueOrUpdateBan, liftBanRecord, registerAntiCheatAndBanRoutes } from './server/antiCheat.ts';
 import {
   appendAuditLog,
@@ -3321,6 +3322,9 @@ async function startServer() {
     requireAdmin,
     getAdminStaff: (req) => (req as AuthedRequest).adminStaff,
   });
+
+  // ---------------- DYNAMIC AI SQUAD CHAT ----------------
+  registerSquadChatRoutes(app);
 
   // Return 404 JSON for unknown /api/* routes so SPA fallback does not swallow them
   app.use('/api', (_req, res) => {

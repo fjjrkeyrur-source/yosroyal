@@ -79,6 +79,8 @@ const SKIN_CATALOG = [
   { id: 'skin_motawwer_evo', ar: 'سكن مطور (طوران)', en: 'Motawwer Evo (2 Styles)' },
   { id: 'skin_criminal_red', ar: 'كرمنال الأحمر', en: 'Red Criminal' },
   { id: 'skin_abu_refai', ar: 'ابو رفاعي X — أقوى سكن في التاريخ', en: 'ABU REFAI X — Strongest in History' },
+  { id: 'skin_void_eclipse', ar: 'الثقب الأسود — VOID ECLIPSE', en: 'VOID ECLIPSE — BLACK HOLE' },
+  { id: 'skin_m10_imperial', ar: 'M10 — الإمبراطور الأسطوري', en: 'M10 — IMPERIAL LEGEND' },
   { id: 'skin_s10_flame', ar: 'إس 10 اللهب — S10', en: 'S10 Flame' },
   { id: 'skin_cyber_angel', ar: 'سايبر نيون الملائكي', en: 'Cyber Neon Angel' },
   { id: 'skin_f_captain', ar: 'كابتن F الأزرق', en: 'Blue Captain F' },

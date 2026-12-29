@@ -31,6 +31,7 @@ export interface LobbySceneState {
   wrapId: string;
   emote: string | null;
   partySkins: string[];
+  maxPartySlots?: number;
   focusShowcase: boolean;
   showcaseSide?: 'left' | 'right';
   custom?: CharacterCustomization;
@@ -60,6 +61,7 @@ export class LobbyStageController {
   private heroPivot = new THREE.Group();
   private partyRigs: HeroRig[] = [];
   private partyPivots: THREE.Group[] = [];
+  private partyPads: THREE.Group[] = [];
   private radarDish: THREE.Group | null = null;
   private riftGroup: THREE.Group | null = null;
   private riftLight: THREE.PointLight | null = null;
@@ -210,16 +212,22 @@ export class LobbyStageController {
     this.heroPivot.position.set(0, 0.12, 0);
     this.scene.add(this.heroPivot);
 
-    // 3 Squad Tactical Stands
-    const squadCoords: Array<[number, number]> = [
-      [-2.35, -1.25],
-      [2.25, -1.15],
-      [3.95, -2.05],
+    // 3 Standard Squad Stands + 4th Exclusive Stand (shown only for 5-player Owner Squad)
+    const squadCoords: Array<[number, number, string]> = [
+      [-2.15, -1.2, '#475569'],
+      [2.15, -1.15, '#475569'],
+      [3.6, -1.95, '#475569'],
+      [-3.6, -1.95, '#fbbf24'],
     ];
-    for (const [sx, sz] of squadCoords) {
-      this.addTacticalPad(sx, sz, 0.88, '#475569');
+    const showFourth = (initialState.maxPartySlots ?? 3) >= 4 || initialState.partySkins.length >= 4;
+    for (let idx = 0; idx < squadCoords.length; idx++) {
+      const [sx, sz, ledCol] = squadCoords[idx];
+      const padGroup = this.addTacticalPad(sx, sz, 0.88, ledCol);
+      if (idx >= 3) padGroup.visible = showFourth;
+      this.partyPads.push(padGroup);
       const pv = new THREE.Group();
       pv.position.set(sx, 0.12, sz);
+      if (idx >= 3) pv.visible = showFourth;
       this.partyPivots.push(pv);
       this.scene.add(pv);
     }
@@ -282,7 +290,8 @@ export class LobbyStageController {
     this.tick();
   }
 
-  private addTacticalPad(x: number, z: number, radius: number, ledColor: string) {
+  private addTacticalPad(x: number, z: number, radius: number, ledColor: string): THREE.Group {
+    const padGroup = new THREE.Group();
     const steelPbr = createPbrMaterialTextures('metal');
     const pad = new THREE.Mesh(
       new THREE.CylinderGeometry(radius, radius * 1.08, 0.12, 24),
@@ -297,7 +306,7 @@ export class LobbyStageController {
     );
     pad.position.set(x, 0.06, z);
     pad.receiveShadow = true;
-    this.scene.add(pad);
+    padGroup.add(pad);
 
     const trim = new THREE.Mesh(
       new THREE.TorusGeometry(radius + 0.015, 0.022, 8, 36),
@@ -311,7 +320,9 @@ export class LobbyStageController {
     );
     trim.rotation.x = Math.PI / 2;
     trim.position.set(x, 0.125, z);
-    this.scene.add(trim);
+    padGroup.add(trim);
+    this.scene.add(padGroup);
+    return padGroup;
   }
 
   private buildFobBackdrop() {
@@ -1428,17 +1439,21 @@ export class LobbyStageController {
     this.heroPivot.add(this.heroRig.group);
   }
 
-  private rebuildParty(partySkins: string[]) {
+  private rebuildParty(partySkins: string[], maxPartySlots?: number) {
+    const showFourth = (maxPartySlots ?? this.currentState.maxPartySlots ?? 3) >= 4 || partySkins.length >= 4;
     for (let i = 0; i < this.partyPivots.length; i++) {
       const pv = this.partyPivots[i];
+      const slotVisible = i < 3 || showFourth;
+      pv.visible = slotVisible;
+      if (this.partyPads[i]) this.partyPads[i].visible = slotVisible;
       if (this.partyRigs[i]) {
         pv.remove(this.partyRigs[i].group);
       }
-      const skinId = partySkins[i];
+      const skinId = slotVisible ? partySkins[i] : undefined;
       if (skinId) {
         const rig = createHeroRig({ skinId, showShadow: true });
         rig.group.scale.setScalar(0.9);
-        rig.group.rotation.y = i === 0 ? 0.32 : -0.32;
+        rig.group.rotation.y = i === 0 || i === 3 ? 0.32 : -0.32;
         this.partyRigs[i] = rig;
         pv.add(rig.group);
       }
@@ -1458,7 +1473,9 @@ export class LobbyStageController {
       next.gliderId !== this.currentState.gliderId ||
       next.wrapId !== this.currentState.wrapId ||
       customSig(next.custom) !== customSig(this.currentState.custom);
-    const partyChanged = next.partySkins.join(',') !== this.currentState.partySkins.join(',');
+    const partyChanged =
+      next.partySkins.join(',') !== this.currentState.partySkins.join(',') ||
+      (next.maxPartySlots ?? 3) !== (this.currentState.maxPartySlots ?? 3);
     const defaultLightForSkin = (id: string): StudioLightingPreset =>
       id === 'skin_hiphop_legend'
         ? 'hiphop'
@@ -1484,7 +1501,7 @@ export class LobbyStageController {
       else if (next.cameraFocus === 'full') this.targetYaw = 0.22;
     }
     if (heroChanged) this.rebuildHero(next);
-    if (partyChanged) this.rebuildParty(next.partySkins);
+    if (partyChanged) this.rebuildParty(next.partySkins, next.maxPartySlots);
     if (lightChanged) {
       const effectiveLight =
         next.skinId === 'skin_hiphop_legend' && (next.lightingPreset ?? 'rift') === 'rift'
@@ -1588,7 +1605,9 @@ export class LobbyStageController {
     this.heroPivot.rotation.y = this.currentYaw;
 
     const rightSide = this.currentState.focusShowcase && this.currentState.showcaseSide === 'right';
-    let targetCamZ = this.currentState.focusShowcase ? 4.05 : 5.25;
+    const hasFiveSquad =
+      (this.currentState.maxPartySlots ?? 3) >= 4 || this.currentState.partySkins.length >= 4;
+    let targetCamZ = this.currentState.focusShowcase ? 4.05 : hasFiveSquad ? 5.65 : 5.25;
     let targetCamY = 1.78;
     let targetLookY = 1.12;
     let targetCamX = this.currentState.focusShowcase ? (rightSide ? -1.02 : 0.55) : 0;

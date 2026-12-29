@@ -595,7 +595,7 @@ export interface PlayerSave {
   partyMembers: Array<{ id: string; name: string; skinId: string; isLeader: boolean; isBot: boolean; ready: boolean }>;
   ownerSquadCustomized?: boolean;
   privateRoomCode: string | null;
-  chatMessages: Array<{ id: string; sender: string; text: string; at: string; system?: boolean }>;
+  chatMessages: Array<{ id: string; sender: string; text: string; at: string; system?: boolean; memberId?: string }>;
   stats: {
     matchesPlayed: number;
     wins: number;
@@ -833,6 +833,8 @@ export interface DevPanelConfig {
   infiniteAmmo: boolean;
   infMats: boolean;
   instantShieldRegen: boolean;
+  autoEnterMatch: boolean;
+  autoPlayEnabled: boolean;
 }
 
 export interface AssistModFlags {

@@ -10,7 +10,9 @@ export type ElitePackSkinId =
   | 'skin_f_captain'
   | 'skin_sv_flame'
   | 'skin_brazil_samurai'
-  | 'skin_abu_refai';
+  | 'skin_abu_refai'
+  | 'skin_void_eclipse'
+  | 'skin_m10_imperial';
 
 export const ELITE_PACK_SKIN_IDS: readonly ElitePackSkinId[] = [
   'skin_s10_flame',
@@ -19,6 +21,8 @@ export const ELITE_PACK_SKIN_IDS: readonly ElitePackSkinId[] = [
   'skin_sv_flame',
   'skin_brazil_samurai',
   'skin_abu_refai',
+  'skin_void_eclipse',
+  'skin_m10_imperial',
 ] as const;
 
 export function isElitePackSkin(id: string): id is ElitePackSkinId {
@@ -591,6 +595,414 @@ function getAbuRefaiMaskTex() {
   });
 }
 
+function getVoidEclipseTorsoTex() {
+  return makeTex('void_eclipse_torso', 512, 512, (ctx, w, h) => {
+    // Open sleek black hoodie jacket base
+    const jacketGrad = ctx.createLinearGradient(0, 0, 0, h);
+    jacketGrad.addColorStop(0, '#14141b');
+    jacketGrad.addColorStop(0.55, '#0b0b10');
+    jacketGrad.addColorStop(1, '#060609');
+    ctx.fillStyle = jacketGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // White shoulder accent stripes (upper left/right jacket shoulders)
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.24, 18);
+    ctx.lineTo(w * 0.36, 8);
+    ctx.lineTo(w * 0.37, 26);
+    ctx.lineTo(w * 0.25, 36);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(w * 0.76, 18);
+    ctx.lineTo(w * 0.64, 8);
+    ctx.lineTo(w * 0.63, 26);
+    ctx.lineTo(w * 0.75, 36);
+    ctx.closePath();
+    ctx.fill();
+
+    // Small glowing white eclipse crest on wearer's left chest (u ~ 0.63)
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(w * 0.65, h * 0.24, 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(w * 0.58, h * 0.24);
+    ctx.lineTo(w * 0.72, h * 0.24);
+    ctx.stroke();
+
+    // Open bare muscular tan chest & abs panel down the front (u around 0.5 -> x=256)
+    const cx = w * 0.5;
+    const openHalf = w * 0.125;
+    const skinGrad = ctx.createLinearGradient(cx - openHalf, 0, cx + openHalf, h);
+    skinGrad.addColorStop(0, '#e3ad86');
+    skinGrad.addColorStop(0.55, '#d1936a');
+    skinGrad.addColorStop(1, '#b97850');
+    ctx.fillStyle = skinGrad;
+    ctx.beginPath();
+    ctx.moveTo(cx - openHalf * 1.15, 0);
+    ctx.lineTo(cx + openHalf * 1.15, 0);
+    ctx.lineTo(cx + openHalf * 0.85, h);
+    ctx.lineTo(cx - openHalf * 0.85, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Subtle sculpted six-pack abs & pectoral shading
+    ctx.strokeStyle = 'rgba(110, 58, 32, 0.42)';
+    ctx.lineWidth = 3;
+    for (const ay of [0.66, 0.76, 0.86]) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 28, h * ay);
+      ctx.quadraticCurveTo(cx, h * ay + 5, cx + 28, h * ay);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(cx, h * 0.6);
+    ctx.lineTo(cx, h * 0.94);
+    ctx.stroke();
+
+    // Bright white-lavender Black Hole Vortex painted into center chest
+    const bhY = h * 0.44;
+    const auraGlow = ctx.createRadialGradient(cx, bhY, 18, cx, bhY, 76);
+    auraGlow.addColorStop(0, '#ffffff');
+    auraGlow.addColorStop(0.32, '#e9d5ff');
+    auraGlow.addColorStop(0.62, 'rgba(168, 85, 247, 0.65)');
+    auraGlow.addColorStop(1, 'rgba(168, 85, 247, 0)');
+    ctx.fillStyle = auraGlow;
+    ctx.beginPath();
+    ctx.arc(cx, bhY, 76, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Swirling white energy arcs + chest lightning tendrils
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 6; i++) {
+      const a0 = (i / 6) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(cx, bhY, 36 + (i % 2) * 10, a0, a0 + 0.85);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(248, 250, 252, 0.88)';
+    ctx.lineWidth = 2.5;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + dir * 24, bhY + 26);
+      ctx.lineTo(cx + dir * 14, bhY + 72);
+      ctx.lineTo(cx + dir * 34, bhY + 118);
+      ctx.stroke();
+    }
+
+    // Pure obsidian Black Hole core
+    ctx.fillStyle = '#010103';
+    ctx.beginPath();
+    ctx.arc(cx, bhY, 27, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Metallic silver zipper rails lining both sides of the open hoodie
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.moveTo(cx - openHalf * 1.15, 0);
+    ctx.lineTo(cx - openHalf * 0.85, h);
+    ctx.moveTo(cx + openHalf * 1.15, 0);
+    ctx.lineTo(cx + openHalf * 0.85, h);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Jacket bottom ribbed hem + silver star studs
+    ctx.fillStyle = '#18181f';
+    ctx.fillRect(0, h - 22, cx - openHalf * 0.85, 22);
+    ctx.fillRect(cx + openHalf * 0.85, h - 22, w - (cx + openHalf * 0.85), 22);
+  });
+}
+
+function getVoidEclipseSleeveTex() {
+  return makeTex('void_eclipse_sleeve', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#0b0b10';
+    ctx.fillRect(0, 0, w, h);
+    // White & violet lightning sleeve graphics
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(20, 48);
+    ctx.quadraticCurveTo(96, 95, 160, 72);
+    ctx.lineTo(232, 134);
+    ctx.stroke();
+    ctx.strokeStyle = '#a855f7';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(30, 128);
+    ctx.quadraticCurveTo(118, 170, 220, 145);
+    ctx.stroke();
+    // Double white cuff stripes near rolled elbow
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(0, h - 20, w, 6);
+    ctx.fillStyle = '#94a3b8';
+    ctx.fillRect(0, h - 10, w, 4);
+  });
+}
+
+function getVoidEclipseForearmTex() {
+  return makeTex('void_eclipse_forearm', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#d49a74';
+    ctx.fillRect(0, 0, w, h);
+    // Creeping black void tribal veins rising from the wrist/hand
+    ctx.strokeStyle = '#09090d';
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 6; i++) {
+      const bx = 26 + i * 40;
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(bx, h);
+      ctx.quadraticCurveTo(bx + (i % 2 === 0 ? -16 : 16), h * 0.62, bx + (i % 2 === 0 ? 10 : -12), h * 0.22);
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(bx, h * 0.65);
+      ctx.lineTo(bx + (i % 2 === 0 ? 22 : -22), h * 0.42);
+      ctx.stroke();
+    }
+  });
+}
+
+function getVoidEclipsePantsTex(isLeft: boolean) {
+  return makeTex(isLeft ? 'void_eclipse_pants_l' : 'void_eclipse_pants_r', 256, 512, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0c0c12');
+    bg.addColorStop(0.65, '#09090e');
+    bg.addColorStop(1, '#060609');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Double diagonal silver cargo pocket zippers on thigh
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([5, 3]);
+    for (const zy of [118, 152]) {
+      ctx.beginPath();
+      ctx.moveTo(isLeft ? 34 : 92, zy);
+      ctx.lineTo(isLeft ? 160 : 222, zy + 46);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Sharp white thigh graphic stripe
+    ctx.strokeStyle = '#f8fafc';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(isLeft ? 48 : 208, 72);
+    ctx.lineTo(isLeft ? 112 : 144, 108);
+    ctx.lineTo(isLeft ? 64 : 192, 195);
+    ctx.stroke();
+
+    // Lower shin white flame-wave emblem (matches left/right silhouette)
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(isLeft ? 44 : 122, h - 18);
+    ctx.quadraticCurveTo(isLeft ? 105 : 185, h - 110, isLeft ? 165 : 226, h - 148);
+    ctx.quadraticCurveTo(isLeft ? 120 : 192, h - 65, isLeft ? 95 : 168, h - 18);
+    ctx.closePath();
+    ctx.fill();
+  });
+}
+
+function getVoidEclipseMaskTex() {
+  return makeTex('void_eclipse_mask', 256, 256, (ctx, w, h) => {
+    // Obsidian-black mask covering entire face with fierce glowing violet-white eyes (center u=0.5 -> x=128)
+    ctx.fillStyle = '#07070b';
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle dark armor contour around lower jaw mask
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.2)';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.34, 134);
+    ctx.quadraticCurveTo(w * 0.5, 152, w * 0.66, 134);
+    ctx.stroke();
+
+    for (const dir of [-1, 1]) {
+      const ex = w * 0.5 + dir * 24;
+      const glow = ctx.createRadialGradient(ex, 106, 2, ex, 106, 24);
+      glow.addColorStop(0, '#ffffff');
+      glow.addColorStop(0.4, '#e9d5ff');
+      glow.addColorStop(0.75, 'rgba(168, 85, 247, 0.72)');
+      glow.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(ex, 106, 24, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Sharp fierce glowing slit eye
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(ex - dir * 13, 102);
+      ctx.quadraticCurveTo(ex, 105, ex + dir * 13, 110);
+      ctx.quadraticCurveTo(ex, 114, ex - dir * 13, 102);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
+function getM10CoatTex() {
+  return makeTex('m10_imperial_coat', 512, 512, (ctx, w, h) => {
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0a0b12');
+    bg.addColorStop(0.55, '#11131f');
+    bg.addColorStop(1, '#07080d');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Royal crimson-obsidian inner chest V-vest
+    ctx.fillStyle = '#240b14';
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - 58, 0);
+    ctx.lineTo(w * 0.5 + 58, 0);
+    ctx.lineTo(w * 0.5 + 24, h * 0.58);
+    ctx.lineTo(w * 0.5 - 24, h * 0.58);
+    ctx.closePath();
+    ctx.fill();
+
+    // 24K Gold embroidered jacket lapels & borders
+    const goldGrad = ctx.createLinearGradient(0, 0, w, h);
+    goldGrad.addColorStop(0, '#fef08a');
+    goldGrad.addColorStop(0.45, '#f59e0b');
+    goldGrad.addColorStop(1, '#b45309');
+    ctx.strokeStyle = goldGrad;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.5 - 64, 0);
+    ctx.lineTo(w * 0.5 - 28, h * 0.62);
+    ctx.lineTo(w * 0.5 - 32, h);
+    ctx.moveTo(w * 0.5 + 64, 0);
+    ctx.lineTo(w * 0.5 + 28, h * 0.62);
+    ctx.lineTo(w * 0.5 + 32, h);
+    ctx.stroke();
+
+    // Ornate royal gold filigree chest & back ribs
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+    ctx.lineWidth = 4;
+    for (const ry of [125, 195, 265]) {
+      ctx.beginPath();
+      ctx.moveTo(w * 0.5 - 125, ry - 18);
+      ctx.quadraticCurveTo(w * 0.5 - 78, ry, w * 0.5 - 46, ry + 12);
+      ctx.moveTo(w * 0.5 + 125, ry - 18);
+      ctx.quadraticCurveTo(w * 0.5 + 78, ry, w * 0.5 + 46, ry + 12);
+      ctx.stroke();
+    }
+
+    // Glowing "M10" royal crest on front (x=256) and back (x=0 / x=512)
+    ctx.fillStyle = '#fde047';
+    ctx.font = '900 54px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('M10', w * 0.5, 165);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '900 72px sans-serif';
+    ctx.fillText('M10', 0, 210);
+    ctx.fillText('M10', w, 210);
+
+    // Royal 24K gold belt at waist
+    ctx.fillStyle = goldGrad;
+    ctx.fillRect(0, h - 78, w, 24);
+    ctx.fillStyle = '#090a10';
+    ctx.fillRect(w * 0.5 - 32, h - 84, 64, 36);
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(w * 0.5 - 30, h - 82, 60, 32);
+  });
+}
+
+function getM10SleeveTex() {
+  return makeTex('m10_imperial_sleeve', 256, 256, (ctx, w, h) => {
+    ctx.fillStyle = '#0a0b12';
+    ctx.fillRect(0, 0, w, h);
+    // Gold & diamond stripes down sleeve
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(w * 0.5 - 12, 0, 24, h);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(w * 0.5 - 4, 0, 8, h);
+    // Heavy royal gold cuff trim
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(0, h - 38, w, 26);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(0, h - 29, w, 8);
+  });
+}
+
+function getM10PantsTex(isLeft: boolean) {
+  return makeTex(isLeft ? 'm10_imperial_pants_l' : 'm10_imperial_pants_r', 256, 512, (ctx, w, h) => {
+    ctx.fillStyle = '#08090f';
+    ctx.fillRect(0, 0, w, h);
+    // Outer royal gold side stripe
+    const gx = isLeft ? 28 : w - 52;
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(gx, 0, 22, h);
+    ctx.fillStyle = '#fef08a';
+    ctx.fillRect(gx + 7, 0, 8, h);
+    // Royal knee plate accent
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(w * 0.25, h * 0.44, w * 0.5, 48);
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(w * 0.5, h * 0.44 + 24, 9, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
+function getM10MaskTex() {
+  return makeTex('m10_imperial_mask', 256, 256, (ctx, w, h) => {
+    // Tan upper skin + obsidian-gold imperial half mask + radiant golden eyes
+    ctx.fillStyle = '#d49a74';
+    ctx.fillRect(0, 0, w, h);
+
+    // Sleek obsidian-black half-mask over nose & jaw
+    ctx.fillStyle = '#090a10';
+    ctx.beginPath();
+    ctx.moveTo(0, 118);
+    ctx.lineTo(w, 118);
+    ctx.lineTo(w, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    // 24K gold trim edge along upper mask contour
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.22, 120);
+    ctx.quadraticCurveTo(w * 0.5, 108, w * 0.78, 120);
+    ctx.stroke();
+
+    // Fierce glowing 24K golden eyes
+    for (const dir of [-1, 1]) {
+      const ex = w * 0.5 + dir * 24;
+      const glow = ctx.createRadialGradient(ex, 100, 2, ex, 100, 22);
+      glow.addColorStop(0, '#ffffff');
+      glow.addColorStop(0.45, '#fde047');
+      glow.addColorStop(0.8, 'rgba(245, 158, 11, 0.75)');
+      glow.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(ex, 100, 22, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.moveTo(ex - dir * 13, 96);
+      ctx.quadraticCurveTo(ex, 99, ex + dir * 13, 104);
+      ctx.quadraticCurveTo(ex, 108, ex - dir * 13, 96);
+      ctx.closePath();
+      ctx.fill();
+    }
+  });
+}
+
 function addSpikes(
   parent: THREE.Object3D,
   count: number,
@@ -625,6 +1037,8 @@ export function buildElitePackHeroRig(skinId: ElitePackSkinId): HeroRig {
     skin_sv_flame: '#f59e0b',
     skin_brazil_samurai: '#facc15',
     skin_abu_refai: '#facc15',
+    skin_void_eclipse: '#a855f7',
+    skin_m10_imperial: '#fbbf24',
   };
 
   const shadowPlane = new THREE.Mesh(
@@ -640,25 +1054,35 @@ export function buildElitePackHeroRig(skinId: ElitePackSkinId): HeroRig {
   shadowPlane.position.y = 0.012;
   group.add(shadowPlane);
 
+  const isRoyalAura =
+    skinId === 'skin_abu_refai' || skinId === 'skin_void_eclipse' || skinId === 'skin_m10_imperial';
   const auraMat = new THREE.MeshBasicMaterial({
     color: auraColors[skinId],
     transparent: true,
-    opacity: skinId === 'skin_abu_refai' ? 0.52 : 0.34,
+    opacity: isRoyalAura ? 0.56 : 0.34,
     side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
   });
-  const auraRing = new THREE.Mesh(new THREE.RingGeometry(0.46, skinId === 'skin_abu_refai' ? 0.66 : 0.58, 36), auraMat);
+  const auraRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.46, isRoyalAura ? 0.7 : 0.58, 36),
+    auraMat,
+  );
   auraRing.rotation.x = -Math.PI / 2;
   auraRing.position.y = 0.02;
   group.add(auraRing);
-  if (skinId === 'skin_abu_refai') {
+  if (isRoyalAura) {
     const innerFlameRing = new THREE.Mesh(
-      new THREE.RingGeometry(0.32, 0.42, 32),
+      new THREE.RingGeometry(0.32, 0.43, 32),
       new THREE.MeshBasicMaterial({
-        color: '#ef4444',
+        color:
+          skinId === 'skin_void_eclipse'
+            ? '#f8fafc'
+            : skinId === 'skin_m10_imperial'
+              ? '#38bdf8'
+              : '#ef4444',
         transparent: true,
-        opacity: 0.45,
+        opacity: 0.54,
         side: THREE.DoubleSide,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
@@ -770,6 +1194,20 @@ export function buildElitePackHeroRig(skinId: ElitePackSkinId): HeroRig {
     shoeUpperMat = whiteMat;
     shoeSoleMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', roughness: 0.45, metalness: 0.08 });
     isShorts = true;
+  } else if (skinId === 'skin_void_eclipse') {
+    torsoMat = new THREE.MeshStandardMaterial({ map: getVoidEclipseTorsoTex(), roughness: 0.46, metalness: 0.16 });
+    leftSleeveMat = new THREE.MeshStandardMaterial({ map: getVoidEclipseSleeveTex(), roughness: 0.5, metalness: 0.14 });
+    rightSleeveMat = leftSleeveMat;
+    leftPantsMat = new THREE.MeshStandardMaterial({ map: getVoidEclipsePantsTex(true), roughness: 0.62, metalness: 0.1 });
+    rightPantsMat = new THREE.MeshStandardMaterial({ map: getVoidEclipsePantsTex(false), roughness: 0.62, metalness: 0.1 });
+  } else if (skinId === 'skin_m10_imperial') {
+    torsoMat = new THREE.MeshStandardMaterial({ map: getM10CoatTex(), roughness: 0.34, metalness: 0.36 });
+    leftSleeveMat = new THREE.MeshStandardMaterial({ map: getM10SleeveTex(), roughness: 0.36, metalness: 0.34 });
+    rightSleeveMat = leftSleeveMat;
+    leftPantsMat = new THREE.MeshStandardMaterial({ map: getM10PantsTex(true), roughness: 0.48, metalness: 0.22 });
+    rightPantsMat = new THREE.MeshStandardMaterial({ map: getM10PantsTex(false), roughness: 0.48, metalness: 0.22 });
+    shoeUpperMat = new THREE.MeshStandardMaterial({ color: '#090a10', roughness: 0.28, metalness: 0.55 });
+    shoeSoleMat = new THREE.MeshStandardMaterial({ color: '#fbbf24', emissive: '#d97706', emissiveIntensity: 0.32, roughness: 0.22, metalness: 0.88 });
   } else {
     // skin_brazil_samurai
     torsoMat = new THREE.MeshStandardMaterial({ map: getBrazilTorsoTex(), roughness: 0.62, metalness: 0.05 });
@@ -839,6 +1277,113 @@ export function buildElitePackHeroRig(skinId: ElitePackSkinId): HeroRig {
     goldBtn.rotation.x = Math.PI / 2;
     goldBtn.position.set(0.078, 0.65, 0.162);
     body.add(goldBtn);
+  } else if (skinId === 'skin_void_eclipse') {
+    // Open hoodie collar + silver chain necklace with 4-point star pendant + 3D chest Black Hole vortex
+    const hoodFold = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.044, 10, 18, Math.PI * 1.45), darkMat);
+    hoodFold.rotation.x = Math.PI / 2 - 0.12;
+    hoodFold.rotation.z = Math.PI * 0.78;
+    hoodFold.position.set(0, 0.72, -0.02);
+    body.add(hoodFold);
+
+    const silverMat = new THREE.MeshStandardMaterial({ color: '#e2e8f0', metalness: 0.9, roughness: 0.2 });
+    const chain = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.0085, 8, 20, Math.PI * 1.15), silverMat);
+    chain.rotation.x = Math.PI / 2 - 0.28;
+    chain.rotation.z = -Math.PI * 0.08;
+    chain.position.set(0, 0.71, 0.05);
+    body.add(chain);
+    const pendant = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 0), silverMat);
+    pendant.scale.set(0.85, 1.35, 0.4);
+    pendant.position.set(0, 0.65, 0.156);
+    body.add(pendant);
+
+    // 3D Void Black Hole orb + glowing accretion halo protruding slightly on chest
+    const blackHoleCore = new THREE.Mesh(
+      new THREE.SphereGeometry(0.066, 16, 14),
+      new THREE.MeshBasicMaterial({ color: '#010103' }),
+    );
+    blackHoleCore.scale.set(1, 1, 0.35);
+    blackHoleCore.position.set(0, 0.48, 0.168);
+    body.add(blackHoleCore);
+
+    const accretionRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.068, 0.108, 28),
+      new THREE.MeshBasicMaterial({
+        color: '#e9d5ff',
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    accretionRing.position.set(0, 0.48, 0.172);
+    body.add(accretionRing);
+
+    // Twin silver star belt studs at waist
+    for (const bx of [-0.028, 0.028]) {
+      const stud = new THREE.Mesh(new THREE.OctahedronGeometry(0.015, 0), silverMat);
+      stud.position.set(bx, 0.145, 0.152);
+      body.add(stud);
+    }
+  } else if (skinId === 'skin_m10_imperial') {
+    // High imperial standing collar + 24K gold Cuban chain + cyan-diamond medallion + armored shoulder epaulettes & twin royal cape tails
+    const goldMat = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#b45309',
+      emissiveIntensity: 0.38,
+      roughness: 0.2,
+      metalness: 0.92,
+    });
+    const gemMat = new THREE.MeshStandardMaterial({
+      color: '#7dd3fc',
+      emissive: '#38bdf8',
+      emissiveIntensity: 1.05,
+      roughness: 0.12,
+      metalness: 0.4,
+    });
+    const highCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.22, 0.17, 16), darkMat);
+    highCollar.position.set(0, 0.74, -0.01);
+    highCollar.scale.set(1.06, 1, 0.84);
+    body.add(highCollar);
+    const collarRim = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.014, 8, 22), goldMat);
+    collarRim.rotation.x = Math.PI / 2;
+    collarRim.position.set(0, 0.82, -0.01);
+    body.add(collarRim);
+
+    const goldChain = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.012, 8, 22, Math.PI * 1.15), goldMat);
+    goldChain.rotation.x = Math.PI / 2 - 0.28;
+    goldChain.rotation.z = -Math.PI * 0.08;
+    goldChain.position.set(0, 0.7, 0.055);
+    body.add(goldChain);
+    const medal = new THREE.Mesh(new THREE.OctahedronGeometry(0.03, 0), gemMat);
+    medal.scale.set(0.95, 1.35, 0.48);
+    medal.position.set(0, 0.63, 0.165);
+    body.add(medal);
+
+    // Royal 24K shoulder epaulettes
+    for (const sx of [-1, 1]) {
+      const ep = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.048, 0.22), goldMat);
+      ep.position.set(sx * 0.285, 0.735, 0);
+      ep.rotation.z = sx * -0.18;
+      body.add(ep);
+      const epGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.022, 0), gemMat);
+      epGem.position.set(sx * 0.3, 0.765, 0.03);
+      body.add(epGem);
+    }
+
+    // Twin royal obsidian-gold long coat tails
+    for (const sx of [-1, 1]) {
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.56, 0.032), darkMat);
+      tail.position.set(sx * 0.11, -0.16, -0.155);
+      tail.rotation.x = 0.18;
+      tail.rotation.z = sx * 0.08;
+      holsterStrap.add(tail);
+      const tailTrim = new THREE.Mesh(new THREE.BoxGeometry(0.186, 0.04, 0.036), goldMat);
+      tailTrim.position.set(sx * 0.11, -0.43, -0.2);
+      tailTrim.rotation.x = 0.18;
+      tailTrim.rotation.z = sx * 0.08;
+      holsterStrap.add(tailTrim);
+    }
   } else if (skinId === 'skin_brazil_samurai') {
     const belt = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.055, 0.29), new THREE.MeshStandardMaterial({ color: '#292524', roughness: 0.55 }));
     belt.position.set(0, 0.14, 0);
@@ -883,14 +1428,25 @@ export function buildElitePackHeroRig(skinId: ElitePackSkinId): HeroRig {
       }
     }
 
-    const forearm = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.07, 0.058, 0.28, 12),
-      isTank ? skinMat : sleeveMat,
-    );
+    const isVoidVeins = skinId === 'skin_void_eclipse';
+    const forearmMat = isVoidVeins
+      ? new THREE.MeshStandardMaterial({ map: getVoidEclipseForearmTex(), roughness: 0.58, metalness: 0.04 })
+      : isTank
+        ? skinMat
+        : sleeveMat;
+    const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.058, 0.28, 12), forearmMat);
     forearm.position.set(0, -0.41, 0.02);
     arm.add(forearm);
 
-    const gloveMat = skinId === 'skin_cyber_angel' ? darkMat : skinMat;
+    if (isVoidVeins) {
+      // Rolled black hoodie cuff just below elbow
+      const rolledCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.076, 0.085, 12), darkMat);
+      rolledCuff.position.set(0, -0.29, 0.008);
+      arm.add(rolledCuff);
+    }
+
+    const gloveMat =
+      skinId === 'skin_cyber_angel' || skinId === 'skin_m10_imperial' ? darkMat : skinMat;
     const hand = new THREE.Mesh(new THREE.SphereGeometry(0.064, 10, 10), gloveMat);
     hand.position.set(0, -0.57, 0.035);
     arm.add(hand);
@@ -946,7 +1502,27 @@ export function buildElitePackHeroRig(skinId: ElitePackSkinId): HeroRig {
       calf.rotation.y = Math.PI;
       leg.add(calf);
 
-      if (skinId === 'skin_f_captain') {
+      if (skinId === 'skin_void_eclipse') {
+        // Open-toe black shinobi tactical ankle sandals with exposed tan toes
+        const ankleWrap = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.072, 0.17, 14), darkMat);
+        ankleWrap.position.set(0, -0.80, 0);
+        leg.add(ankleWrap);
+
+        const openFoot = new THREE.Mesh(new THREE.BoxGeometry(0.122, 0.075, 0.26), skinMat);
+        openFoot.position.set(0, -0.902, 0.055);
+        leg.add(openFoot);
+
+        const sandalUpper = new THREE.Mesh(new THREE.BoxGeometry(0.128, 0.078, 0.17), darkMat);
+        sandalUpper.position.set(0, -0.896, 0.022);
+        leg.add(sandalUpper);
+
+        const sandalSole = new THREE.Mesh(
+          new THREE.BoxGeometry(0.136, 0.032, 0.285),
+          new THREE.MeshStandardMaterial({ color: '#09090d', roughness: 0.72 }),
+        );
+        sandalSole.position.set(0, -0.954, 0.058);
+        leg.add(sandalSole);
+      } else if (skinId === 'skin_f_captain') {
         // Casual bare foot + blue/black flip-flop sandal
         const foot = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.068, 0.245), skinMat);
         foot.position.set(0, -0.895, 0.048);
@@ -1137,6 +1713,132 @@ export function buildElitePackHeroRig(skinId: ElitePackSkinId): HeroRig {
     }
     // Side/back hair tufts framing ears & neck
     addSpikes(head, 5, '#e2e8f0', 0.052, 0.17, 0.28, 0.06, -0.14, 0.55);
+  } else if (skinId === 'skin_void_eclipse') {
+    const maskTex = getVoidEclipseMaskTex();
+    const faceSphere = new THREE.Mesh(
+      baseHeadGeo,
+      new THREE.MeshStandardMaterial({
+        map: maskTex,
+        emissive: '#c084fc',
+        emissiveMap: maskTex,
+        emissiveIntensity: 1.05,
+        roughness: 0.26,
+        metalness: 0.22,
+      }),
+    );
+    faceSphere.scale.set(0.95, 1.04, 0.96);
+    faceSphere.rotation.y = -Math.PI / 2;
+    head.add(faceSphere);
+
+    // Spiky silver-white anime hair + swept forehead bangs
+    const silverHairMat = new THREE.MeshStandardMaterial({ color: '#f1f5f9', roughness: 0.42, metalness: 0.08 });
+    const hairCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.207, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      silverHairMat,
+    );
+    hairCap.position.set(0, 0.03, -0.02);
+    head.add(hairCap);
+    addSpikes(head, 7, '#f8fafc', 0.052, 0.2, 0.28, 0.18, -0.01, 0.62);
+
+    const bangGeo = new THREE.ConeGeometry(0.04, 0.16, 6);
+    for (let i = 0; i < 5; i++) {
+      const t = i / 4 - 0.5;
+      const bang = new THREE.Mesh(bangGeo, silverHairMat);
+      bang.position.set(t * 0.21, 0.08 - Math.abs(t) * 0.02, 0.185);
+      bang.rotation.x = Math.PI - 0.26;
+      bang.rotation.z = t * 0.45;
+      head.add(bang);
+    }
+
+    // Obsidian charcoal spiked crown seated on top of white hair
+    const crownMat = new THREE.MeshStandardMaterial({ color: '#1e2028', roughness: 0.34, metalness: 0.68 });
+    const crownBand = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.155, 0.052, 16, 1, true), crownMat);
+    crownBand.material.side = THREE.DoubleSide;
+    crownBand.position.set(0, 0.215, 0.01);
+    crownBand.rotation.x = -0.1;
+    head.add(crownBand);
+
+    const crownSpikeGeo = new THREE.ConeGeometry(0.028, 0.105, 5);
+    for (let i = 0; i < 7; i++) {
+      const ang = (i / 7) * Math.PI * 2;
+      const isCenter = i === 0 || i === 1 || i === 6;
+      const sp = new THREE.Mesh(crownSpikeGeo, crownMat);
+      sp.position.set(Math.sin(ang) * 0.142, 0.265 + (isCenter ? 0.015 : 0), Math.cos(ang) * 0.142 + 0.01);
+      sp.scale.set(1, isCenter ? 1.25 : 0.95, 1);
+      head.add(sp);
+    }
+  } else if (skinId === 'skin_m10_imperial') {
+    const m10MaskTex = getM10MaskTex();
+    const faceSphere = new THREE.Mesh(
+      baseHeadGeo,
+      new THREE.MeshStandardMaterial({
+        map: m10MaskTex,
+        emissive: '#fbbf24',
+        emissiveMap: m10MaskTex,
+        emissiveIntensity: 0.45,
+        roughness: 0.3,
+        metalness: 0.24,
+      }),
+    );
+    faceSphere.scale.set(0.95, 1.04, 0.96);
+    faceSphere.rotation.y = -Math.PI / 2;
+    head.add(faceSphere);
+
+    // Royal platinum-white hair with golden-lit swept bangs + 24K Imperial Gold 7-Spike Crown & cyan-diamond jewel
+    const platinumHairMat = new THREE.MeshStandardMaterial({ color: '#f8fafc', roughness: 0.36, metalness: 0.14 });
+    const hairCap = new THREE.Mesh(
+      new THREE.SphereGeometry(0.207, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      platinumHairMat,
+    );
+    hairCap.position.set(0, 0.03, -0.02);
+    head.add(hairCap);
+    addSpikes(head, 7, '#f8fafc', 0.054, 0.21, 0.29, 0.18, -0.01, 0.64);
+
+    const bangGeo = new THREE.ConeGeometry(0.04, 0.16, 6);
+    for (let i = 0; i < 5; i++) {
+      const t = i / 4 - 0.5;
+      const bang = new THREE.Mesh(bangGeo, platinumHairMat);
+      bang.position.set(t * 0.21, 0.08 - Math.abs(t) * 0.02, 0.185);
+      bang.rotation.x = Math.PI - 0.26;
+      bang.rotation.z = t * 0.45;
+      head.add(bang);
+    }
+
+    const goldCrownMat = new THREE.MeshStandardMaterial({
+      color: '#fbbf24',
+      emissive: '#d97706',
+      emissiveIntensity: 0.42,
+      roughness: 0.18,
+      metalness: 0.94,
+    });
+    const crownBand = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.158, 0.055, 18, 1, true), goldCrownMat);
+    crownBand.material.side = THREE.DoubleSide;
+    crownBand.position.set(0, 0.22, 0.01);
+    crownBand.rotation.x = -0.08;
+    head.add(crownBand);
+
+    const crownSpikeGeo = new THREE.ConeGeometry(0.028, 0.115, 5);
+    for (let i = 0; i < 7; i++) {
+      const ang = (i / 7) * Math.PI * 2;
+      const isCenter = i === 0 || i === 1 || i === 6;
+      const sp = new THREE.Mesh(crownSpikeGeo, goldCrownMat);
+      sp.position.set(Math.sin(ang) * 0.145, 0.275 + (isCenter ? 0.022 : 0), Math.cos(ang) * 0.145 + 0.01);
+      sp.scale.set(1, isCenter ? 1.32 : 0.95, 1);
+      head.add(sp);
+    }
+
+    const crownJewel = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.028, 0),
+      new THREE.MeshStandardMaterial({
+        color: '#7dd3fc',
+        emissive: '#38bdf8',
+        emissiveIntensity: 1.15,
+        roughness: 0.1,
+        metalness: 0.4,
+      }),
+    );
+    crownJewel.position.set(0, 0.24, 0.165);
+    head.add(crownJewel);
   } else {
     // skin_brazil_samurai: Oni mask + long flowing silver-white hair + topknot
     const oniSphere = new THREE.Mesh(

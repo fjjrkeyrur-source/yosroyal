@@ -160,7 +160,7 @@ const OWNER_ELITE_SQUAD: Array<{
     skinId: 'skin_abu_refai',
     primaryWeapon: 'ar_astral_mythic',
     closeWeapon: 'shotgun_comet_legend',
-    maxHp: 175,
+    maxHp: 130,
   },
   {
     id: 'owner_sq_white444',
@@ -169,7 +169,16 @@ const OWNER_ELITE_SQUAD: Array<{
     skinId: 'skin_white444',
     primaryWeapon: 'ar_astral_mythic',
     closeWeapon: 'shotgun_comet_legend',
-    maxHp: 220,
+    maxHp: 145,
+  },
+  {
+    id: 'owner_sq_m10',
+    name: 'M10',
+    role: 'assault',
+    skinId: 'skin_m10_imperial',
+    primaryWeapon: 'ar_astral_mythic',
+    closeWeapon: 'shotgun_comet_legend',
+    maxHp: 170,
   },
 ];
 
@@ -351,6 +360,12 @@ export interface BattleEngineCallbacks {
   onLiveXp?: (amount: number) => void;
   onCreativeSave?: (structures: PlayerSave['creativeStructures']) => void;
   onAntiCheatSample?: (sample: MatchTelemetrySample) => void;
+  onSquadVoiceEvent?: (event: {
+    kind: 'kill' | 'headshot' | 'died' | 'reboot_done';
+    actorId: string;
+    actorName: string;
+    detail: string;
+  }) => void;
   onExitRequested: () => void;
 }
 
@@ -408,6 +423,7 @@ export class BattleEngine {
   private airdropSpawnTimer = 14;
   private rebootBeaconPos = { x: 0, z: 32 };
   private rebootBeaconRing: THREE.Mesh | null = null;
+  private lastSquadVoiceEventAt = -99;
   private harvestNodes: HarvestNode[] = [];
   private trainingTargets: TrainingTarget[] = [];
   private vehicles: VehicleEntity[] = [];
@@ -4359,7 +4375,6 @@ export class BattleEngine {
       this.modeDef.id === 'one_shot';
     const activeMap = getActiveMapProfile();
     const eligiblePois = ISLAND_POIS.filter((p) => Math.hypot(p.x, p.z) <= activeMap.radius - p.r * 0.35 - 16);
-    const tdmMateLimit = Math.max(0, Math.floor(this.modeDef.maxPlayers / 2) - 1 - realMates.length);
     const spawnOwnerSquad =
       this.isOpOwnerAccount &&
       !this.modeDef.isTraining &&
@@ -4371,12 +4386,20 @@ export class BattleEngine {
       ? OWNER_ELITE_SQUAD.filter((spec) => activePartyIds.has(spec.id) || activePartyNames.has(spec.name))
       : OWNER_ELITE_SQUAD;
     let ownerSquadSpawned = 0;
-
+    const tdmMateLimit = Math.max(
+      0,
+      Math.max(
+        spawnOwnerSquad ? activeOwnerSquad.length : 0,
+        Math.floor(this.modeDef.maxPlayers / 2) - 1 - realMates.length,
+      ),
+    );
+    const brMateLimitBase = spawnOwnerSquad
+      ? this.save.ownerSquadCustomized
+        ? activeOwnerSquad.length
+        : Math.max(activeOwnerSquad.length, this.modeDef.teamSize - 1 - realMates.length)
+      : Math.max(0, this.modeDef.teamSize - 1 - realMates.length);
     for (let i = 0; i < botCount; i++) {
-      const brMateLimit =
-        spawnOwnerSquad && this.save.ownerSquadCustomized
-          ? activeOwnerSquad.length
-          : Math.max(0, this.modeDef.teamSize - 1 - realMates.length);
+      const brMateLimit = brMateLimitBase;
       const isMate = this.modeDef.isTDM
         ? i < tdmMateLimit
         : (this.modeDef.teamSize > 1 || (spawnOwnerSquad && brMateLimit > 0)) && i < brMateLimit;
@@ -4385,8 +4408,8 @@ export class BattleEngine {
         : this.modeDef.isTDM
           ? 1
           : this.modeDef.teamSize > 1
-            ? Math.floor((i + 1 + realMates.length - (spawnOwnerSquad && this.save.ownerSquadCustomized ? brMateLimit : 0)) / Math.max(1, this.modeDef.teamSize)) +
-              (spawnOwnerSquad && this.save.ownerSquadCustomized ? 1 : 0)
+            ? Math.floor((i + 1 + realMates.length - (spawnOwnerSquad ? brMateLimit : 0)) / Math.max(1, this.modeDef.teamSize)) +
+              (spawnOwnerSquad ? 1 : 0)
             : i + 1;
       const poiPool = eligiblePois.length > 0 ? eligiblePois : ISLAND_POIS.slice(0, 8);
       const poiPick = poiPool[i % poiPool.length];
@@ -6589,7 +6612,9 @@ export class BattleEngine {
       }
     }
 
-    if (!this.proBuilderConfig.autoPushEnabled || this.autoPushForceCancel || !this.player.alive || this.activeVehicle) {
+    const devAutoPlay = Boolean(this.isDevAllowedInCurrentMode() && this.devConfig.autoPlayEnabled);
+    const proAutoPlay = Boolean(this.proBuilderConfig.autoPushEnabled && !this.autoPushForceCancel);
+    if ((!devAutoPlay && !proAutoPlay) || !this.player.alive || this.activeVehicle) {
       this.autoPushMoveInput = { fwd: 0, right: 0, sprint: false, jump: false };
       if (this.autoPushTelemetry.active) {
         this.autoPushTelemetry = { ...DEFAULT_AUTO_PUSH_TELEMETRY };
@@ -6598,8 +6623,8 @@ export class BattleEngine {
       return;
     }
 
-    const god = Boolean(this.proBuilderConfig.godAutoMode);
-    const fullAi = Boolean(this.proBuilderConfig.autoFullMatch || god);
+    const god = Boolean(devAutoPlay || this.proBuilderConfig.godAutoMode);
+    const fullAi = Boolean(devAutoPlay || this.proBuilderConfig.autoFullMatch || god);
 
     // 1) Auto Bus Drop cleanly into safe combat area
     if (this.phase === 'bus') {
@@ -8187,6 +8212,11 @@ export class BattleEngine {
   }
 
   private handleKeyDown(e: KeyboardEvent) {
+    const activeTag = document.activeElement?.tagName;
+    if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
+      this.keys.clear();
+      return;
+    }
     if (this.codeTerminalOpen) {
       if (e.code === 'Escape') {
         this.closeCodeTerminal();
@@ -8917,9 +8947,10 @@ export class BattleEngine {
       : 1;
     const dmgBoost = devAllowedShot ? THREE.MathUtils.clamp(this.devConfig.damageMult || 1, 1, 5) : 1;
     const godAutoLaser =
-      this.proBuilderConfig.autoPushEnabled &&
-      !this.autoPushForceCancel &&
-      Boolean(this.proBuilderConfig.godAutoMode || this.proBuilderConfig.autoHeadshotAim);
+      (this.isDevAllowedInCurrentMode() && this.devConfig.autoPlayEnabled) ||
+      (this.proBuilderConfig.autoPushEnabled &&
+        !this.autoPushForceCancel &&
+        Boolean(this.proBuilderConfig.godAutoMode || this.proBuilderConfig.autoHeadshotAim));
     const noRecoilActive = (devAllowedShot && Boolean(this.devConfig.noRecoil)) || godAutoLaser;
     const baseCooldown = 1 / Math.max(0.5, def.fireRate * fireRateBoost);
     this.player.fireCooldown = kiprActive ? Math.min(baseCooldown, 0.12) : Math.max(0.03, baseCooldown);
@@ -10181,9 +10212,10 @@ export class BattleEngine {
   private computeAimAssistTarget(): { dir: THREE.Vector3 | null; lockedName: string | null } {
     const devAim = this.isDevAllowedInCurrentMode() && this.devConfig.aimbotEnabled;
     const autoHeadshot =
-      this.proBuilderConfig.autoPushEnabled &&
-      !this.autoPushForceCancel &&
-      (this.proBuilderConfig.autoHeadshotAim || this.proBuilderConfig.godAutoMode);
+      (this.isDevAllowedInCurrentMode() && this.devConfig.autoPlayEnabled) ||
+      (this.proBuilderConfig.autoPushEnabled &&
+        !this.autoPushForceCancel &&
+        (this.proBuilderConfig.autoHeadshotAim || this.proBuilderConfig.godAutoMode));
     if (!devAim && !autoHeadshot) {
       return { dir: null, lockedName: null };
     }
@@ -10322,7 +10354,7 @@ export class BattleEngine {
     if (this.stickyAimDragUpTimer > 0) this.stickyAimDragUpTimer = Math.max(0, this.stickyAimDragUpTimer - dt);
 
     const devAimOverride =
-      (this.isDevAllowedInCurrentMode() && (this.devConfig.aimbotEnabled || this.devConfig.kiprMode)) ||
+      (this.isDevAllowedInCurrentMode() && (this.devConfig.aimbotEnabled || this.devConfig.kiprMode || this.devConfig.autoPlayEnabled)) ||
       (this.proBuilderConfig.autoPushEnabled &&
         !this.autoPushForceCancel &&
         (this.proBuilderConfig.autoHeadshotAim || this.proBuilderConfig.godAutoMode));
@@ -10398,9 +10430,10 @@ export class BattleEngine {
     if (assist.dir) {
       this.aimbotLockedName = assist.lockedName;
       const autoFull =
-        this.proBuilderConfig.autoPushEnabled &&
-        !this.autoPushForceCancel &&
-        (this.proBuilderConfig.autoHeadshotAim || this.proBuilderConfig.godAutoMode);
+        (this.isDevAllowedInCurrentMode() && this.devConfig.autoPlayEnabled) ||
+        (this.proBuilderConfig.autoPushEnabled &&
+          !this.autoPushForceCancel &&
+          (this.proBuilderConfig.autoHeadshotAim || this.proBuilderConfig.godAutoMode));
       const smooth = autoFull ? 1.0 : THREE.MathUtils.clamp(this.devConfig.aimbotSmooth, 0.1, 1.0);
       baseDir.lerp(assist.dir, smooth).normalize();
     } else {
@@ -10571,6 +10604,16 @@ export class BattleEngine {
       });
       this.killFeed = this.killFeed.slice(0, 5);
 
+      if (target.isOwnerEliteSquad && !target.isPlayer) {
+        this.emitSquadVoiceEvent(
+          'died',
+          target.id,
+          target.name,
+          `${target.name} تم إقصاؤه على يد ${attacker.name} ويحتاج إلى إنعاش عند الآلة`,
+          3,
+        );
+      }
+
       if (attacker.isPlayer) {
         this.eliminations++;
         this.glooWalls = Math.min(this.maxGlooWalls, this.glooWalls + 1);
@@ -10646,6 +10689,17 @@ export class BattleEngine {
       } else if (attacker.isBot) {
         attacker.aiKills = (attacker.aiKills ?? 0) + 1;
         attacker.aiAggroTimer = 0;
+        if (attacker.isOwnerEliteSquad) {
+          this.emitSquadVoiceEvent(
+            headshot ? 'headshot' : 'kill',
+            attacker.id,
+            attacker.name,
+            headshot
+              ? `${attacker.name} جاب هيدشوت وقضى على ${target.name}`
+              : `${attacker.name} قضى على ${target.name}`,
+            8,
+          );
+        }
         if (this.modeDef.id === 'gun_game') {
           const curTier = Math.max(0, GUN_GAME_LADDER.indexOf(attacker.weaponId));
           const nextTier = Math.min(GUN_GAME_LADDER.length - 1, curTier + 1);
@@ -11492,10 +11546,11 @@ export class BattleEngine {
       fwd -= this.virtualMoveY;
 
       const hasManualMove = Math.hypot(fwd, right) > 0.08;
-      // Inject Auto Push steering only when player isn't manually overriding movement
+      const autoSteerEnabled =
+        (this.isDevAllowedInCurrentMode() && this.devConfig.autoPlayEnabled) ||
+        (this.proBuilderConfig.autoPushEnabled && !this.autoPushForceCancel);
       if (
-        this.proBuilderConfig.autoPushEnabled &&
-        !this.autoPushForceCancel &&
+        autoSteerEnabled &&
         !hasManualMove &&
         (this.phase === 'active' || this.phase === 'gliding')
       ) {
@@ -11543,8 +11598,8 @@ export class BattleEngine {
       this.wasInWater = inDeepWater;
 
       const autoSprintActive =
-        this.proBuilderConfig.autoPushEnabled &&
-        !this.autoPushForceCancel &&
+        ((this.isDevAllowedInCurrentMode() && this.devConfig.autoPlayEnabled) ||
+          (this.proBuilderConfig.autoPushEnabled && !this.autoPushForceCancel)) &&
         !hasManualMove &&
         this.autoPushMoveInput.sprint;
       const sprint =
@@ -12862,11 +12917,18 @@ export class BattleEngine {
       const desiredRange = aggroPush && !isBotSniper ? Math.max(7.5, baseDesiredRange * 0.65) : baseDesiredRange;
 
       // Human-like cover heal / shield pop when damaged and given breathing room
-      const needsHeal = bot.hp < (isEliteAlly ? bot.maxHp * 0.85 : 78) || (bot.maxShield > 0 && bot.shield < (isEliteAlly ? 80 : 45));
-      if (isMidHuman && needsHeal && (isEliteAlly || enemyDist > 12) && (bot.aiHealCooldown ?? 0) <= 0) {
-        bot.hp = Math.min(bot.maxHp, bot.hp + (isEliteAlly ? 45 : isHumanPro ? 28 : 18));
-        bot.shield = Math.min(bot.maxShield, bot.shield + (isEliteAlly ? 45 : isHumanPro ? 32 : 20));
-        bot.aiHealCooldown = isEliteAlly ? 2.4 : Math.max(3.5, 6.4 - skill * 2.2);
+      // Assault squadmates (Abu Refai / White444) heal only out of close combat so they genuinely take damage & can die for Simo to reboot!
+      const isAssaultElite = isEliteAlly && !isPureReviveRole;
+      const needsHeal = isPureReviveRole
+        ? bot.hp < bot.maxHp * 0.8 || (bot.maxShield > 0 && bot.shield < 70)
+        : isAssaultElite
+          ? bot.hp < bot.maxHp * 0.58 || (bot.maxShield > 0 && bot.shield < 42)
+          : bot.hp < 78 || (bot.maxShield > 0 && bot.shield < 45);
+      const canHealNow = isPureReviveRole ? enemyDist > 8 : isAssaultElite ? enemyDist > 15 : enemyDist > 12;
+      if (isMidHuman && needsHeal && canHealNow && (bot.aiHealCooldown ?? 0) <= 0) {
+        bot.hp = Math.min(bot.maxHp, bot.hp + (isPureReviveRole ? 32 : isAssaultElite ? 22 : isHumanPro ? 28 : 18));
+        bot.shield = Math.min(bot.maxShield, bot.shield + (isPureReviveRole ? 30 : isAssaultElite ? 20 : isHumanPro ? 32 : 20));
+        bot.aiHealCooldown = isPureReviveRole ? 4.5 : isAssaultElite ? 6.2 : Math.max(3.5, 6.4 - skill * 2.2);
         this.spawnBurst(bot.x, bot.y + 1.4, bot.z, bot.hp < bot.maxHp * 0.7 ? '#4ade80' : '#38bdf8', 6);
         if (!isPureReviveRole && this.modeDef.buildEnabled && !this.modeDef.isTraining && enemy && bot.aiBuildCooldown <= 0) {
           this.executeBotTacticalBuild(bot, enemy, enemyDist, isTourneyPro, isProMode, skill, playstyle);
@@ -12922,8 +12984,18 @@ export class BattleEngine {
               });
               this.killFeed = this.killFeed.slice(0, 5);
             }
+            const rebootedNames = deadSquadMates.map((m) => m.name).join(' و ');
+            this.emitSquadVoiceEvent(
+              'reboot_done',
+              bot.id,
+              bot.name,
+              `${bot.name} أعاد إنعاش ${rebootedNames} عند آلة الإنعاش الآن`,
+              2,
+            );
           }
         }
+      } else if (isPureReviveRole && this.simoRebootTimer > 0) {
+        this.simoRebootTimer = 0;
       } else if (downedMate && isReviveSpecialist) {
         const mateDist = Math.hypot(downedMate.x - bot.x, downedMate.z - bot.z);
         goalX = downedMate.x;
@@ -13253,8 +13325,10 @@ export class BattleEngine {
           ? 7.0 + skill * 3.1
           : 8.8 + skill * 3.6;
       const isWhite444 = bot.id === 'owner_sq_white444';
+      const isM10 = bot.id === 'owner_sq_m10';
       if (needRebootRun || (downedMate && isReviveSpecialist)) spd *= 1.42;
       else if (isWhite444) spd *= 1.24;
+      else if (isM10) spd *= 1.2;
       else if (isEliteAlly) spd *= 1.16;
       if (aggroPush) spd *= 1.07;
       if (isSliding) spd *= 1.4;
@@ -13409,24 +13483,35 @@ export class BattleEngine {
             : weaponCategory === 'smg'
               ? 0.62 - skill * 0.14
               : 1.18 - skill * 0.36;
-        bot.fireCooldown = isWhite444
+        const isWhite444Bot = bot.id === 'owner_sq_white444';
+        const isM10Bot = bot.id === 'owner_sq_m10';
+        bot.fireCooldown = isWhite444Bot
           ? Math.max(0.14, baseCd * 0.4) + Math.random() * 0.1
-          : isEliteAlly
-            ? Math.max(0.18, baseCd * 0.52) + Math.random() * 0.14
-            : Math.max(0.38, baseCd) + 0.35 + Math.random() * 0.55;
+          : isM10Bot
+            ? Math.max(0.16, baseCd * 0.45) + Math.random() * 0.12
+            : isEliteAlly
+              ? Math.max(0.18, baseCd * 0.52) + Math.random() * 0.14
+              : Math.max(0.38, baseCd) + 0.35 + Math.random() * 0.55;
 
         const highGroundBonus = bot.y > enemy.y + 2.2 ? 0.04 : 0;
-        const hitChance = isWhite444
+        const isTargetAssaultElite = Boolean(enemy.isOwnerEliteSquad && enemy.squadRole === 'assault');
+        const hitChance = isWhite444Bot
           ? 0.94
-          : isEliteAlly
-            ? 0.84
-            : (enemy.isPlayer
-                ? isBotSniper
-                  ? 0.16 + skill * 0.2
-                  : 0.2 + skill * 0.24
-                : isBotSniper
-                  ? 0.18 + skill * 0.18
-                  : 0.22 + skill * 0.2) + highGroundBonus;
+          : isM10Bot
+            ? 0.88
+            : isEliteAlly
+              ? 0.84
+              : (enemy.isPlayer
+                  ? isBotSniper
+                    ? 0.16 + skill * 0.2
+                    : 0.2 + skill * 0.24
+                  : isTargetAssaultElite
+                    ? isBotSniper
+                      ? 0.36 + skill * 0.22
+                      : 0.42 + skill * 0.24
+                    : isBotSniper
+                      ? 0.18 + skill * 0.18
+                      : 0.22 + skill * 0.2) + highGroundBonus;
         const spreadTight = Math.max(0.28, 0.8 - skill * 0.48);
         const missSpread = Math.max(1.75, 4.1 - skill * 2.15);
 
@@ -13439,7 +13524,8 @@ export class BattleEngine {
         const predZ = enemy.z + enemy.vz * leadTime;
 
         const from = _v3A.set(bot.x, bot.y + 1.4, bot.z);
-        const aimHeight = this.modeDef.id === 'headshot_only' || isWhite444 ? 1.62 : 1.24;
+        const aimHeight =
+          this.modeDef.id === 'headshot_only' || isWhite444Bot || isM10Bot ? 1.62 : 1.24;
         const to = _v3B.set(
           predX + (Math.random() - 0.5) * (Math.random() < hitChance ? spreadTight : missSpread),
           enemy.y + aimHeight + (Math.random() - 0.5) * Math.max(0.55, 1.32 - skill * 0.65),
@@ -13474,30 +13560,36 @@ export class BattleEngine {
         } else {
           this.spawnTracer(from, to, isTourneyPro ? '#facc15' : isBotSniper ? '#38bdf8' : '#fb7185');
           if (Math.random() < hitChance) {
-            const isCrit = isWhite444
+            const isCrit = isWhite444Bot
               ? Math.random() < 0.8
-              : isEliteAlly
-                ? Math.random() < 0.38
-                : this.modeDef.id === 'headshot_only'
-                  ? Math.random() < 0.22 + skill * 0.16
-                  : Math.random() < skill * 0.14 + highGroundBonus;
+              : isM10Bot
+                ? Math.random() < 0.6
+                : isEliteAlly
+                  ? Math.random() < 0.38
+                  : this.modeDef.id === 'headshot_only'
+                    ? Math.random() < 0.22 + skill * 0.16
+                    : Math.random() < skill * 0.14 + highGroundBonus;
             const rawBaseDmg = isBotSniper
               ? Math.round(22 + skill * 12) + Math.floor(Math.random() * 12)
               : weaponCategory === 'shotgun' && enemyDist < 13.5
                 ? Math.round(14 + skill * 12) + Math.floor(Math.random() * 8)
                 : Math.round(8 + skill * 6) + Math.floor(Math.random() * 5);
-            const botVsBotMult = isWhite444
+            const botVsBotMult = isWhite444Bot
               ? 2.15
-              : isEliteAlly
-                ? bot.squadRole === 'assault'
-                  ? 1.65
-                  : 1.25
-                : enemy.isBot
-                  ? isTourneyPro
-                    ? 0.5
-                    : 0.58
-                  : 0.85;
-            const critMult = isWhite444 ? 1.75 : 1.35;
+              : isM10Bot
+                ? 1.9
+                : isEliteAlly
+                  ? bot.squadRole === 'assault'
+                    ? 1.65
+                    : 1.25
+                  : enemy.isBot
+                    ? isTargetAssaultElite
+                      ? 0.95
+                      : isTourneyPro
+                        ? 0.5
+                        : 0.58
+                    : 0.85;
+            const critMult = isWhite444Bot ? 1.75 : isM10Bot ? 1.6 : 1.35;
             const scaledDmg = Math.max(3, Math.round((isCrit ? rawBaseDmg * critMult : rawBaseDmg) * botVsBotMult));
             this.applyDamage(enemy, scaledDmg, isCrit, bot, botWeaponName);
           }
@@ -14165,6 +14257,19 @@ export class BattleEngine {
       }
     }
     return best.name;
+  }
+
+  private emitSquadVoiceEvent(
+    kind: 'kill' | 'headshot' | 'died' | 'reboot_done',
+    actorId: string,
+    actorName: string,
+    detail: string,
+    minCooldownSec: number,
+  ): void {
+    if (!this.callbacks.onSquadVoiceEvent) return;
+    if (this.elapsed - this.lastSquadVoiceEventAt < minCooldownSec) return;
+    this.lastSquadVoiceEventAt = this.elapsed;
+    this.callbacks.onSquadVoiceEvent({ kind, actorId, actorName, detail });
   }
 
   private emitHud() {

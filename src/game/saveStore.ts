@@ -31,8 +31,10 @@ export const OWNER_ELITE_PARTY: Array<{
   { id: 'owner_sq_simo', name: 'سيمو', skinId: 'skin_cyber_angel', role: 'revive' },
   { id: 'owner_sq_abu_refai', name: 'ابو رفاعي', skinId: 'skin_abu_refai', role: 'assault' },
   { id: 'owner_sq_white444', name: 'وايت444', skinId: 'skin_white444', role: 'assault' },
+  { id: 'owner_sq_m10', name: 'M10', skinId: 'skin_m10_imperial', role: 'assault' },
 ];
 const CODE_SKINS_PURGE_KEY = 'yosbros_code_skins_purged_v1';
+const OWNER_M10_SQUAD_JOIN_KEY = 'yosbros_owner_m10_squad_v1';
 
 export const REDEEM_CODE_SKIN_IDS = new Set<string>([
   // 10 Mythic Skin Codes + accessories
@@ -206,6 +208,8 @@ export function createInitialSave(): PlayerSave {
       'skin_motawwer_evo',
       'skin_criminal_red',
       'skin_abu_refai',
+      'skin_void_eclipse',
+      'skin_m10_imperial',
       'skin_s10_flame',
       'skin_cyber_angel',
       'skin_f_captain',
@@ -352,6 +356,8 @@ export function loadSave(): PlayerSave {
       'skin_motawwer_evo',
       'skin_criminal_red',
       'skin_abu_refai',
+      'skin_void_eclipse',
+      'skin_m10_imperial',
       'skin_s10_flame',
       'skin_cyber_angel',
       'skin_f_captain',
@@ -831,9 +837,36 @@ export function ensureOwnerEliteParty(save: PlayerSave, email?: string | null): 
   const effectiveEmail = (email ?? save.cloudLinkedEmail ?? '').trim().toLowerCase();
   if (effectiveEmail !== OWNER_ACCOUNT_EMAIL) return save;
   if (save.ownerSquadCustomized) {
-    const syncedCustomized = syncOwnerElitePartySkins(save.partyMembers);
-    const changed = syncedCustomized.some((m, idx) => m !== save.partyMembers[idx]);
+    let syncedCustomized = syncOwnerElitePartySkins(save.partyMembers);
+    let changed = syncedCustomized.some((m, idx) => m !== save.partyMembers[idx]);
+    const needsM10Join =
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem(OWNER_M10_SQUAD_JOIN_KEY) !== '1';
+    if (needsM10Join) {
+      localStorage.setItem(OWNER_M10_SQUAD_JOIN_KEY, '1');
+      const m10Spec = OWNER_ELITE_PARTY.find((e) => e.id === 'owner_sq_m10');
+      const hasM10 = syncedCustomized.some(
+        (m) => m.id === 'owner_sq_m10' || m.name.toUpperCase() === 'M10',
+      );
+      if (m10Spec && !hasM10 && syncedCustomized.length < 5) {
+        syncedCustomized = [
+          ...syncedCustomized,
+          {
+            id: m10Spec.id,
+            name: m10Spec.name,
+            skinId: m10Spec.skinId,
+            isLeader: false,
+            isBot: true,
+            ready: true,
+          },
+        ];
+        changed = true;
+      }
+    }
     return changed ? { ...save, partyMembers: syncedCustomized } : save;
+  }
+  if (typeof localStorage !== 'undefined' && localStorage.getItem(OWNER_M10_SQUAD_JOIN_KEY) !== '1') {
+    localStorage.setItem(OWNER_M10_SQUAD_JOIN_KEY, '1');
   }
 
   const selfEntry = save.partyMembers.find((m) => m.id === 'self') ?? {
@@ -911,42 +944,72 @@ export function toggleOwnerEliteMember(save: PlayerSave, memberId: string): Play
   return setOwnerEliteSquadSelection(save, Array.from(activeIds));
 }
 
+const OWNER_VOID_ECLIPSE_GRANT_KEY = 'yosbros_owner_void_eclipse_granted_v1';
+
 export function ensureOwnerAccountCosmetics(
   save: PlayerSave,
   email?: string | null,
   emailVerified?: boolean,
-): { nextSave: PlayerSave; addedCount: number } {
+): { nextSave: PlayerSave; addedCount: number; equippedVoidEclipse: boolean } {
   if (!emailVerified || !email || email.toLowerCase() !== OWNER_ACCOUNT_EMAIL) {
-    return { nextSave: save, addedCount: 0 };
+    return { nextSave: save, addedCount: 0, equippedVoidEclipse: false };
   }
   const ownedSet = new Set(save.ownedCosmetics);
   const missingIds = COSMETICS.map((c) => c.id).filter(
     (id) => !ownedSet.has(id) && !REDEEM_CODE_SKIN_IDS.has(id),
   );
+  const needsVoidEquip =
+    typeof localStorage !== 'undefined' &&
+    localStorage.getItem(OWNER_VOID_ECLIPSE_GRANT_KEY) !== '1';
+  if (needsVoidEquip && typeof localStorage !== 'undefined') {
+    localStorage.setItem(OWNER_VOID_ECLIPSE_GRANT_KEY, '1');
+  }
   const needsLevel600 = save.level < 600;
   const partySynced = ensureOwnerEliteParty(save, email);
   const partyChanged = partySynced !== save;
-  if (missingIds.length === 0 && !needsLevel600 && !partyChanged) {
-    return { nextSave: save, addedCount: 0 };
+  if (missingIds.length === 0 && !needsLevel600 && !partyChanged && !needsVoidEquip) {
+    return { nextSave: save, addedCount: 0, equippedVoidEclipse: false };
   }
   const merged = missingIds.length > 0 ? [...save.ownedCosmetics, ...missingIds] : save.ownedCosmetics;
   const nextLevel = Math.max(save.level, 600);
   const nextTotalXp = Math.max(save.totalXp, 1_350_000);
+  const nextEquipped = needsVoidEquip
+    ? {
+        ...partySynced.equipped,
+        skinId: 'skin_void_eclipse',
+        pantsId: 'pants_default',
+        ...(partySynced.equipped.custom?.mixPantsSkinId
+          ? { custom: { ...partySynced.equipped.custom, mixPantsSkinId: undefined } }
+          : {}),
+      }
+    : partySynced.equipped;
+  const nextPartyMembers = needsVoidEquip
+    ? partySynced.partyMembers.map((m) =>
+        m.id === 'self' ? { ...m, skinId: 'skin_void_eclipse' } : m,
+      )
+    : partySynced.partyMembers;
   return {
     addedCount: missingIds.length,
+    equippedVoidEclipse: needsVoidEquip,
     nextSave: {
       ...partySynced,
       level: nextLevel,
       totalXp: nextTotalXp,
       ownedCosmetics: merged,
+      equipped: nextEquipped,
+      partyMembers: nextPartyMembers,
       rewardLog:
-        missingIds.length > 0
+        missingIds.length > 0 || needsVoidEquip
           ? [
               {
                 id: `rw_owner_skins_${Date.now()}`,
                 text: {
-                  ar: `فتح ${missingIds.length} عنصر وسكن مفقود وحصري لحساب المالك`,
-                  en: `Unlocked ${missingIds.length} missing & exclusive cosmetics for owner account`,
+                  ar: needsVoidEquip
+                    ? 'إضافة وتجهيز سكن الثقب الأسود (VOID ECLIPSE) لحساب المالك'
+                    : `فتح ${missingIds.length} عنصر وسكن مفقود وحصري لحساب المالك`,
+                  en: needsVoidEquip
+                    ? 'Added & equipped VOID ECLIPSE skin for owner account'
+                    : `Unlocked ${missingIds.length} missing & exclusive cosmetics for owner account`,
                 },
                 xp: 0,
                 coins: 0,

@@ -37,6 +37,8 @@ export const DEFAULT_DEV_PANEL_CONFIG: DevPanelConfig = {
   infiniteAmmo: false,
   infMats: false,
   instantShieldRegen: false,
+  autoEnterMatch: false,
+  autoPlayEnabled: false,
 };
 
 let memoryDevToken: string | null = null;

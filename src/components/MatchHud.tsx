@@ -808,7 +808,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 downed: false,
                 role: undefined as 'revive' | 'assault' | undefined,
               },
-              ...hud.teammates.slice(0, 3).map((tm, idx) => ({
+              ...hud.teammates.slice(0, 4).map((tm, idx) => ({
                 num: idx + 2,
                 name: tm.name,
                 hp: Math.max(0, Math.min(100, Math.round(tm.hp))),

@@ -95,6 +95,8 @@ const ACTIVE_BOOL_KEYS: Array<keyof DevPanelConfig> = [
   'infiniteAmmo',
   'infMats',
   'instantShieldRegen',
+  'autoEnterMatch',
+  'autoPlayEnabled',
 ];
 
 interface ToggleTileProps {
@@ -806,6 +808,65 @@ export const SecretRedPanel: React.FC<SecretRedPanelProps> = ({
                     {devConfig.kiprMode ? 'ON' : 'OFF'}
                   </span>
                 </button>
+
+                {/* AUTO ENTER & AUTO PLAY Master Card */}
+                <div className="rounded-xl border border-cyan-400/35 bg-black/45 p-2 space-y-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextOn = !(devConfig.autoEnterMatch && devConfig.autoPlayEnabled);
+                      onConfigChange({
+                        ...devConfig,
+                        autoEnterMatch: nextOn,
+                        autoPlayEnabled: nextOn,
+                      });
+                    }}
+                    className={`w-full p-2 rounded-lg border text-start flex items-center justify-between gap-2.5 transition active:scale-[0.99] ${
+                      devConfig.autoEnterMatch && devConfig.autoPlayEnabled
+                        ? 'bg-gradient-to-r from-cyan-600/40 via-emerald-600/35 to-sky-500/30 border-cyan-300 shadow-[0_0_18px_rgba(34,211,238,0.35)]'
+                        : 'bg-white/5 border-cyan-500/25 hover:border-cyan-400/60'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11.5px] font-black text-cyan-200 flex items-center gap-1.5">
+                        <Zap className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                        <span className="truncate">
+                          {isAr ? 'دخول ولعب تلقائي كامل' : 'AUTO ENTER + AUTO PLAY'}
+                        </span>
+                      </div>
+                      <div className="text-[9.5px] text-cyan-100/75 mt-0.5 truncate">
+                        {isAr
+                          ? 'يدخل المباراة تلقائياً وينزل ويبحث عن الأعداء ويصوّب ويطلق ويعيد الدخول'
+                          : 'Auto-queues matches, drops, rotates, seeks enemies, aims, fires & re-queues'}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                        devConfig.autoEnterMatch && devConfig.autoPlayEnabled
+                          ? 'bg-gradient-to-r from-cyan-300 to-emerald-300 text-black'
+                          : 'bg-white/10 text-cyan-200'
+                      }`}
+                    >
+                      {devConfig.autoEnterMatch && devConfig.autoPlayEnabled ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <ToggleTile
+                      label={isAr ? 'دخول تلقائي' : 'Auto Enter'}
+                      sub={isAr ? 'من اللوبي وبعد كل قيم' : 'Lobby & post-match'}
+                      active={Boolean(devConfig.autoEnterMatch)}
+                      accent="cyan"
+                      onToggle={() => toggle('autoEnterMatch')}
+                    />
+                    <ToggleTile
+                      label={isAr ? 'لعب تلقائي' : 'Auto Play'}
+                      sub={isAr ? 'نزول وحركة وإيم وإطلاق' : 'Drop, move, aim & fire'}
+                      active={Boolean(devConfig.autoPlayEnabled)}
+                      accent="emerald"
+                      onToggle={() => toggle('autoPlayEnabled')}
+                    />
+                  </div>
+                </div>
 
                 {/* Navigation Tabs + Search */}
                 <div className="flex flex-col gap-2">

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -14,6 +14,7 @@ import {
   Star,
   UserCheck,
   Users,
+  Volume2,
   X,
   Zap,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import { PRIME_TIER_STYLE, type PrimeTierId } from '../game/primeApi';
 import type { PartnerBadgePublic } from '../game/partnerApi';
 import { GoldenYBadge } from './GoldenYBadge';
 import { RankBadge } from './RankBadge';
+import { squadVoice } from '../game/squadVoice';
 import { PlayerClassId, PlayerSave, ScreenId } from '../game/types';
 
 interface LobbyOverlayProps {
@@ -30,6 +32,7 @@ interface LobbyOverlayProps {
   liveSquadCode?: string | null;
   liveSquadCount?: number;
   liveSquadMax?: number;
+  maxPartySize?: number;
   onlineRoomsCount?: number;
   primeTierId?: PrimeTierId | null;
   partnerBadge?: PartnerBadgePublic | null;
@@ -44,6 +47,8 @@ interface LobbyOverlayProps {
   onSelectClass?: (classId: PlayerClassId) => void;
   onLoadPreset?: (presetId: string) => void;
   onSavePreset?: (name: string) => void;
+  chatOpen?: boolean;
+  onToggleChat?: () => void;
 }
 
 export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
@@ -51,6 +56,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   liveSquadCode,
   liveSquadCount = 0,
   liveSquadMax = 4,
+  maxPartySize = 4,
   onlineRoomsCount = 0,
   primeTierId = null,
   partnerBadge = null,
@@ -65,11 +71,16 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onSelectClass,
   onLoadPreset,
   onSavePreset,
+  chatOpen = false,
+  onToggleChat,
 }) => {
   const lang = save.settings.language;
   const [newsIdx, setNewsIdx] = useState(0);
   const [cubeOpen, setCubeOpen] = useState(false);
   const [charFilter, setCharFilter] = useState<'all' | 'female' | 'male' | 'classic'>('all');
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
+  useEffect(() => squadVoice.subscribe((st) => setSpeakingMsgId(st.speakingMessageId)), []);
+  const speakingMsg = speakingMsgId ? save.chatMessages.find((m) => m.id === speakingMsgId) ?? null : null;
   const newsList = save.newsOverrides;
   const activeNews = newsList[newsIdx % newsList.length];
   const activeMode = GAME_MODES.find((m) => m.id === save.selectedMode) ?? GAME_MODES[0];
@@ -128,51 +139,96 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
 
         {/* Squad Pedestal + Buttons & Nameplates */}
         {[
-          { idx: 0, posClass: 'top-[38%] sm:top-[41%] left-[12%] sm:left-[26%]' },
-          { idx: 1, posClass: 'top-[38%] sm:top-[41%] right-[12%] sm:right-[26%]' },
-          { idx: 2, posClass: 'top-[42%] sm:top-[45%] right-[3%] sm:right-[12%]' },
+          { idx: 0, posClass: 'top-[38%] sm:top-[41%] left-[14%] sm:left-[26%]' },
+          { idx: 1, posClass: 'top-[38%] sm:top-[41%] right-[14%] sm:right-[26%]' },
+          { idx: 2, posClass: 'top-[42%] sm:top-[45%] right-[2%] sm:right-[11%]' },
+          ...(maxPartySize >= 5
+            ? [{ idx: 3, posClass: 'top-[42%] sm:top-[45%] left-[2%] sm:left-[11%]' }]
+            : []),
         ].map(({ idx, posClass }) => {
           const mate = partyBots[idx];
           const isRevive = mate?.id === 'owner_sq_simo';
-          const isAssault = mate?.id === 'owner_sq_abu_refai' || mate?.id === 'owner_sq_white444';
+          const isM10 = mate?.id === 'owner_sq_m10' || mate?.name?.toUpperCase() === 'M10';
+          const isAssault =
+            mate?.id === 'owner_sq_abu_refai' ||
+            mate?.id === 'owner_sq_white444' ||
+            isM10;
           if (mate) {
+            const isSpeakingMate = Boolean(
+              speakingMsg &&
+                ((speakingMsg.memberId && speakingMsg.memberId === mate.id) || speakingMsg.sender === mate.name),
+            );
+            const bubbleBorder = isRevive
+              ? 'border-emerald-400/80 shadow-[0_0_18px_rgba(52,211,153,0.32)]'
+              : isM10 || mate.id === 'owner_sq_abu_refai'
+                ? 'border-amber-400/85 shadow-[0_0_18px_rgba(251,191,36,0.38)]'
+                : 'border-rose-400/80 shadow-[0_0_18px_rgba(244,63,94,0.32)]';
             return (
-              <div
-                key={mate.id}
-                className={`pointer-events-auto flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-[#0d1118]/92 border shadow-lg absolute ${posClass} ${
-                  isRevive
-                    ? 'border-emerald-400/65'
-                    : isAssault
-                      ? 'border-rose-400/65'
-                      : 'border-sky-400/45'
-                }`}
-              >
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 ${
-                    isRevive ? 'bg-emerald-400' : isAssault ? 'bg-rose-400' : 'bg-sky-400'
-                  }`}
-                />
-                <span className="text-[10px] sm:text-xs font-extrabold text-white whitespace-nowrap">
-                  {mate.name}
-                </span>
-                {(isRevive || isAssault) && (
-                  <span
-                    className={`text-[8px] sm:text-[9px] font-black px-1 py-0.5 rounded ${
-                      isRevive
-                        ? 'bg-emerald-500/25 text-emerald-200'
-                        : 'bg-rose-500/25 text-rose-200'
-                    }`}
+              <div key={mate.id} className={`absolute ${posClass} flex flex-col items-center pointer-events-none`}>
+                {isSpeakingMate && speakingMsg && (
+                  <div
+                    dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                    className={`mb-2 max-w-[180px] sm:max-w-[230px] px-2.5 py-1.5 rounded-xl bg-[#090d16]/94 backdrop-blur-md border text-[10px] sm:text-xs text-white leading-snug text-center animate-pop-in ${bubbleBorder}`}
                   >
-                    {isRevive ? (lang === 'ar' ? 'رفايف' : 'REV') : lang === 'ar' ? 'هجوم' : 'ATK'}
-                  </span>
+                    <div className="flex items-center justify-center gap-1 mb-0.5 text-[9px] font-black text-amber-200">
+                      <Volume2 className="w-3 h-3 animate-pulse shrink-0" />
+                      <span>{mate.name}</span>
+                    </div>
+                    <div className="line-clamp-3 break-words">{speakingMsg.text}</div>
+                  </div>
                 )}
-                <button
-                  onClick={() => onRemovePartySlot(mate.id)}
-                  className="ms-0.5 text-[11px] font-bold text-slate-400 hover:text-rose-300 leading-none"
-                  title={lang === 'ar' ? 'إزالة من الفريق' : 'Remove from squad'}
+                <div
+                  className={`pointer-events-auto flex items-center gap-1 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-lg bg-[#0d1118]/92 border shadow-lg transition-all ${
+                    isSpeakingMate
+                      ? `${bubbleBorder} scale-105`
+                      : isRevive
+                        ? 'border-emerald-400/65'
+                        : isM10
+                          ? 'border-amber-400/80'
+                          : isAssault
+                            ? 'border-rose-400/65'
+                            : 'border-sky-400/45'
+                  }`}
                 >
-                  ×
-                </button>
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isRevive ? 'bg-emerald-400' : isM10 ? 'bg-amber-400' : isAssault ? 'bg-rose-400' : 'bg-sky-400'
+                    } ${isSpeakingMate ? 'animate-pulse' : ''}`}
+                  />
+                  <span className={`text-[10px] sm:text-xs font-extrabold whitespace-nowrap ${isM10 ? 'text-amber-200' : 'text-white'}`}>
+                    {mate.name}
+                  </span>
+                  {(isRevive || isAssault) && (
+                    <span
+                      className={`text-[8px] sm:text-[9px] font-black px-1 py-0.5 rounded ${
+                        isRevive
+                          ? 'bg-emerald-500/25 text-emerald-200'
+                          : isM10
+                            ? 'bg-amber-500/30 text-amber-200'
+                            : 'bg-rose-500/25 text-rose-200'
+                      }`}
+                    >
+                      {isRevive
+                        ? lang === 'ar'
+                          ? 'رفايف'
+                          : 'REV'
+                        : isM10
+                          ? lang === 'ar'
+                            ? 'هجوم 60%'
+                            : 'ATK 60%'
+                          : lang === 'ar'
+                            ? 'هجوم'
+                            : 'ATK'}
+                    </span>
+                  )}
+                  <button
+                    onClick={() => onRemovePartySlot(mate.id)}
+                    className="ms-0.5 text-[11px] font-bold text-slate-400 hover:text-rose-300 leading-none"
+                    title={lang === 'ar' ? 'إزالة من الفريق' : 'Remove from squad'}
+                  >
+                    ×
+                  </button>
+                </div>
               </div>
             );
           }
@@ -385,13 +441,17 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
           >
             <Users className="w-3 h-3 sm:w-4 sm:h-4 text-sky-400" />
             <span>
-              {save.partyMembers.length}/4
+              {save.partyMembers.length}/{maxPartySize}
               <span className="hidden sm:inline"> · {t(lang, 'navSquad')}</span>
             </span>
           </button>
           <button
-            onClick={() => onNavigate('squad')}
-            className="flex items-center gap-1 px-1.5 sm:px-3.5 py-1 sm:py-2 rounded-lg sm:rounded-xl bg-[#161d29]/95 border border-slate-400/30 hover:border-amber-400 text-[9.5px] sm:text-xs font-bold text-white transition-colors"
+            onClick={() => (onToggleChat ? onToggleChat() : onNavigate('squad'))}
+            className={`flex items-center gap-1 px-1.5 sm:px-3.5 py-1 sm:py-2 rounded-lg sm:rounded-xl border text-[9.5px] sm:text-xs font-bold text-white transition-colors ${
+              chatOpen
+                ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                : 'bg-[#161d29]/95 border-slate-400/30 hover:border-amber-400'
+            }`}
           >
             <MessageSquare className="w-3 h-3 sm:w-4 sm:h-4 text-amber-400" />
             <span className="hidden sm:inline">{lang === 'ar' ? 'الدردشة' : 'Chat'}</span>
