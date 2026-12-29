@@ -1055,7 +1055,7 @@ export default function App() {
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
 
-  // Sync Audio settings
+  // Sync Audio settings & unlock Web Audio on user interaction
   useEffect(() => {
     yosAudio.configure({
       muted: save.settings.muted,
@@ -1068,6 +1068,21 @@ export default function App() {
       yosAudio.startMusic('lobby');
     }
   }, [save.settings.muted, save.settings.masterVolume, save.settings.sfxVolume, save.settings.musicVolume, screen]);
+
+  useEffect(() => {
+    const unlockAllAudio = () => {
+      yosAudio.unlock();
+      squadVoice.unlock();
+    };
+    window.addEventListener('pointerdown', unlockAllAudio, { passive: true });
+    window.addEventListener('keydown', unlockAllAudio, { passive: true });
+    window.addEventListener('touchstart', unlockAllAudio, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockAllAudio);
+      window.removeEventListener('keydown', unlockAllAudio);
+      window.removeEventListener('touchstart', unlockAllAudio);
+    };
+  }, []);
 
   // Mount / unmount Lobby 3D Scene
   const isPlaying = screen === 'playing';
@@ -1270,6 +1285,7 @@ export default function App() {
   // Actions
   const handleNavigate = (s: ScreenId) => {
     yosAudio.unlock();
+    squadVoice.unlock();
     yosAudio.playClick();
     if (s !== 'magic_cube') setShopPreviewSkin(null);
     setScreen(s);
@@ -1316,6 +1332,7 @@ export default function App() {
     setMatchLaunchOpts(nextOpts);
     matchLaunchOptsRef.current = nextOpts;
     yosAudio.unlock();
+    squadVoice.unlock();
     yosAudio.playClick();
     if (modeOverride) {
       setSave((prev) => ({ ...prev, selectedMode: modeOverride }));
@@ -1877,6 +1894,33 @@ export default function App() {
       lobbyBanterInFlightRef.current = true;
       turnCount++;
       try {
+        const whiteMember = squadMembers.find((m) => m.id === 'owner_sq_white444' || m.name === 'وايت444');
+        if (turnCount === 1 && whiteMember) {
+          const introText =
+            'السلام عليكم لي فان ديال صحراوي، مرحبا بيكم معاكم وايت 444، واليوم غنلعبو هاد القيم بلاي زوين مع خويا صحراوي';
+          const msgId = `msg_${Date.now()}_lb_w444_orig`;
+          setSave((prev) => ({
+            ...prev,
+            chatMessages: [
+              ...prev.chatMessages.slice(-34),
+              {
+                id: msgId,
+                memberId: whiteMember.id,
+                sender: whiteMember.name,
+                text: introText,
+                at: new Date().toISOString(),
+              },
+            ],
+          }));
+          squadVoice.enqueue({
+            messageId: msgId,
+            memberId: whiteMember.id,
+            sender: whiteMember.name,
+            text: introText,
+            audioUrl: '/assets/audio/white444_intro.mp3',
+          });
+          return;
+        }
         const modePrompt =
           turnCount === 1
             ? `أنتم الآن واقفون في اللوبي مع القائد ${curSave.displayName} قبل بداية مباراة في طور (${curSave.selectedMode}). رحّبوا به أو دردشوا معه ومع بعضكم بعفوية قصيرة (1 أو 2 رسائل فقط).`
@@ -1956,6 +2000,7 @@ export default function App() {
 
   const handleSendSquadChat = useCallback(
     async (text: string) => {
+      squadVoice.unlock();
       const clean = sanitizeChatText(text);
       if (!clean) return;
       if (squadClient.getState().room) {

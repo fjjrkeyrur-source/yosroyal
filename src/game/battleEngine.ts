@@ -130,6 +130,7 @@ interface Actor {
   burnAttacker?: Actor | null;
   squadRole?: 'revive' | 'assault';
   isOwnerEliteSquad?: boolean;
+  ffTokens?: number;
   drivingVehicle?: VehicleEntity | null;
   aiVehicleCooldown?: number;
   aiStuckTimer?: number;
@@ -294,6 +295,31 @@ interface SupplyDropNode {
   beacon: THREE.Mesh;
 }
 
+const REVIVE_TOKEN_COST = 400;
+
+interface ReviveMachineNode {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  name: LocalizedText;
+  group: THREE.Group;
+  ring: THREE.Mesh;
+  topRing: THREE.Mesh;
+}
+
+interface TokenPickupNode {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  amount: number;
+  collected: boolean;
+  mesh: THREE.Group;
+  ring: THREE.Mesh;
+  coin: THREE.Mesh;
+}
+
 const MAT_MAX_HP: Record<BuildMaterial, number> = {
   wood: 150,
   stone: 280,
@@ -421,8 +447,22 @@ export class BattleEngine {
   private chests: ChestNode[] = [];
   private airdrops: SupplyDropNode[] = [];
   private airdropSpawnTimer = 14;
-  private rebootBeaconPos = { x: 0, z: 32 };
-  private rebootBeaconRing: THREE.Mesh | null = null;
+  private reviveMachines: ReviveMachineNode[] = [];
+  private tokenPickups: TokenPickupNode[] = [];
+  private reviverStatus: {
+    actorId: string;
+    stage: 'collecting_tokens' | 'heading_to_machine' | 'reviving';
+    targetDistM: number;
+  } | null = null;
+  private vendingScreenTex: THREE.CanvasTexture | null = null;
+  private tokenSharedMats: {
+    coinMat: THREE.MeshStandardMaterial;
+    rimMat: THREE.MeshStandardMaterial;
+    ringMat: THREE.MeshBasicMaterial;
+    coinGeo: THREE.BufferGeometry;
+    rimGeo: THREE.BufferGeometry;
+    ringGeo: THREE.BufferGeometry;
+  } | null = null;
   private lastSquadVoiceEventAt = -99;
   private harvestNodes: HarvestNode[] = [];
   private trainingTargets: TrainingTarget[] = [];
@@ -1112,6 +1152,7 @@ export class BattleEngine {
       emoteTimer: 0,
       stance: 'stand',
       recoilKick: 0,
+      ffTokens: 0,
     };
     this.actors.push(actor);
     const entry = {
@@ -1182,9 +1223,12 @@ export class BattleEngine {
         this.player.shield = 25;
         this.player.rig.group.visible = true;
         if (ev.mode === 'reboot') {
-          this.player.x = this.rebootBeaconPos.x + 1.5;
-          this.player.z = this.rebootBeaconPos.z + 1.5;
-          this.player.y = groundHeightAt(this.player.x, this.player.z);
+          const rm = this.getNearestReviveMachine(this.player.x, this.player.z, true);
+          const rx = rm ? rm.x : 0;
+          const rz = rm ? rm.z : 32;
+          this.player.x = rx + 1.5;
+          this.player.z = rz + 1.5;
+          this.player.y = Math.max(WATER_LEVEL + 0.5, groundHeightAt(this.player.x, this.player.z));
         }
         this.spawnBurst(this.player.x, this.player.y + 1.5, this.player.z, '#38bdf8', 18);
         yosAudio.playLevelUp();
@@ -2142,6 +2186,10 @@ export class BattleEngine {
     // Spawn Drivable Tactical Vehicles along classic, Mega & Outer 8.0 highways + POIs
     this.spawnVehicles();
 
+    // Multiple Futuristic Revival Vending Machines & FF Token Pickups across the map
+    this.spawnReviveMachines();
+    this.spawnWorldTokenPickups(maxR, mapProfile.hasMegaPois);
+
     // Instanced Meadow Grass Blades, Shrubs & Wildflowers + Drifting 3D Volumetric Sky Clouds
     this.spawnMeadowGrass();
     this.spawnSkyClouds();
@@ -2991,47 +3039,6 @@ export class BattleEngine {
       coil.rotation.x = Math.PI / 2;
       coil.position.set(sx, sy + 8.6, 94);
       this.scene.add(pylon, coil);
-    }
-
-    // 9. Free Fire Squad Revival Vending Machine (آلة الإنعاش)
-    if ((this.modeDef.teamSize > 1 || this.isOpOwnerAccount) && !this.modeDef.isTDM && !this.modeDef.isTraining && !this.modeDef.isCreative) {
-      const rbx = this.rebootBeaconPos.x;
-      const rbz = this.rebootBeaconPos.z;
-      const rby = groundHeightAt(rbx, rbz);
-      
-      const machineGroup = new THREE.Group();
-      const baseMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.3, metalness: 0.8 });
-      const cyanNeon = new THREE.MeshBasicMaterial({ color: '#38bdf8' });
-      const redBadgeMat = new THREE.MeshBasicMaterial({ color: '#ef4444' });
-
-      const kiosk = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.6, 1.2), baseMat);
-      kiosk.position.y = 1.3;
-      kiosk.castShadow = true;
-      machineGroup.add(kiosk);
-
-      const screen = new THREE.Mesh(new THREE.PlaneGeometry(1.2, 0.9), new THREE.MeshBasicMaterial({ color: '#0284c7' }));
-      screen.position.set(0, 1.5, 0.62);
-      machineGroup.add(screen);
-
-      const slot = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.15, 0.1), redBadgeMat);
-      slot.position.set(0, 0.8, 0.62);
-      machineGroup.add(slot);
-
-      const beaconBeam = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.25, 0.45, 42, 12, 1, true),
-        new THREE.MeshBasicMaterial({ color: '#38bdf8', transparent: true, opacity: 0.28, depthWrite: false }),
-      );
-      beaconBeam.position.y = 21;
-      machineGroup.add(beaconBeam);
-
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.4, 0.12, 8, 28), cyanNeon);
-      ring.rotation.x = Math.PI / 2;
-      ring.position.y = 0.25;
-      this.rebootBeaconRing = ring;
-      machineGroup.add(ring);
-
-      machineGroup.position.set(rbx, rby, rbz);
-      this.scene.add(machineGroup);
     }
   }
 
@@ -4092,6 +4099,340 @@ export class BattleEngine {
     });
   }
 
+  private buildVendingScreenTexture(): THREE.CanvasTexture {
+    if (this.vendingScreenTex) return this.vendingScreenTex;
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 384;
+    const ctx = canvas.getContext('2d')!;
+
+    // Blue-to-violet glowing vending display matching attached Free Fire Vending/Revive Machine
+    const grad = ctx.createLinearGradient(0, 0, 256, 384);
+    grad.addColorStop(0, '#1d4ed8');
+    grad.addColorStop(0.5, '#6366f1');
+    grad.addColorStop(1, '#a855f7');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 384);
+
+    // Subtle HUD grid & holographic triangle reticle
+    ctx.strokeStyle = 'rgba(224, 242, 254, 0.32)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(128, 178, 86, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(128, 72);
+    ctx.lineTo(212, 240);
+    ctx.lineTo(44, 240);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Glowing white assault rifle hologram silhouette in the center
+    ctx.save();
+    ctx.translate(128, 178);
+    ctx.rotate(-0.46);
+    ctx.fillStyle = '#f8fafc';
+    ctx.shadowColor = '#38bdf8';
+    ctx.shadowBlur = 16;
+    ctx.fillRect(-70, -8, 132, 16);
+    ctx.fillRect(60, -4, 34, 8);
+    ctx.fillRect(-84, -4, 22, 14);
+    ctx.fillRect(-16, 8, 14, 26);
+    ctx.fillRect(8, 8, 14, 30);
+    ctx.fillRect(-26, -18, 42, 8);
+    ctx.restore();
+
+    // Bottom REVIVE + 400 TOKENS badge
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.72)';
+    ctx.fillRect(20, 304, 216, 56);
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(20, 304, 216, 56);
+    ctx.fillStyle = '#67e8f9';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('REVIVE UNIT', 128, 330);
+    ctx.fillStyle = '#facc15';
+    ctx.font = 'bold 18px sans-serif';
+    ctx.fillText('400 FF TOKENS', 128, 353);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    this.vendingScreenTex = tex;
+    return tex;
+  }
+
+  private spawnReviveMachines() {
+    if (
+      !(this.modeDef.teamSize > 1 || this.isOpOwnerAccount) ||
+      this.modeDef.isTDM ||
+      this.modeDef.isTraining ||
+      this.modeDef.isCreative
+    ) {
+      return;
+    }
+
+    const candidates: Array<{ id: string; x: number; z: number; name: LocalizedText }> = [
+      { id: 'rev_peak', x: 0, z: 32, name: { ar: 'آلة إنعاش بيك', en: 'PEAK Revive Machine' } },
+      { id: 'rev_factory', x: -64, z: -48, name: { ar: 'آلة إنعاش المصانع', en: 'FACTORY Revive Machine' } },
+      { id: 'rev_shipyard', x: 64, z: 54, name: { ar: 'آلة إنعاش الأرصفة', en: 'SHIPYARD Revive Machine' } },
+      { id: 'rev_radar', x: -68, z: 54, name: { ar: 'آلة إنعاش الرادار', en: 'RADAR Revive Machine' } },
+      { id: 'rev_crystal', x: 96, z: 6, name: { ar: 'آلة إنعاش الكريستال', en: 'CRYSTAL Revive Machine' } },
+      { id: 'rev_neo', x: 168, z: -26, name: { ar: 'آلة إنعاش المدينة المستقبلية', en: 'NEO Revive Machine' } },
+      { id: 'rev_aurora', x: 26, z: -188, name: { ar: 'آلة إنعاش الشفق الجليدي', en: 'AURORA Revive Machine' } },
+      { id: 'rev_volcano', x: -162, z: -140, name: { ar: 'آلة إنعاش القلعة البركانية', en: 'CITADEL Revive Machine' } },
+      { id: 'rev_royal', x: -186, z: 148, name: { ar: 'آلة إنعاش المنتجع الملكي', en: 'RESORT Revive Machine' } },
+    ];
+
+    const maxDist = Math.max(40, this.mapRadius - 14);
+    const screenTex = this.buildVendingScreenTexture();
+    const chassisMat = new THREE.MeshStandardMaterial({ color: '#141b29', roughness: 0.34, metalness: 0.82 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: '#273248', roughness: 0.3, metalness: 0.88 });
+    const screenMat = new THREE.MeshBasicMaterial({ map: screenTex });
+    const cyanNeonMat = new THREE.MeshBasicMaterial({ color: '#22d3ee' });
+    const magentaTrimMat = new THREE.MeshBasicMaterial({ color: '#d946ef' });
+    const keypadMat = new THREE.MeshBasicMaterial({ color: '#3b82f6' });
+    const tokenSlotMat = new THREE.MeshBasicMaterial({ color: '#facc15' });
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#22d3ee',
+      transparent: true,
+      opacity: 0.22,
+      depthWrite: false,
+    });
+
+    for (const c of candidates) {
+      if (c.id !== 'rev_peak' && Math.hypot(c.x, c.z) > maxDist) continue;
+      const groundY = groundHeightAt(c.x, c.z);
+      const y = Math.max(WATER_LEVEL + 0.55, groundY);
+      const group = new THREE.Group();
+
+      // Solid metal platform pad when terrain is low
+      if (groundY < WATER_LEVEL + 0.5) {
+        const pad = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.6, 0.7, 10), trimMat);
+        pad.position.y = -0.2;
+        group.add(pad);
+      }
+
+      // Main dark futuristic kiosk body + top/bottom beveled trims
+      const baseFoot = new THREE.Mesh(new THREE.BoxGeometry(2.08, 0.52, 1.38), trimMat);
+      baseFoot.position.y = 0.26;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.94, 2.38, 1.24), chassisMat);
+      body.position.y = 1.68;
+      body.castShadow = true;
+      body.receiveShadow = true;
+      const topCap = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.22, 1.3), trimMat);
+      topCap.position.y = 2.94;
+      group.add(baseFoot, body, topCap);
+
+      // Left holographic blue-violet rifle/revive display (front & back so visible from all sides)
+      const screenBezel = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.9, 0.08), trimMat);
+      screenBezel.position.set(-0.32, 1.72, 0.62);
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 1.76), screenMat);
+      screen.position.set(-0.32, 1.72, 0.67);
+      const backScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.98, 1.76), screenMat);
+      backScreen.position.set(-0.32, 1.72, -0.63);
+      backScreen.rotation.y = Math.PI;
+      group.add(screenBezel, screen, backScreen);
+
+      // Top-right glowing cyan circular scanner core
+      const scannerHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.14, 18), trimMat);
+      scannerHousing.rotation.x = Math.PI / 2;
+      scannerHousing.position.set(0.54, 2.28, 0.62);
+      const scannerCore = new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.21, 0.16, 18), cyanNeonMat);
+      scannerCore.rotation.x = Math.PI / 2;
+      scannerCore.position.set(0.54, 2.28, 0.63);
+      group.add(scannerHousing, scannerCore);
+
+      // Middle-right keypad + amber FF Token receptor
+      const keypad = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.44, 0.08), keypadMat);
+      keypad.position.set(0.54, 1.54, 0.63);
+      const tokenSlot = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.28, 0.09), tokenSlotMat);
+      tokenSlot.position.set(0.54, 1.02, 0.63);
+      group.add(keypad, tokenSlot);
+
+      // Cyan + magenta neon side strips & glowing top edge
+      for (const sx of [-0.99, 0.99]) {
+        const stripC = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.9, 0.16), cyanNeonMat);
+        stripC.position.set(sx, 2.1, 0.25);
+        const stripM = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.55, 0.16), magentaTrimMat);
+        stripM.position.set(sx, 1.25, -0.15);
+        group.add(stripC, stripM);
+      }
+      const topGlow = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.08, 0.14), cyanNeonMat);
+      topGlow.position.set(0, 3.06, 0.45);
+      group.add(topGlow);
+
+      // Sky light beam + ground & floating cyan holographic rings
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 38, 12, 1, true), beamMat);
+      beam.position.y = 19;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.11, 8, 28), cyanNeonMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.18;
+      const topRing = new THREE.Mesh(new THREE.TorusGeometry(1.38, 0.08, 8, 26), cyanNeonMat);
+      topRing.rotation.x = Math.PI / 2;
+      topRing.position.y = 3.45;
+      group.add(beam, ring, topRing);
+
+      group.position.set(c.x, y, c.z);
+      this.scene.add(group);
+      this.solidObstacles.push({ x: c.x, z: c.z, hw: 1.08, hd: 0.78, topY: y + 3.1 });
+
+      this.reviveMachines.push({
+        id: c.id,
+        x: c.x,
+        y,
+        z: c.z,
+        name: c.name,
+        group,
+        ring,
+        topRing,
+      });
+    }
+  }
+
+  private getNearestReviveMachine(x: number, z: number, preferSafeZone = false): ReviveMachineNode | null {
+    if (this.reviveMachines.length === 0) return null;
+    const activeStorm = preferSafeZone && this.hasActiveStorm();
+    let bestSafe: ReviveMachineNode | null = null;
+    let bestSafeSq = Infinity;
+    let bestAny: ReviveMachineNode | null = null;
+    let bestAnySq = Infinity;
+    for (const m of this.reviveMachines) {
+      const dSq = (m.x - x) * (m.x - x) + (m.z - z) * (m.z - z);
+      if (dSq < bestAnySq) {
+        bestAnySq = dSq;
+        bestAny = m;
+      }
+      if (activeStorm) {
+        const sDist = Math.hypot(m.x - this.stormCenterX, m.z - this.stormCenterZ);
+        if (sDist <= this.stormRadius - 6 && dSq < bestSafeSq) {
+          bestSafeSq = dSq;
+          bestSafe = m;
+        }
+      }
+    }
+    return bestSafe ?? bestAny;
+  }
+
+  private spawnTokenPickup(x: number, z: number, amount = 200) {
+    if (!this.tokenSharedMats) {
+      this.tokenSharedMats = {
+        coinMat: new THREE.MeshStandardMaterial({
+          color: '#facc15',
+          emissive: new THREE.Color('#d97706'),
+          emissiveIntensity: 0.65,
+          roughness: 0.22,
+          metalness: 0.85,
+        }),
+        rimMat: new THREE.MeshStandardMaterial({
+          color: '#fef08a',
+          emissive: new THREE.Color('#f59e0b'),
+          emissiveIntensity: 0.5,
+          roughness: 0.2,
+          metalness: 0.9,
+        }),
+        ringMat: new THREE.MeshBasicMaterial({
+          color: '#facc15',
+          transparent: true,
+          opacity: 0.52,
+          side: THREE.DoubleSide,
+        }),
+        coinGeo: new THREE.CylinderGeometry(0.46, 0.46, 0.14, 6),
+        rimGeo: new THREE.TorusGeometry(0.5, 0.06, 6, 18),
+        ringGeo: new THREE.RingGeometry(0.55, 0.78, 18),
+      };
+    }
+    const tm = this.tokenSharedMats;
+    const rawY = this.modeDef.isTraining ? 0 : groundHeightAt(x, z);
+    const y = Math.max(WATER_LEVEL + 0.35, rawY);
+    const g = new THREE.Group();
+
+    const coin = new THREE.Mesh(tm.coinGeo, tm.coinMat);
+    coin.rotation.x = Math.PI / 2;
+    coin.position.y = 0.88;
+    const rim = new THREE.Mesh(tm.rimGeo, tm.rimMat);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.set(0, 0, 0);
+    coin.add(rim);
+
+    const ring = new THREE.Mesh(tm.ringGeo, tm.ringMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+
+    g.add(coin, ring);
+    g.position.set(x, y, z);
+    this.scene.add(g);
+
+    this.tokenPickups.push({
+      id: `tok_${this.tokenPickups.length}_${Math.round(x)}_${Math.round(z)}`,
+      x,
+      y,
+      z,
+      amount,
+      collected: false,
+      mesh: g,
+      ring,
+      coin,
+    });
+  }
+
+  private spawnWorldTokenPickups(maxR: number, hasMegaPois: boolean) {
+    if (
+      !(this.modeDef.teamSize > 1 || this.isOpOwnerAccount) ||
+      this.modeDef.isTDM ||
+      this.modeDef.isTraining ||
+      this.modeDef.isCreative
+    ) {
+      return;
+    }
+    if (hasMegaPois) {
+      for (let i = 0; i < 64; i++) {
+        const poi = ISLAND_POIS[i % ISLAND_POIS.length];
+        const ang = (i * 2.39996 + 0.8) % (Math.PI * 2);
+        const r = 8 + ((i * 19) % 100) * 0.01 * Math.max(18, poi.r * 0.72);
+        const tx = poi.x + Math.cos(ang) * r;
+        const tz = poi.z + Math.sin(ang) * r;
+        if (Math.hypot(tx, tz) < this.mapRadius - 14 && groundHeightAt(tx, tz) > WATER_LEVEL + 0.45) {
+          this.spawnTokenPickup(tx, tz, i % 3 === 0 ? 200 : 100);
+        }
+      }
+    } else {
+      const count = maxR < 150 ? 20 : 38;
+      for (let i = 0; i < count; i++) {
+        const ang = (i * 2.39996 + 0.5) % (Math.PI * 2);
+        const r = 8 + ((i * 29) % 100) * 0.01 * Math.max(24, maxR - 22);
+        const tx = Math.cos(ang) * r;
+        const tz = Math.sin(ang) * r;
+        if (groundHeightAt(tx, tz) > WATER_LEVEL + 0.45) {
+          this.spawnTokenPickup(tx, tz, i % 2 === 0 ? 200 : 100);
+        }
+      }
+    }
+  }
+
+  private ensureEmergencyTokensForReviver(bot: Actor) {
+    // Only triggers if every token pickup & unopened chest inside the safe zone was already collected
+    for (const offsetAng of [0.6, 2.7]) {
+      const dist = 26 + Math.random() * 14;
+      let tx = bot.x + Math.cos(offsetAng) * dist;
+      let tz = bot.z + Math.sin(offsetAng) * dist;
+      if (this.hasActiveStorm()) {
+        const sd = Math.hypot(tx - this.stormCenterX, tz - this.stormCenterZ);
+        if (sd > this.stormRadius - 10) {
+          tx = THREE.MathUtils.lerp(bot.x, this.stormCenterX, 0.45) + Math.cos(offsetAng) * 12;
+          tz = THREE.MathUtils.lerp(bot.z, this.stormCenterZ, 0.45) + Math.sin(offsetAng) * 12;
+        }
+      }
+      const r = Math.hypot(tx, tz);
+      const maxAllow = Math.max(30, this.mapRadius - 18);
+      if (r > maxAllow) {
+        tx = (tx / r) * maxAllow;
+        tz = (tz / r) * maxAllow;
+      }
+      this.spawnTokenPickup(tx, tz, 200);
+    }
+  }
+
   private setupActorsAndMatch() {
     const cls = PLAYER_CLASSES.find((c) => c.id === this.save.equipped.classId) ?? PLAYER_CLASSES[0];
     this.tdmTargetScore = this.modeDef.id === 'sniper_arena' || this.modeDef.id === 'gun_game' ? 12 : 20;
@@ -4337,6 +4678,7 @@ export class BattleEngine {
       emoteTimer: 0,
       stance: 'stand',
       recoilKick: 0,
+      ffTokens: 0,
     };
     this.actors.push(this.player);
     const starterDef = WEAPON_MAP[this.player.weaponId];
@@ -4628,6 +4970,7 @@ export class BattleEngine {
         emoteTimer: 0,
         stance: 'stand',
         recoilKick: 0,
+        ffTokens: 0,
         ...(ownerSquadSpec ? { squadRole: ownerSquadSpec.role, isOwnerEliteSquad: true } : {}),
       });
     }
@@ -4704,6 +5047,7 @@ export class BattleEngine {
           emoteTimer: 0,
           stance: 'stand',
           recoilKick: 0,
+          ffTokens: 0,
           squadRole: spec.role,
           isOwnerEliteSquad: true,
         });
@@ -8593,17 +8937,32 @@ export class BattleEngine {
       }
     }
 
-    // Check Squad Reboot Beacon
-    if (this.rebootBeaconRing && Math.hypot(this.rebootBeaconPos.x - this.player.x, this.rebootBeaconPos.z - this.player.z) < 5.6) {
+    // Check nearest Squad Revival Vending Machine (requires 400 FF Tokens)
+    const nearMachine = this.getNearestReviveMachine(this.player.x, this.player.z, false);
+    if (nearMachine && Math.hypot(nearMachine.x - this.player.x, nearMachine.z - this.player.z) < 5.6) {
       const deadMate = this.actors.find((a) => !a.isPlayer && a.teamId === 0 && !a.alive);
       if (deadMate) {
+        const curTokens = this.player.ffTokens ?? 0;
+        if (curTokens < REVIVE_TOKEN_COST) {
+          this.spawnHitNumber(
+            new THREE.Vector3(nearMachine.x, nearMachine.y + 2.4, nearMachine.z),
+            REVIVE_TOKEN_COST - curTokens,
+            false,
+            false,
+            this.save.settings.language === 'ar' ? `تحتاج ${REVIVE_TOKEN_COST} توكن` : `NEED ${REVIVE_TOKEN_COST} TOKENS`,
+          );
+          yosAudio.playClick();
+          return;
+        }
+        this.player.ffTokens = curTokens - REVIVE_TOKEN_COST;
         deadMate.alive = true;
         deadMate.downed = false;
-        deadMate.hp = 65;
-        deadMate.shield = 25;
-        deadMate.x = this.rebootBeaconPos.x + (Math.random() - 0.5) * 2.5;
-        deadMate.z = this.rebootBeaconPos.z + (Math.random() - 0.5) * 2.5;
-        deadMate.y = groundHeightAt(deadMate.x, deadMate.z);
+        deadMate.hp = deadMate.maxHp;
+        deadMate.shield = Math.min(deadMate.maxShield, 50);
+        deadMate.x = nearMachine.x + (Math.random() - 0.5) * 2.5;
+        deadMate.z = nearMachine.z + (Math.random() - 0.5) * 2.5;
+        deadMate.y = Math.max(WATER_LEVEL + 0.5, groundHeightAt(deadMate.x, deadMate.z));
+        deadMate.rig.group.position.set(deadMate.x, deadMate.y, deadMate.z);
         deadMate.rig.group.visible = true;
         this.revives++;
         this.bonusXp += 60;
@@ -8630,6 +8989,9 @@ export class BattleEngine {
         this.mats.stone += 90;
         this.mats.metal += 60;
         this.glooWalls = Math.min(this.maxGlooWalls, this.glooWalls + 3);
+        if (this.reviveMachines.length > 0) {
+          this.player.ffTokens = (this.player.ffTokens ?? 0) + 300;
+        }
         this.player.shield = this.player.maxShield;
         this.player.hp = Math.min(this.player.maxHp, this.player.hp + 50);
         const isSniperLootMode =
@@ -8674,6 +9036,10 @@ export class BattleEngine {
           this.mats.metal += 30;
         }
         this.glooWalls = Math.min(this.maxGlooWalls, this.glooWalls + 2);
+        if (this.reviveMachines.length > 0) {
+          this.player.ffTokens = (this.player.ffTokens ?? 0) + 200;
+          this.spawnHitNumber(new THREE.Vector3(ch.x, ch.y + 1.8, ch.z), 200, false, false, '+200 TOKEN');
+        }
         this.player.shield = Math.min(this.player.maxShield, this.player.shield + 35);
         const isSniperChestMode =
           this.modeDef.id === 'sniper_battle' ||
@@ -10558,7 +10924,7 @@ export class BattleEngine {
         (a) => a.id !== target.id && a.teamId === target.teamId && a.alive && !a.downed,
       );
       const hasAliveReviverOnTeam = Boolean(
-        this.rebootBeaconRing &&
+        this.reviveMachines.length > 0 &&
           this.actors.some(
             (a) => a.id !== target.id && a.teamId === target.teamId && a.alive && a.squadRole === 'revive',
           ),
@@ -10594,6 +10960,11 @@ export class BattleEngine {
       }
       this.spawnBurst(target.x, target.y + 1.2, target.z, '#ec4899', 18);
 
+      // Eliminated combatants drop FF Tokens for squadmates / players to collect for Revival Machines
+      if (this.reviveMachines.length > 0 && !this.modeDef.isTDM && !this.modeDef.isTraining && !this.modeDef.isCreative) {
+        this.spawnTokenPickup(target.x + (Math.random() - 0.5) * 1.4, target.z + (Math.random() - 0.5) * 1.4, 200);
+      }
+
       this.killFeed.unshift({
         id: `kf_${Date.now()}_${Math.random()}`,
         killer: attacker.name,
@@ -10609,7 +10980,7 @@ export class BattleEngine {
           'died',
           target.id,
           target.name,
-          `${target.name} تم إقصاؤه على يد ${attacker.name} ويحتاج إلى إنعاش عند الآلة`,
+          `${target.name} تم إقصاؤه على يد ${attacker.name} ويحتاج إلى 400 توكن لإنعاشه عند الآلة`,
           3,
         );
       }
@@ -10763,8 +11134,9 @@ export class BattleEngine {
         const aliveReviver =
           this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive && a.squadRole === 'revive') ??
           this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive);
-        if (aliveReviver && this.rebootBeaconRing) {
+        if (aliveReviver && this.reviveMachines.length > 0) {
           this.simoRebootTimer = 0;
+          const hasTokens = (aliveReviver.ffTokens ?? 0) >= REVIVE_TOKEN_COST;
           this.phase = 'spectating';
           this.spectatingActor = aliveReviver;
           this.camYaw = aliveReviver.yaw + Math.PI;
@@ -10774,8 +11146,10 @@ export class BattleEngine {
           this.killFeed.unshift({
             id: `kf_rev_go_${Date.now()}`,
             killer: aliveReviver.name,
-            victim: this.save.settings.language === 'ar' ? 'متجه لآلة الإنعاش!' : 'Heading to Revival Machine!',
-            weapon: 'REVIVE',
+            victim: hasTokens
+              ? (this.save.settings.language === 'ar' ? 'متجه لآلة الإنعاش!' : 'Heading to Revival Machine!')
+              : (this.save.settings.language === 'ar' ? 'يجمع 400 توكن للإنعاش!' : 'Collecting 400 Tokens to Revive!'),
+            weapon: hasTokens ? 'REVIVE' : 'TOKENS',
             headshot: false,
             at: this.elapsed,
           });
@@ -11293,7 +11667,7 @@ export class BattleEngine {
           const aliveReviver =
             this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive && a.squadRole === 'revive') ??
             this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive);
-          if (aliveReviver && this.rebootBeaconRing) {
+          if (aliveReviver && this.reviveMachines.length > 0) {
             this.simoRebootTimer = 0;
             this.phase = 'spectating';
             this.spectatingActor = aliveReviver;
@@ -11901,10 +12275,15 @@ export class BattleEngine {
       ) {
         this.interactPrompt = { ar: 'اضغط F لفتح منصة الأكواد (6 أرقام)', en: 'Press F to open Code Platform (6 digits)' };
       }
-      if (!this.interactPrompt && this.rebootBeaconRing) {
+      if (!this.interactPrompt && this.reviveMachines.length > 0) {
         const hasDeadMate = this.actors.some((a) => !a.isPlayer && a.teamId === 0 && !a.alive);
-        if (hasDeadMate && Math.hypot(this.rebootBeaconPos.x - this.player.x, this.rebootBeaconPos.z - this.player.z) < 5.6) {
-          this.interactPrompt = { ar: 'اضغط F لإعادة إحياء زميلك (Reboot)', en: 'Press F to Reboot teammate' };
+        const nearM = this.getNearestReviveMachine(this.player.x, this.player.z, false);
+        if (hasDeadMate && nearM && Math.hypot(nearM.x - this.player.x, nearM.z - this.player.z) < 5.6) {
+          const curTok = this.player.ffTokens ?? 0;
+          this.interactPrompt =
+            curTok >= REVIVE_TOKEN_COST
+              ? { ar: `اضغط F لإنعاش زميلك (-${REVIVE_TOKEN_COST} توكن)`, en: `Press F to Revive teammate (-${REVIVE_TOKEN_COST} Tokens)` }
+              : { ar: `تحتاج ${REVIVE_TOKEN_COST} توكن للإنعاش (لديك ${curTok})`, en: `Need ${REVIVE_TOKEN_COST} Tokens to Revive (Have ${curTok})` };
         }
       }
       if (!this.interactPrompt) {
@@ -11937,8 +12316,34 @@ export class BattleEngine {
         }
       }
     }
-    if (this.rebootBeaconRing) {
-      this.rebootBeaconRing.rotation.z += dt * 1.1;
+    for (const rm of this.reviveMachines) {
+      rm.ring.rotation.z += dt * 1.1;
+      rm.topRing.rotation.z -= dt * 1.5;
+      rm.topRing.position.y = 3.45 + Math.sin(this.elapsed * 2.6) * 0.14;
+    }
+    if (this.tokenPickups.length > 0) {
+      const pCollectRadius = this.activeVehicle ? 4.6 : 3.4;
+      const pCanCollect = this.player.alive && !this.player.inBus && !this.player.gliding && this.phase === 'active';
+      for (const tp of this.tokenPickups) {
+        if (tp.collected) continue;
+        const dx = tp.x - this.player.x;
+        const dz = tp.z - this.player.z;
+        const dSq = dx * dx + dz * dz;
+        if (pCanCollect && dSq < pCollectRadius * pCollectRadius) {
+          tp.collected = true;
+          tp.mesh.visible = false;
+          this.player.ffTokens = (this.player.ffTokens ?? 0) + tp.amount;
+          yosAudio.playChest();
+          this.spawnBurst(tp.x, tp.y + 0.9, tp.z, '#facc15', 14);
+          this.spawnHitNumber(new THREE.Vector3(tp.x, tp.y + 1.5, tp.z), tp.amount, false, false, `+${tp.amount} TOKEN`);
+          continue;
+        }
+        if (dSq < 110 * 110) {
+          tp.coin.rotation.z += dt * 2.4;
+          tp.coin.position.y = 0.88 + Math.sin(this.elapsed * 3.1 + tp.x) * 0.14;
+          tp.ring.scale.setScalar(1 + Math.sin(this.elapsed * 3.6 + tp.z) * 0.08);
+        }
+      }
     }
     if (this.codeTerminalRing) {
       this.codeTerminalRing.rotation.z += dt * 1.4;
@@ -12811,8 +13216,27 @@ export class BattleEngine {
         }
       }
 
-      // Real Chest & Landed Supply Drop Looting when not in immediate close fight
-      if (!isPureReviveRole && !this.modeDef.isTraining && !isFarBot && (!enemy || enemyDist > 22)) {
+      // Physical FF Token Pickups collection for every alive bot (especially Revivers)
+      if (!this.modeDef.isTraining && this.tokenPickups.length > 0 && !bot.inBus && !bot.gliding) {
+        const tokRadius = bot.drivingVehicle ? 5.8 : 4.2;
+        const tokRadSq = tokRadius * tokRadius;
+        for (const tp of this.tokenPickups) {
+          if (tp.collected) continue;
+          const tdx = tp.x - bot.x;
+          const tdz = tp.z - bot.z;
+          if (tdx * tdx + tdz * tdz < tokRadSq) {
+            tp.collected = true;
+            tp.mesh.visible = false;
+            bot.ffTokens = (bot.ffTokens ?? 0) + tp.amount;
+            if (distPlayerSq < 95 * 95) {
+              this.spawnBurst(tp.x, tp.y + 0.9, tp.z, '#facc15', 10);
+            }
+          }
+        }
+      }
+
+      // Real Chest & Landed Supply Drop Looting (Reviver also opens chests for +200 FF Tokens!)
+      if (!this.modeDef.isTraining && !isFarBot && (isPureReviveRole || !enemy || enemyDist > 22)) {
         for (const ad of this.airdrops) {
           if (ad.opened || !ad.landed) continue;
           const adSq = (ad.x - bot.x) * (ad.x - bot.x) + (ad.z - bot.z) * (ad.z - bot.z);
@@ -12821,11 +13245,14 @@ export class BattleEngine {
             ad.mesh.visible = false;
             bot.hp = Math.min(bot.maxHp, bot.hp + 45);
             if (bot.maxShield > 0) bot.shield = bot.maxShield;
-            const isSniperDrop =
-              this.modeDef.id === 'sniper_battle' || this.modeDef.id === 'one_shot' || this.modeDef.id === 'sniper_arena';
-            const dropPool = isSniperDrop ? ['sniper_void_mythic', 'sniper_frost_precision', 'void_sniper'] : MYTHIC_WEAPON_IDS;
-            const lootId = dropPool[Math.floor(Math.random() * dropPool.length)];
-            if (lootId) this.tryBotUpgradeWeapon(bot, lootId);
+            if (this.reviveMachines.length > 0) bot.ffTokens = (bot.ffTokens ?? 0) + 300;
+            if (!isPureReviveRole) {
+              const isSniperDrop =
+                this.modeDef.id === 'sniper_battle' || this.modeDef.id === 'one_shot' || this.modeDef.id === 'sniper_arena';
+              const dropPool = isSniperDrop ? ['sniper_void_mythic', 'sniper_frost_precision', 'void_sniper'] : MYTHIC_WEAPON_IDS;
+              const lootId = dropPool[Math.floor(Math.random() * dropPool.length)];
+              if (lootId) this.tryBotUpgradeWeapon(bot, lootId);
+            }
             if (distPlayerSq < 90 * 90) {
               this.spawnBurst(ad.x, ad.y + 1.5, ad.z, '#facc15', 14);
             }
@@ -12835,21 +13262,24 @@ export class BattleEngine {
         for (const ch of this.chests) {
           if (ch.opened) continue;
           const cSq = (ch.x - bot.x) * (ch.x - bot.x) + (ch.z - bot.z) * (ch.z - bot.z);
-          if (cSq < 4.6 * 4.6) {
+          if (cSq < 4.8 * 4.8) {
             ch.opened = true;
             ch.openAnim = 0.01;
             if (ch.beacon) ch.beacon.visible = false;
             if (ch.auraRing) ch.auraRing.visible = false;
             if (bot.maxShield > 0) bot.shield = Math.min(bot.maxShield, bot.shield + 35);
-            const isSniperLoot =
-              this.modeDef.id === 'sniper_battle' || this.modeDef.id === 'one_shot' || this.modeDef.id === 'sniper_arena';
-            const lootPool = isSniperLoot
-              ? ['sniper_void_mythic', 'sniper_frost_precision', 'void_sniper', 'sniper_zenith_epic']
-              : ['ar_nova_energy', 'sniper_frost_precision', 'smg_shadow_pulse', 'shotgun_comet_legend', 'sniper_zenith_epic'];
-            const lootId = ch.isMythic && !isSniperLoot
-              ? MYTHIC_WEAPON_IDS[Math.floor(Math.random() * MYTHIC_WEAPON_IDS.length)]
-              : lootPool[Math.floor(Math.random() * lootPool.length)];
-            if (lootId) this.tryBotUpgradeWeapon(bot, lootId);
+            if (this.reviveMachines.length > 0) bot.ffTokens = (bot.ffTokens ?? 0) + 200;
+            if (!isPureReviveRole) {
+              const isSniperLoot =
+                this.modeDef.id === 'sniper_battle' || this.modeDef.id === 'one_shot' || this.modeDef.id === 'sniper_arena';
+              const lootPool = isSniperLoot
+                ? ['sniper_void_mythic', 'sniper_frost_precision', 'void_sniper', 'sniper_zenith_epic']
+                : ['ar_nova_energy', 'sniper_frost_precision', 'smg_shadow_pulse', 'shotgun_comet_legend', 'sniper_zenith_epic'];
+              const lootId = ch.isMythic && !isSniperLoot
+                ? MYTHIC_WEAPON_IDS[Math.floor(Math.random() * MYTHIC_WEAPON_IDS.length)]
+                : lootPool[Math.floor(Math.random() * lootPool.length)];
+              if (lootId) this.tryBotUpgradeWeapon(bot, lootId);
+            }
             if (distPlayerSq < 85 * 85) {
               this.spawnBurst(ch.x, ch.y + 1.1, ch.z, ch.isMythic ? '#facc15' : '#38bdf8', 10);
             }
@@ -12858,7 +13288,7 @@ export class BattleEngine {
         }
       }
 
-      // Allied Duo/Squad Teammate Revive Check
+      // Allied Duo/Squad Teammate Revive Check (Token-gated Revival Machines)
       let downedMate: Actor | null = null;
       const hasAliveReviveRole = this.actors.some(
         (mate) => mate.teamId === bot.teamId && mate.alive && mate.squadRole === 'revive',
@@ -12866,10 +13296,16 @@ export class BattleEngine {
       const isReviveSpecialist =
         bot.squadRole === 'revive' || (isEliteAlly && !hasAliveReviveRole && !this.player.alive);
       const deadSquadMates =
-        isReviveSpecialist && this.rebootBeaconRing
-          ? this.actors.filter((mate) => mate.id !== bot.id && mate.teamId === bot.teamId && !mate.alive)
+        isReviveSpecialist && this.reviveMachines.length > 0
+          ? this.actors
+              .filter((mate) => mate.id !== bot.id && mate.teamId === bot.teamId && !mate.alive)
+              .sort((a, b) => (a.isPlayer ? -1 : b.isPlayer ? 1 : 0))
           : [];
       const needRebootRun = deadSquadMates.length > 0;
+      const botTokens = bot.ffTokens ?? 0;
+      const hasTokensToRevive = botTokens >= REVIVE_TOKEN_COST;
+      const targetMachine =
+        needRebootRun && hasTokensToRevive ? this.getNearestReviveMachine(bot.x, bot.z, true) : null;
       if (
         (this.modeDef.teamSize > 1 || isEliteAlly) &&
         !this.modeDef.isTDM &&
@@ -12935,13 +13371,66 @@ export class BattleEngine {
         }
       }
 
-      if (needRebootRun) {
-        // سيمو (Revive Specialist): sprint straight to the Revival Vending Machine and reboot all dead squadmates!
-        const rbx = this.rebootBeaconPos.x;
-        const rbz = this.rebootBeaconPos.z;
+      const findNearestTokenOrChest = (bx: number, bz: number): { x: number; z: number } | null => {
+        const activeStorm = this.hasActiveStorm();
+        let bestSafe: { x: number; z: number; dSq: number } | null = null;
+        let bestAny: { x: number; z: number; dSq: number } | null = null;
+        for (const tp of this.tokenPickups) {
+          if (tp.collected) continue;
+          const dSq = (tp.x - bx) * (tp.x - bx) + (tp.z - bz) * (tp.z - bz);
+          if (!bestAny || dSq < bestAny.dSq) bestAny = { x: tp.x, z: tp.z, dSq };
+          if (activeStorm) {
+            if (Math.hypot(tp.x - this.stormCenterX, tp.z - this.stormCenterZ) <= this.stormRadius - 5) {
+              if (!bestSafe || dSq < bestSafe.dSq) bestSafe = { x: tp.x, z: tp.z, dSq };
+            }
+          }
+        }
+        for (const ch of this.chests) {
+          if (ch.opened) continue;
+          const dSq = ((ch.x - bx) * (ch.x - bx) + (ch.z - bz) * (ch.z - bz)) * 1.15;
+          if (!bestAny || dSq < bestAny.dSq) bestAny = { x: ch.x, z: ch.z, dSq };
+          if (activeStorm) {
+            if (Math.hypot(ch.x - this.stormCenterX, ch.z - this.stormCenterZ) <= this.stormRadius - 5) {
+              if (!bestSafe || dSq < bestSafe.dSq) bestSafe = { x: ch.x, z: ch.z, dSq };
+            }
+          }
+        }
+        const chosen = bestSafe ?? bestAny;
+        return chosen ? { x: chosen.x, z: chosen.z } : null;
+      };
+
+      if (needRebootRun && !hasTokensToRevive) {
+        // Must collect FF Tokens first until >= 400 before heading to the Revival Machine!
+        this.simoRebootTimer = 0;
+        let tokTarget = findNearestTokenOrChest(bot.x, bot.z);
+        if (!tokTarget) {
+          this.ensureEmergencyTokensForReviver(bot);
+          tokTarget = findNearestTokenOrChest(bot.x, bot.z);
+        }
+        if (tokTarget) {
+          goalX = tokTarget.x;
+          goalZ = tokTarget.z;
+        } else {
+          goalX = this.stormCenterX;
+          goalZ = this.stormCenterZ;
+        }
+        this.reviverStatus = {
+          actorId: bot.id,
+          stage: 'collecting_tokens',
+          targetDistM: Math.max(0, Math.round(Math.hypot(goalX - bot.x, goalZ - bot.z))),
+        };
+      } else if (needRebootRun && hasTokensToRevive && targetMachine) {
+        // Has >= 400 FF Tokens -> sprint/drive directly to nearest Revival Machine & reboot teammates!
+        const rbx = targetMachine.x;
+        const rbz = targetMachine.z;
         goalX = rbx;
         goalZ = rbz;
         const beaconDist = Math.hypot(bot.x - rbx, bot.z - rbz);
+        this.reviverStatus = {
+          actorId: bot.id,
+          stage: beaconDist < 6.0 ? 'reviving' : 'heading_to_machine',
+          targetDistM: Math.max(0, Math.round(beaconDist)),
+        };
         if (beaconDist < 6.0) {
           this.simoRebootTimer += stepDt;
           if (Math.random() < 0.35) {
@@ -12950,7 +13439,10 @@ export class BattleEngine {
           if (this.simoRebootTimer >= 1.6) {
             this.simoRebootTimer = 0;
             const rby = Math.max(WATER_LEVEL + 0.5, groundHeightAt(rbx, rbz));
+            const revivedList: Actor[] = [];
             for (const mate of deadSquadMates) {
+              if ((bot.ffTokens ?? 0) < REVIVE_TOKEN_COST) break;
+              bot.ffTokens = (bot.ffTokens ?? 0) - REVIVE_TOKEN_COST;
               const rx = rbx + (Math.random() - 0.5) * 3.0;
               const rz = rbz + (Math.random() - 0.5) * 3.0;
               mate.alive = true;
@@ -12966,32 +13458,39 @@ export class BattleEngine {
               mate.vz = 0;
               mate.rig.group.position.set(mate.x, mate.y, mate.z);
               mate.rig.group.visible = true;
+              revivedList.push(mate);
               this.spawnBurst(mate.x, mate.y + 1.5, mate.z, '#22c55e', 20);
               if (mate.isPlayer) {
                 this.phase = 'active';
                 this.spectatingActor = null;
                 this.camReady = false;
                 this.revives++;
+                this.reviverStatus = null;
                 yosAudio.playVictory();
               }
               this.killFeed.unshift({
                 id: `kf_reboot_${Date.now()}_${Math.random()}`,
                 killer: bot.name,
-                victim: this.save.settings.language === 'ar' ? `أعاد إنعاش ${mate.name}` : `Rebooted ${mate.name}`,
+                victim:
+                  this.save.settings.language === 'ar'
+                    ? `أعاد إنعاش ${mate.name} (-${REVIVE_TOKEN_COST} توكن)`
+                    : `Rebooted ${mate.name} (-${REVIVE_TOKEN_COST} Tokens)`,
                 weapon: 'REVIVE MACHINE',
                 headshot: false,
                 at: this.elapsed,
               });
               this.killFeed = this.killFeed.slice(0, 5);
             }
-            const rebootedNames = deadSquadMates.map((m) => m.name).join(' و ');
-            this.emitSquadVoiceEvent(
-              'reboot_done',
-              bot.id,
-              bot.name,
-              `${bot.name} أعاد إنعاش ${rebootedNames} عند آلة الإنعاش الآن`,
-              2,
-            );
+            if (revivedList.length > 0) {
+              const rebootedNames = revivedList.map((m) => m.name).join(' و ');
+              this.emitSquadVoiceEvent(
+                'reboot_done',
+                bot.id,
+                bot.name,
+                `${bot.name} جمع التوكن وأعاد إنعاش ${rebootedNames} عند آلة الإنعاش الآن`,
+                2,
+              );
+            }
           }
         }
       } else if (isPureReviveRole && this.simoRebootTimer > 0) {
@@ -13043,6 +13542,31 @@ export class BattleEngine {
             this.spawnBurst(downedMate.x, downedMate.y + 1.4, downedMate.z, '#4ade80', 14);
           }
         }
+      } else if (isPureReviveRole) {
+        // سيمو never wanders aimlessly in circles: collect FF Tokens up to 800, otherwise escort squad steadily!
+        if (botTokens < 800 && !this.modeDef.isTraining) {
+          const tokTarget = findNearestTokenOrChest(bot.x, bot.z);
+          if (tokTarget) {
+            goalX = tokTarget.x;
+            goalZ = tokTarget.z;
+          }
+        } else {
+          const leader =
+            (this.player.alive && this.player) ||
+            this.actors.find((m) => m.teamId === bot.teamId && m.id !== bot.id && m.alive) ||
+            null;
+          if (leader) {
+            const toLeaderDist = Math.hypot(leader.x - bot.x, leader.z - bot.z);
+            if (toLeaderDist > 16) {
+              const angToBot = Math.atan2(bot.z - leader.z, bot.x - leader.x);
+              goalX = leader.x + Math.cos(angToBot) * 14;
+              goalZ = leader.z + Math.sin(angToBot) * 14;
+            } else {
+              goalX = bot.x;
+              goalZ = bot.z;
+            }
+          }
+        }
       } else if (!isPureReviveRole && enemy) {
         if (enemyDist > desiredRange + 6) {
           // Approach diagonally like a real human pushing cover instead of running in a dead straight line
@@ -13073,7 +13597,7 @@ export class BattleEngine {
             : Math.max(0.4, 1.32 - skill * 0.8) + Math.random() * 0.32;
         }
       } else if (bot.aiTimer <= 0) {
-        bot.aiTimer = isPureReviveRole ? 4.2 : isHumanPro ? 1.35 : 2.1 + Math.random() * 1.9;
+        bot.aiTimer = isHumanPro ? 1.35 : 2.1 + Math.random() * 1.9;
         let pickedLootOrMate = false;
 
         // 1. Prioritize nearby landed Mythic Supply Drops
@@ -13130,10 +13654,14 @@ export class BattleEngine {
       const dz = goalZ - bot.z;
       const d = Math.hypot(dx, dz);
 
-      // سيمو (Pure Revive Driver): never shoots — always drives a Medic Car to escort the squad, revive mates, or reach the Revival Machine!
+      // سيمو (Pure Revive Driver): drives Medic Car for long rotations, parks & dismounts near Revival Machine / tokens (zero circling!)
       if (isPureReviveRole && (this.phase === 'active' || this.phase === 'spectating')) {
         bot.aiVehicleCooldown = Math.max(0, (bot.aiVehicleCooldown ?? 0) - stepDt);
+        const closeToReviveTarget =
+          Boolean(needRebootRun && hasTokensToRevive && targetMachine && Math.hypot(bot.x - targetMachine.x, bot.z - targetMachine.z) < 11.5);
         if (
+          !closeToReviveTarget &&
+          d > 18 &&
           (!bot.drivingVehicle || bot.drivingVehicle === this.activeVehicle || bot.drivingVehicle.driverActorId !== bot.id) &&
           bot.aiVehicleCooldown <= 0
         ) {
@@ -13159,147 +13687,132 @@ export class BattleEngine {
         const v = bot.drivingVehicle;
         if (v && v !== this.activeVehicle && v.driverActorId === bot.id) {
           if (bot.fireCooldown > 0) bot.fireCooldown = Math.max(0, bot.fireCooldown - stepDt);
-          const isChannelingReviveOrReboot =
-            needRebootRun && Math.hypot(v.x - this.rebootBeaconPos.x, v.z - this.rebootBeaconPos.z) < 7.2;
 
-          if (isChannelingReviveOrReboot) {
-            v.speed = THREE.MathUtils.damp(v.speed, 0, 8, stepDt);
+          // Park cleanly and step out near the Revival Machine so Simo never circles around it!
+          if (closeToReviveTarget && targetMachine) {
+            v.speed = 0;
+            v.driverActorId = null;
+            bot.drivingVehicle = null;
+            bot.aiVehicleCooldown = 4.5;
+            bot.x = v.x + Math.cos(v.yaw) * 2.1;
+            bot.z = v.z - Math.sin(v.yaw) * 2.1;
+            bot.y = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.3, groundHeightAt(bot.x, bot.z));
+            bot.rig.group.visible = true;
+            bot.rig.group.position.set(bot.x, bot.y, bot.z);
+          } else {
+            // Smash any builds/trees/rocks directly ahead of the Medic Car so Simo never gets trapped in boxes
+            this.smashBlockingStructuresAround(bot, v.x, v.y, v.z, v.radius + 2.9, stepDt, false);
+
+            const detour = this.steerAroundSolidObstacles(
+              v.x,
+              v.y,
+              v.z,
+              goalX,
+              goalZ,
+              v.radius,
+              bot.aiStrafeSign ?? (botIdx % 2 === 0 ? 1 : -1),
+            );
+            const vdx = detour.tx - v.x;
+            const vdz = detour.tz - v.z;
+            const vd = Math.hypot(vdx, vdz);
+
+            let dyaw = 0;
+            if (vd > 1.2) {
+              const desiredYaw = Math.atan2(vdx, vdz);
+              dyaw = desiredYaw - v.yaw;
+              while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+              while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+              v.yaw += dyaw * Math.min(1, stepDt * (vd < 16 ? 7.2 : 5.2));
+            }
+
+            // Anti-orbit speed controller: slow down on sharp turns & stop smoothly near target
+            const alignFactor = vd < 20 && Math.abs(dyaw) > 0.45 ? Math.max(0.16, Math.cos(dyaw)) : 1;
+            let targetSpd = 0;
+            if (vd > 3.2) {
+              const urgentDrive = needRebootRun || downedMate !== null || vd > 26 || detour.blocked;
+              const rawSpd = urgentDrive
+                ? Math.min(v.maxSpeed, Math.max(6.5, vd * 1.45))
+                : Math.min(v.maxSpeed * 0.72, vd * 1.35);
+              targetSpd = rawSpd * alignFactor;
+            }
+
+            v.speed = THREE.MathUtils.damp(v.speed, targetSpd, targetSpd > 0 ? 4.5 : 7.5, stepDt);
+            v.fuel = 100;
+            const prevVx = v.x;
+            const prevVz = v.z;
+            v.x += Math.sin(v.yaw) * v.speed * stepDt;
+            v.z += Math.cos(v.yaw) * v.speed * stepDt;
+            this.resolveSolidCollisions(v, prevVx, prevVz, v.radius);
+            const movedV = Math.hypot(v.x - prevVx, v.z - prevVz);
+            if (Math.abs(targetSpd) > 2 && movedV < Math.max(0.05, Math.abs(v.speed) * stepDt * 0.35)) {
+              bot.aiStuckTimer = (bot.aiStuckTimer ?? 0) + stepDt;
+              const brokeSomething = this.smashBlockingStructuresAround(bot, v.x, v.y, v.z, v.radius + 3.8, stepDt, true);
+              if (!brokeSomething) {
+                if (!bot.aiStrafeSign) bot.aiStrafeSign = botIdx % 2 === 0 ? 1 : -1;
+                if (bot.aiStuckTimer > 0.35) {
+                  const sign = bot.aiStrafeSign;
+                  v.yaw += sign * 2.4 * stepDt * 3.0;
+                  const sideAng = v.yaw + sign * (Math.PI * 0.5);
+                  const pushStep = bot.aiStuckTimer > 1.2 ? 4.2 : 12 * stepDt;
+                  const sx = v.x + Math.sin(sideAng) * pushStep - Math.sin(v.yaw) * 3.5 * stepDt;
+                  const sz = v.z + Math.cos(sideAng) * pushStep - Math.cos(v.yaw) * 3.5 * stepDt;
+                  const pX = v.x;
+                  const pZ = v.z;
+                  v.x = sx;
+                  v.z = sz;
+                  this.resolveSolidCollisions(v, pX, pZ, v.radius);
+                  if (bot.aiStuckTimer > 1.2) {
+                    bot.aiStrafeSign = -sign;
+                    bot.aiStuckTimer = 0.2;
+                  }
+                } else {
+                  v.yaw += bot.aiStrafeSign * 2.1 * stepDt * 3.0;
+                  v.speed = Math.max(v.speed, v.maxSpeed * 0.65);
+                }
+              }
+            } else {
+              bot.aiStuckTimer = 0;
+            }
+
+            const maxR = this.modeDef.isTraining ? 70 : this.mapRadius - 6;
+            const rad = Math.hypot(v.x, v.z);
+            if (rad > maxR) {
+              v.x = (v.x / rad) * maxR;
+              v.z = (v.z / rad) * maxR;
+              v.speed *= 0.5;
+            }
+            v.y = Math.max(WATER_LEVEL + 0.15, this.getSupportHeightAt(v.x, v.z, v.y));
             v.mesh.position.set(v.x, v.y, v.z);
             v.mesh.rotation.y = v.yaw;
-            this.smashBlockingStructuresAround(bot, bot.x, bot.y, bot.z, 3.6, stepDt, true);
-            const kdx = this.rebootBeaconPos.x - bot.x;
-            const kdz = this.rebootBeaconPos.z - bot.z;
-            const kDist = Math.hypot(kdx, kdz);
-            if (kDist > 3.2) {
-              bot.x += (kdx / kDist) * Math.min(kDist, 9.5 * stepDt);
-              bot.z += (kdz / kDist) * Math.min(kDist, 9.5 * stepDt);
+            for (const w of v.wheels) {
+              w.rotation.x += v.speed * stepDt * 2.2;
             }
-            bot.y = this.modeDef.isTraining ? 0 : Math.max(WATER_LEVEL + 0.3, groundHeightAt(bot.x, bot.z));
-            bot.yaw = Math.atan2(this.rebootBeaconPos.x - bot.x, this.rebootBeaconPos.z - bot.z);
-            bot.vx = 0;
-            bot.vz = 0;
+            if (Math.abs(v.speed) > 6 && Math.random() < 0.3) {
+              this.spawnBurst(v.x - Math.sin(v.yaw) * 2.1, v.y + 0.25, v.z - Math.cos(v.yaw) * 2.1, '#38bdf8', 1);
+            }
+
+            bot.x = v.x;
+            bot.z = v.z;
+            bot.y = v.y + 0.42;
+            bot.yaw = v.yaw;
+            bot.vx = Math.sin(v.yaw) * v.speed;
+            bot.vz = Math.cos(v.yaw) * v.speed;
+            bot.vy = 0;
             bot.grounded = true;
-            bot.stance = 'stand';
+            bot.stance = 'crouch';
             bot.rig.group.visible = true;
             bot.rig.group.position.set(bot.x, bot.y, bot.z);
             bot.rig.group.rotation.y = bot.yaw;
             animateHeroRig(bot.rig, this.elapsed + botIdx * 0.2, {
-              speed: kDist > 3.2 ? 9.5 : 0,
+              speed: 0,
               grounded: true,
               emote: null,
-              stance: bot.stance,
+              stance: 'crouch',
               recoilKick: bot.recoilKick,
               inMatch: true,
             });
             continue;
           }
-
-          // Smash any builds/trees/rocks directly ahead of the Medic Car so Simo never gets trapped in boxes
-          this.smashBlockingStructuresAround(bot, v.x, v.y, v.z, v.radius + 2.9, stepDt, false);
-
-          const detour = this.steerAroundSolidObstacles(
-            v.x,
-            v.y,
-            v.z,
-            goalX,
-            goalZ,
-            v.radius,
-            bot.aiStrafeSign ?? (botIdx % 2 === 0 ? 1 : -1),
-          );
-          const vdx = detour.tx - v.x;
-          const vdz = detour.tz - v.z;
-          const vd = Math.hypot(vdx, vdz);
-          const urgentDrive = needRebootRun || downedMate !== null || vd > 22 || detour.blocked;
-          const targetSpd = urgentDrive
-            ? v.maxSpeed
-            : vd > 5.5
-              ? Math.min(v.maxSpeed * 0.72, vd * 1.45)
-              : 0;
-
-          if (vd > 1.2) {
-            const desiredYaw = Math.atan2(vdx, vdz);
-            let dyaw = desiredYaw - v.yaw;
-            while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-            while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-            v.yaw += dyaw * Math.min(1, stepDt * 5.2);
-          }
-
-          v.speed = THREE.MathUtils.damp(v.speed, targetSpd, targetSpd > 0 ? 4.2 : 4.5, stepDt);
-          v.fuel = 100;
-          const prevVx = v.x;
-          const prevVz = v.z;
-          v.x += Math.sin(v.yaw) * v.speed * stepDt;
-          v.z += Math.cos(v.yaw) * v.speed * stepDt;
-          this.resolveSolidCollisions(v, prevVx, prevVz, v.radius);
-          const movedV = Math.hypot(v.x - prevVx, v.z - prevVz);
-          if (Math.abs(targetSpd) > 2 && movedV < Math.max(0.05, Math.abs(v.speed) * stepDt * 0.35)) {
-            bot.aiStuckTimer = (bot.aiStuckTimer ?? 0) + stepDt;
-            const brokeSomething = this.smashBlockingStructuresAround(bot, v.x, v.y, v.z, v.radius + 3.8, stepDt, true);
-            if (!brokeSomething) {
-              if (!bot.aiStrafeSign) bot.aiStrafeSign = botIdx % 2 === 0 ? 1 : -1;
-              if (bot.aiStuckTimer > 0.35) {
-                const sign = bot.aiStrafeSign;
-                v.yaw += sign * 2.4 * stepDt * 3.0;
-                const sideAng = v.yaw + sign * (Math.PI * 0.5);
-                const pushStep = bot.aiStuckTimer > 1.2 ? 4.2 : 12 * stepDt;
-                const sx = v.x + Math.sin(sideAng) * pushStep - Math.sin(v.yaw) * 3.5 * stepDt;
-                const sz = v.z + Math.cos(sideAng) * pushStep - Math.cos(v.yaw) * 3.5 * stepDt;
-                const pX = v.x;
-                const pZ = v.z;
-                v.x = sx;
-                v.z = sz;
-                this.resolveSolidCollisions(v, pX, pZ, v.radius);
-                if (bot.aiStuckTimer > 1.2) {
-                  bot.aiStrafeSign = -sign;
-                  bot.aiStuckTimer = 0.2;
-                }
-              } else {
-                v.yaw += bot.aiStrafeSign * 2.1 * stepDt * 3.0;
-                v.speed = Math.max(v.speed, v.maxSpeed * 0.65);
-              }
-            }
-          } else {
-            bot.aiStuckTimer = 0;
-          }
-
-          const maxR = this.modeDef.isTraining ? 70 : this.mapRadius - 6;
-          const rad = Math.hypot(v.x, v.z);
-          if (rad > maxR) {
-            v.x = (v.x / rad) * maxR;
-            v.z = (v.z / rad) * maxR;
-            v.speed *= 0.5;
-          }
-          v.y = Math.max(WATER_LEVEL + 0.15, this.getSupportHeightAt(v.x, v.z, v.y));
-          v.mesh.position.set(v.x, v.y, v.z);
-          v.mesh.rotation.y = v.yaw;
-          for (const w of v.wheels) {
-            w.rotation.x += v.speed * stepDt * 2.2;
-          }
-          if (Math.abs(v.speed) > 6 && Math.random() < 0.3) {
-            this.spawnBurst(v.x - Math.sin(v.yaw) * 2.1, v.y + 0.25, v.z - Math.cos(v.yaw) * 2.1, '#38bdf8', 1);
-          }
-
-          bot.x = v.x;
-          bot.z = v.z;
-          bot.y = v.y + 0.42;
-          bot.yaw = v.yaw;
-          bot.vx = Math.sin(v.yaw) * v.speed;
-          bot.vz = Math.cos(v.yaw) * v.speed;
-          bot.vy = 0;
-          bot.grounded = true;
-          bot.stance = 'crouch';
-          bot.rig.group.visible = true;
-          bot.rig.group.position.set(bot.x, bot.y, bot.z);
-          bot.rig.group.rotation.y = bot.yaw;
-          animateHeroRig(bot.rig, this.elapsed + botIdx * 0.2, {
-            speed: 0,
-            grounded: true,
-            emote: null,
-            stance: 'crouch',
-            recoilKick: bot.recoilKick,
-            inMatch: true,
-          });
-          continue;
         }
       }
       const botRawGround = this.modeDef.isTraining ? 0 : groundHeightAt(bot.x, bot.z);
@@ -14295,8 +14808,17 @@ export class BattleEngine {
         minimapEntities.push({ x: ad.x, z: ad.z, type: 'airdrop' });
       }
     }
-    if (this.rebootBeaconRing) {
-      minimapEntities.push({ x: this.rebootBeaconPos.x, z: this.rebootBeaconPos.z, type: 'reboot' });
+    for (const rm of this.reviveMachines) {
+      minimapEntities.push({ x: rm.x, z: rm.z, type: 'reboot', label: rm.name[this.save.settings.language] });
+    }
+    const tokenMapRangeSq = this.phase === 'spectating' ? 160 * 160 : 75 * 75;
+    for (const tp of this.tokenPickups) {
+      if (tp.collected) continue;
+      const tdx = tp.x - focusActor.x;
+      const tdz = tp.z - focusActor.z;
+      if (tdx * tdx + tdz * tdz < tokenMapRangeSq) {
+        minimapEntities.push({ x: tp.x, z: tp.z, type: 'token' });
+      }
     }
     for (const v of this.vehicles) {
       minimapEntities.push({ x: v.x, z: v.z, type: 'vehicle' });
@@ -14378,22 +14900,42 @@ export class BattleEngine {
       spectatingShield: this.spectatingActor ? Math.round(this.spectatingActor.shield) : undefined,
       spectatingWeapon: this.spectatingActor ? WEAPON_MAP[this.spectatingActor.weaponId]?.name.en : undefined,
       spectatingReviveStatus: (() => {
-        if (this.phase !== 'spectating' || this.player.alive || this.resultSent || !this.rebootBeaconRing) {
+        if (this.phase !== 'spectating' || this.player.alive || this.resultSent || this.reviveMachines.length === 0) {
           return null;
         }
         const aliveRev =
           this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive && a.squadRole === 'revive') ??
           this.actors.find((a) => !a.isPlayer && a.teamId === 0 && a.alive);
         if (!aliveRev) return null;
+        const revTokens = Math.round(aliveRev.ffTokens ?? 0);
+        const hasTokens = revTokens >= REVIVE_TOKEN_COST;
+        const nearM = this.getNearestReviveMachine(aliveRev.x, aliveRev.z, true);
+        const machineDist = nearM
+          ? Math.max(0, Math.round(Math.hypot(aliveRev.x - nearM.x, aliveRev.z - nearM.z)))
+          : 0;
+        const liveStage =
+          this.reviverStatus && this.reviverStatus.actorId === aliveRev.id
+            ? this.reviverStatus.stage
+            : hasTokens
+              ? machineDist <= 6
+                ? 'reviving'
+                : 'heading_to_machine'
+              : 'collecting_tokens';
+        const liveDist =
+          this.reviverStatus && this.reviverStatus.actorId === aliveRev.id
+            ? this.reviverStatus.targetDistM
+            : machineDist;
         return {
           reviverName: aliveRev.name,
-          distanceM: Math.max(
-            0,
-            Math.round(Math.hypot(aliveRev.x - this.rebootBeaconPos.x, aliveRev.z - this.rebootBeaconPos.z)),
-          ),
+          distanceM: liveDist,
           progress: Math.min(1, this.simoRebootTimer / 1.6),
+          tokens: revTokens,
+          tokenCost: REVIVE_TOKEN_COST,
+          stage: liveStage,
         };
       })(),
+      ffTokens: Math.round(this.player.ffTokens ?? 0),
+      reviveTokenCost: this.reviveMachines.length > 0 ? REVIVE_TOKEN_COST : 0,
       isTournamentMatch: this.isTournamentMatch,
       isTournamentSpectate: this.isTournamentSpectate,
       tournamentWinnerName: this.tournamentWinnerName,
@@ -14420,6 +14962,7 @@ export class BattleEngine {
           shield: Math.round(a.shield),
           alive: a.alive,
           downed: a.downed,
+          tokens: Math.round(a.ffTokens ?? 0),
           ...(a.squadRole ? { role: a.squadRole } : {}),
         })),
       activeEmote: this.player.emote,
@@ -14632,6 +15175,17 @@ export class BattleEngine {
       this.championRingMesh.geometry.dispose();
       (this.championRingMesh.material as THREE.Material).dispose();
       this.championRingMesh = null;
+    }
+    this.vendingScreenTex?.dispose();
+    this.vendingScreenTex = null;
+    if (this.tokenSharedMats) {
+      this.tokenSharedMats.coinMat.dispose();
+      this.tokenSharedMats.rimMat.dispose();
+      this.tokenSharedMats.ringMat.dispose();
+      this.tokenSharedMats.coinGeo.dispose();
+      this.tokenSharedMats.rimGeo.dispose();
+      this.tokenSharedMats.ringGeo.dispose();
+      this.tokenSharedMats = null;
     }
     this.renderer.dispose();
     if (this.renderer.domElement.parentElement === this.container) {

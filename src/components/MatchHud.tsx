@@ -476,6 +476,19 @@ export const MatchHud: React.FC<MatchHudProps> = ({
               />
             );
           }
+          if (e.type === 'token') {
+            return (
+              <circle
+                key={i}
+                cx={p.cx}
+                cy={p.cy}
+                r={full ? 3.3 : 2.2}
+                fill="#facc15"
+                stroke="#78350f"
+                strokeWidth={0.9}
+              />
+            );
+          }
           if (e.type === 'vehicle') {
             return (
               <polygon
@@ -807,6 +820,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 alive: hud.hp > 0,
                 downed: false,
                 role: undefined as 'revive' | 'assault' | undefined,
+                tokens: hud.ffTokens ?? 0,
               },
               ...hud.teammates.slice(0, 4).map((tm, idx) => ({
                 num: idx + 2,
@@ -816,6 +830,7 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 alive: tm.alive,
                 downed: tm.downed,
                 role: tm.role,
+                tokens: tm.tokens ?? 0,
               })),
             ].map((member) => (
               <div key={member.num} className="flex items-center gap-1 bg-[#090d16]/72 rounded px-1 py-0.5 border border-white/10">
@@ -832,15 +847,28 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                     }`}
                   >
                     <span className="truncate">{member.name}</span>
-                    {member.role && (
-                      <span
-                        className={`text-[7px] font-black px-0.5 rounded shrink-0 ${
-                          member.role === 'revive' ? 'bg-emerald-500/30 text-emerald-200' : 'bg-rose-500/30 text-rose-200'
-                        }`}
-                      >
-                        {member.role === 'revive' ? (lang === 'ar' ? 'رفايف' : 'REV') : (lang === 'ar' ? 'هجوم' : 'ATK')}
-                      </span>
-                    )}
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      {(hud.reviveTokenCost ?? 0) > 0 && (
+                        <span
+                          className={`text-[7px] font-num font-black px-0.5 rounded ${
+                            member.tokens >= (hud.reviveTokenCost ?? 400)
+                              ? 'bg-emerald-500/25 text-emerald-200'
+                              : 'bg-amber-500/20 text-amber-200'
+                          }`}
+                        >
+                          {member.tokens}
+                        </span>
+                      )}
+                      {member.role && (
+                        <span
+                          className={`text-[7px] font-black px-0.5 rounded ${
+                            member.role === 'revive' ? 'bg-emerald-500/30 text-emerald-200' : 'bg-rose-500/30 text-rose-200'
+                          }`}
+                        >
+                          {member.role === 'revive' ? (lang === 'ar' ? 'رفايف' : 'REV') : (lang === 'ar' ? 'هجوم' : 'ATK')}
+                        </span>
+                      )}
+                    </div>
                   </div>
                   <div className="w-full h-1 bg-slate-700/80 rounded-full overflow-hidden">
                     <div
@@ -1036,6 +1064,17 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   <Crosshair className="w-2.5 h-2.5" />
                   {hud.eliminations}
                 </span>
+                {(hud.reviveTokenCost ?? 0) > 0 && (
+                  <span
+                    className={`flex items-center gap-0.5 ${
+                      (hud.ffTokens ?? 0) >= (hud.reviveTokenCost ?? 400) ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                    title={lang === 'ar' ? 'توكن الإنعاش' : 'FF Tokens'}
+                  >
+                    <span className="w-2 h-2 rounded-full bg-yellow-400 inline-block" />
+                    {hud.ffTokens ?? 0}
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -1201,6 +1240,17 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                     · {safeZoneDist}m
                   </span>
                 )}
+                {(hud.reviveTokenCost ?? 0) > 0 && (
+                  <span
+                    className={`flex items-center gap-1 font-num font-black ${
+                      (hud.ffTokens ?? 0) >= (hud.reviveTokenCost ?? 400) ? 'text-emerald-300' : 'text-amber-300'
+                    }`}
+                    title={lang === 'ar' ? 'توكن آلة الإنعاش' : 'Revive Machine Tokens'}
+                  >
+                    <span className="w-2.5 h-2.5 rounded-full bg-yellow-400 border border-amber-700 inline-block" />
+                    {hud.ffTokens ?? 0}/{hud.reviveTokenCost}
+                  </span>
+                )}
               </div>
             )}
 
@@ -1218,6 +1268,17 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                   }`}>
                     <div className={`flex items-center gap-1.5 ${m.downed ? 'text-amber-300' : m.alive ? 'text-sky-200' : 'text-white/40 line-through'}`}>
                       <span>{m.name}</span>
+                      {(hud.reviveTokenCost ?? 0) > 0 && (
+                        <span
+                          className={`text-[8.5px] font-num font-black px-1 rounded ${
+                            (m.tokens ?? 0) >= (hud.reviveTokenCost ?? 400)
+                              ? 'bg-emerald-500/25 text-emerald-200'
+                              : 'bg-amber-500/20 text-amber-200'
+                          }`}
+                        >
+                          {m.tokens ?? 0}
+                        </span>
+                      )}
                       {m.role && (
                         <span className={`text-[8.5px] font-black px-1 rounded ${
                           m.role === 'revive' ? 'bg-emerald-500/30 text-emerald-200' : 'bg-rose-500/30 text-rose-200'
@@ -1986,6 +2047,14 @@ export const MatchHud: React.FC<MatchHudProps> = ({
                 {lang === 'ar' ? 'صناديق الغنائم' : 'Loot Chests'}
               </span>
               <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-sky-400 border border-sky-100 inline-block" />
+                {lang === 'ar' ? 'آلة إنعاش' : 'Revival Machine'}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-yellow-400 border border-amber-800 inline-block" />
+                {lang === 'ar' ? 'توكن الإنعاش' : 'FF Token'}
+              </span>
+              <span className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full border-2 border-orange-400 inline-block" />
                 {lang === 'ar' ? 'دائرة العاصفة' : 'Storm Ring'}
               </span>
@@ -2118,34 +2187,58 @@ export const MatchHud: React.FC<MatchHudProps> = ({
       {/* Spectating Bar (Live Spectate + Revival Machine Progress) */}
       {hud.phase === 'spectating' && (
         <div className="pointer-events-auto fixed bottom-6 sm:bottom-10 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center gap-2 px-3 max-w-[96vw]">
-          {hud.spectatingReviveStatus && (
-            <div
-              className="px-4 py-2 rounded-xl bg-emerald-950/92 border border-emerald-400/60 shadow-xl text-center space-y-1.5 min-w-[240px]"
-              dir={lang === 'ar' ? 'rtl' : 'ltr'}
-            >
-              <div className="text-xs sm:text-sm font-black text-emerald-200">
-                {hud.spectatingReviveStatus.distanceM <= 6
-                  ? lang === 'ar'
-                    ? `${hud.spectatingReviveStatus.reviverName} ينعشك الآن عند الآلة (${Math.round(hud.spectatingReviveStatus.progress * 100)}%)`
-                    : `${hud.spectatingReviveStatus.reviverName} is rebooting you at the machine (${Math.round(hud.spectatingReviveStatus.progress * 100)}%)`
-                  : lang === 'ar'
-                    ? `${hud.spectatingReviveStatus.reviverName} متجه إلى آلة الإنعاش (${hud.spectatingReviveStatus.distanceM}م)`
-                    : `${hud.spectatingReviveStatus.reviverName} heading to Revival Machine (${hud.spectatingReviveStatus.distanceM}m)`}
-              </div>
-              <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+          {hud.spectatingReviveStatus && (() => {
+            const rs = hud.spectatingReviveStatus;
+            const isCollecting = rs.stage === 'collecting_tokens';
+            const isReviving = rs.stage === 'reviving';
+            const pct = isReviving
+              ? Math.max(10, Math.round(rs.progress * 100))
+              : isCollecting
+                ? Math.max(8, Math.min(100, Math.round((rs.tokens / Math.max(1, rs.tokenCost)) * 100)))
+                : 68;
+            return (
+              <div
+                className={`px-4 py-2 rounded-xl shadow-xl text-center space-y-1.5 min-w-[260px] border ${
+                  isReviving
+                    ? 'bg-emerald-950/92 border-emerald-400/60'
+                    : isCollecting
+                      ? 'bg-amber-950/92 border-amber-400/60'
+                      : 'bg-sky-950/92 border-cyan-400/60'
+                }`}
+                dir={lang === 'ar' ? 'rtl' : 'ltr'}
+              >
                 <div
-                  className="h-full bg-gradient-to-r from-emerald-400 to-cyan-400 transition-all duration-100"
-                  style={{
-                    width: `${
-                      hud.spectatingReviveStatus.distanceM <= 6
-                        ? Math.max(8, Math.round(hud.spectatingReviveStatus.progress * 100))
-                        : 25
-                    }%`,
-                  }}
-                />
+                  className={`text-xs sm:text-sm font-black ${
+                    isReviving ? 'text-emerald-200' : isCollecting ? 'text-amber-200' : 'text-cyan-200'
+                  }`}
+                >
+                  {isReviving
+                    ? lang === 'ar'
+                      ? `${rs.reviverName} ينعشك الآن عند آلة الإنعاش (-${rs.tokenCost} توكن • ${Math.round(rs.progress * 100)}%)`
+                      : `${rs.reviverName} reviving you at Revival Machine (-${rs.tokenCost} tokens • ${Math.round(rs.progress * 100)}%)`
+                    : isCollecting
+                      ? lang === 'ar'
+                        ? `${rs.reviverName} يجمع التوكن لإنعاشك (${rs.tokens} / ${rs.tokenCost} توكن • ${rs.distanceM}م)`
+                        : `${rs.reviverName} collecting FF Tokens (${rs.tokens}/${rs.tokenCost} • ${rs.distanceM}m)`
+                      : lang === 'ar'
+                        ? `${rs.reviverName} معه ${rs.tokens} توكن ومتجه إلى آلة الإنعاش (${rs.distanceM}م)`
+                        : `${rs.reviverName} has ${rs.tokens} tokens — heading to Revival Machine (${rs.distanceM}m)`}
+                </div>
+                <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                  <div
+                    className={`h-full transition-all duration-100 bg-gradient-to-r ${
+                      isReviving
+                        ? 'from-emerald-400 to-cyan-400'
+                        : isCollecting
+                          ? 'from-amber-400 to-yellow-300'
+                          : 'from-cyan-400 to-sky-400'
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
           <div className={`px-3 sm:px-5 py-2.5 rounded-2xl yos-panel-strong border flex flex-wrap items-center justify-center gap-2 sm:gap-3 shadow-2xl ${hud.tournamentWinnerName ? 'border-yellow-400/75 shadow-[0_0_28px_rgba(250,204,21,0.3)]' : 'border-cyan-400/40'}`}>
             {onCycleSpectate && !hud.tournamentWinnerName && (
               <button

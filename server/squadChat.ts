@@ -1,4 +1,6 @@
-import { GoogleGenAI } from '@google/genai';
+import fs from 'node:fs';
+import path from 'node:path';
+import { GoogleGenAI, Modality, ThinkingLevel } from '@google/genai';
 import type { Express, Request, Response } from 'express';
 
 const SQUAD_CHAT_MODELS = [
@@ -12,13 +14,30 @@ const SQUAD_TTS_MODEL = 'gemini-3.8-flash-lite-tts';
 const SQUAD_TTS_DESIGN_MODEL = 'gemini-3.8-flash-tts';
 const SQUAD_TTS_BACKUP_MODEL = 'gemini-3.1-flash-tts-preview';
 const SQUAD_TTS_FALLBACK25_MODEL = 'gemini-2.5-flash-preview-tts';
+const SQUAD_TTS_LIVE_MODEL = 'gemini-4-live';
+
+let cachedWhite444RefB64: string | null | undefined = undefined;
+function getWhite444Ref16kB64(): string | null {
+  if (cachedWhite444RefB64 !== undefined) return cachedWhite444RefB64;
+  try {
+    const refPath = path.join(process.cwd(), 'server', 'assets', 'white444_ref_16k.pcm');
+    if (fs.existsSync(refPath)) {
+      cachedWhite444RefB64 = fs.readFileSync(refPath).toString('base64');
+      return cachedWhite444RefB64;
+    }
+  } catch {
+    // ignore asset read errors
+  }
+  cachedWhite444RefB64 = null;
+  return null;
+}
 
 const ai = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
   httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
 });
 
-// TTS requires v1beta (SDK 3.0+ defaults to v1).
+// TTS and Live API require v1beta (SDK 3.0+ defaults to v1).
 // Disable SDK auto-retries on 429 so exhausted models fail over immediately instead of stalling 32s.
 const audioAi = new GoogleGenAI({
   apiKey: process.env.GEMINI_API_KEY,
@@ -28,6 +47,120 @@ const audioAi = new GoogleGenAI({
     retryOptions: { attempts: 1 },
   },
 });
+
+const liveAi = new GoogleGenAI({
+  apiKey: process.env.GEMINI_API_KEY,
+  apiVersion: 'v1beta',
+  httpOptions: {
+    headers: { 'User-Agent': 'aistudio-build' },
+  },
+});
+
+async function generateLiveApiTts(
+  text: string,
+  voiceName: string,
+  styleHint?: string,
+  useWhite444Ref = false,
+): Promise<{ mimeType: string; audioBase64: string }> {
+  const chunks: Buffer[] = [];
+  let detectedMime = 'audio/pcm;rate=24000';
+  const ref16kB64 = useWhite444Ref ? getWhite444Ref16kB64() : null;
+
+  await new Promise<void>(async (resolve, reject) => {
+    let settled = false;
+    let sessionRef: { close: () => void } | null = null;
+    const finish = (err?: unknown) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        sessionRef?.close();
+      } catch {
+        // ignore close error
+      }
+      if (err) reject(err);
+      else resolve();
+    };
+    const timer = setTimeout(() => {
+      if (chunks.length > 0) finish();
+      else finish(new Error('TTS_TIMEOUT'));
+    }, 16_000);
+
+    const sysPrompt = ref16kB64
+      ? 'You are a voice-only text-to-speech reader. The user attaches a short reference voice clip ONLY so you match that exact Moroccan speaker vocal pitch (~84Hz deep chesty calm baritone), flat steady relaxed pacing, and authentic Moroccan Darija accent. NEVER repeat or transcribe words from the reference clip. Speak ONLY the exact target sentence provided by the user.'
+      : styleHint
+        ? `You are a voice-only text-to-speech reader. Read ONLY the exact sentence provided by the user aloud in authentic Moroccan Darija Arabic. Vocal style: ${styleHint}. Do NOT add greetings, comments, or extra words.`
+        : 'You are a voice-only text-to-speech reader for a gaming squad. Read ONLY the exact sentence provided by the user aloud in natural Moroccan Darija Arabic. Do NOT add greetings, explanations, translations, or extra words.';
+
+    try {
+      const session = await liveAi.live.connect({
+        model: SQUAD_TTS_LIVE_MODEL,
+        config: {
+          responseModalities: [Modality.AUDIO],
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName },
+            },
+          },
+          systemInstruction: sysPrompt,
+        },
+        callbacks: {
+          onmessage: (msg) => {
+            for (const part of msg.serverContent?.modelTurn?.parts ?? []) {
+              if (part.inlineData?.data) {
+                if (part.inlineData.mimeType) {
+                  detectedMime = part.inlineData.mimeType;
+                }
+                chunks.push(Buffer.from(part.inlineData.data, 'base64'));
+              }
+            }
+            if (msg.serverContent?.turnComplete) {
+              finish();
+            }
+          },
+          onerror: (err) => finish(err),
+          onclose: () => {
+            if (chunks.length > 0) finish();
+            else finish(new Error('Live TTS session closed without audio'));
+          },
+        },
+      });
+      sessionRef = session;
+      if (ref16kB64) {
+        session.sendClientContent({
+          turns: [
+            {
+              role: 'user',
+              parts: [
+                { inlineData: { mimeType: 'audio/pcm;rate=16000', data: ref16kB64 } },
+                { text: `Read verbatim ONLY this line in the exact reference speaker tone: ${text}` },
+              ],
+            },
+          ],
+          turnComplete: true,
+        });
+      } else {
+        session.sendClientContent({
+          turns: [{ role: 'user', parts: [{ text }] }],
+          turnComplete: true,
+        });
+      }
+    } catch (err) {
+      finish(err);
+    }
+  });
+
+  if (chunks.length === 0) {
+    throw new Error('Empty audio returned by Live TTS');
+  }
+  const combinedBase64 = Buffer.concat(chunks).toString('base64');
+  const isRawPcm = /audio\/(l16|pcm)/i.test(detectedMime);
+  return {
+    mimeType: isRawPcm ? 'audio/wav' : detectedMime,
+    audioBase64: isRawPcm ? pcmToWavBase64(combinedBase64, detectedMime) : combinedBase64,
+  };
+}
 
 async function generateFallback25Tts(
   text: string,
@@ -58,6 +191,34 @@ async function generateFallback25Tts(
     mimeType: isRawPcm ? 'audio/wav' : rawMime,
     audioBase64: isRawPcm ? pcmToWavBase64(part.data, rawMime) : part.data,
   };
+}
+
+function applyWarmHeadsetEq(audioBase64: string, isWav: boolean): string {
+  try {
+    const buf = Buffer.from(audioBase64, 'base64');
+    const dataOffset = isWav ? 44 : 0;
+    if (buf.length <= dataOffset + 8) return audioBase64;
+    if (isWav && buf.toString('ascii', 0, 4) !== 'RIFF') return audioBase64;
+
+    // Matches measured White444 headset-mic spectrum (~40% <230Hz, ~54% mid, ~6% >1.3kHz)
+    let lpLow = 0;
+    let lpHi = 0;
+    const alphaLow = 0.06; // ~230 Hz chesty body knee at 24kHz
+    const alphaHi = 0.52;  // gentle high roll-off to match close headset mic
+    const out = Buffer.from(buf);
+    for (let i = dataOffset; i + 1 < out.length; i += 2) {
+      const raw = out.readInt16LE(i) / 32768;
+      lpLow += alphaLow * (raw - lpLow);
+      lpHi += alphaHi * (raw - lpHi);
+      const mixed = lpHi + lpLow * 0.55;
+      const soft = Math.tanh(mixed * 1.04);
+      const clamped = Math.max(-32767, Math.min(32767, Math.round(soft * 32767)));
+      out.writeInt16LE(clamped, i);
+    }
+    return out.toString('base64');
+  } catch {
+    return audioBase64;
+  }
 }
 
 function pcmToWavBase64(pcmBase64: string, mimeType: string): string {
@@ -122,7 +283,7 @@ function getSquadVoiceProfile(memberId: string, sender: string): SquadVoiceProfi
     return {
       model: SQUAD_TTS_MODEL,
       fallbackModel: SQUAD_TTS_DESIGN_MODEL,
-      voice: 'Charon',
+      voice: 'Umbriel',
       language: 'ar-MA',
       style:
         'Young Moroccan male gaming squad medic speaking into a headset mic, calm warm reassuring steady tone, authentic Moroccan Darija Arabic accent and natural rhythm',
@@ -142,10 +303,10 @@ function getSquadVoiceProfile(memberId: string, sender: string): SquadVoiceProfi
     return {
       model: SQUAD_TTS_DESIGN_MODEL,
       fallbackModel: SQUAD_TTS_MODEL,
-      voice: 'Achird',
+      voice: 'Charon',
       language: 'ar-MA',
       style:
-        'Young Moroccan male Free Fire pro gamer in his early twenties speaking into a close headset mic, calm relaxed chill laid-back soft-spoken delivery, smooth warm slightly low natural voice, steady unhurried conversational pace, soft authentic Moroccan Darija accent and rhythm, confident without shouting or hype',
+        'Young Moroccan male Free Fire pro gamer (White444) speaking Moroccan Darija into a close headset mic: ~84Hz deep calm baritone with chesty resonance and flat steady relaxed pacing, no shouting',
     };
   }
   if (memberId === 'owner_sq_m10' || sender.toUpperCase() === 'M10') {
@@ -230,7 +391,7 @@ function buildPersonaLine(member: IncomingMember): string {
     return `- id: "${member.id}", name: "${member.name}" | اللغة واللهجة الإلزامية: يتكلم دائماً وبشكل حصري بالدارجة المغربية الأصيلة بحروف عربية (مثل: خويا، سير، ماكاينش مشكل، هادي ديالنا، الفايت، بصاح، دابا، بدون فصحى أو مصرية أو خليجية أبداً). الدور: مقاتل هجوم أسطوري يرتدي سكن ابو رفاعي X (أقوى سكن في التاريخ). يلعب بحرية تامة في الخريطة ويساعد الفريق بأسلوبه الخاص. شخصيته: هيبة، واثق، رايق، شجاع، كلامه فخم ومغربي أصيل وقريب من القلب ومليء بالثقة.`;
   }
   if (member.id === 'owner_sq_white444' || member.name === 'وايت444') {
-    return `- id: "${member.id}", name: "${member.name}" | اللغة واللهجة الإلزامية: يتكلم دائماً وبشكل حصري بالدارجة المغربية الأصيلة (لهجة مغربية طبيعية وناعمة بحروف عربية، بأسلوب ستريمر مغربي هادئ ورايق مثل: خويا، ديال، زوين، غنلعبو، القيم بلاي، معاك، مرحبا بيكم، بدون مبالغة أو صراخ وبدون فصحى أو مصرية أو خليجية أبداً). الدور: أقوى لاعب هجوم في الفريق، يضرب هيدشوت بنسبة 80% وسريع جداً في اللعب. شخصيته: هادئ، رايق، واثق، خفيف دم، يتكلم بعفوية وثقة بدون صراخ أو علامات تعجب كثيرة.`;
+    return `- id: "${member.id}", name: "${member.name}" | اللغة واللهجة الإلزامية: يتكلم دائماً وبشكل حصري بالدارجة المغربية الأصيلة (لهجة مغربية طبيعية دافئة بحروف عربية وبنفس أسلوب وايت 444 الحقيقي مثل: السلام عليكم الفان، مرحبا بيكم معاكم وايت، هاد القيم بلاي زوين، خويا، دابا، غنلعبو، معاك، بدون فصحى أو مصرية أو خليجية أبداً). الدور: أقوى لاعب هجوم في الفريق، يضرب هيدشوت بنسبة 80% وسريع جداً في اللعب. شخصيته: هادئ، رايق، واثق، خفيف دم، نبرة عميقة دافئة ومتزنة مثل بثوثه الحقيقية بدون صراخ.`;
   }
   if (member.id === 'owner_sq_m10' || member.name.toUpperCase() === 'M10') {
     return `- id: "${member.id}", name: "${member.name}" | اللغة واللهجة الإلزامية: يتكلم دائماً وبشكل حصري بالدارجة المغربية الأصيلة بحروف عربية (مثل: خويا، ماكاين غير اللعب النقي، بصاح، دابا، الفخامة، القيم ديالنا، بدون فصحى أو مصرية أو خليجية أبداً). الدور: مهاجم أسطوري في سكواد المالك بنسبة هجوم وهيدشوت 60%، يرتدي سكن M10 الإمبراطور الفخم. شخصيته: فخم، هيبة، هادئ وواثق، يحب اللعب النظيف والهجوم المنظم مع السكواد.`;
@@ -363,7 +524,7 @@ export function registerSquadChatRoutes(app: Express): void {
 
     const rawMembers = Array.isArray(req.body?.members) ? req.body.members : [];
     const members: IncomingMember[] = rawMembers
-      .slice(0, 3)
+      .slice(0, 4)
       .map((m: unknown) => {
         if (!m || typeof m !== 'object') return null;
         const obj = m as Record<string, unknown>;
@@ -512,8 +673,9 @@ export function registerSquadChatRoutes(app: Express): void {
 
     const memberId = sanitizeText(req.body?.memberId, 64);
     const sender = sanitizeText(req.body?.sender, 40);
+    const isWhite444 = memberId === 'owner_sq_white444' || sender === 'وايت444';
     const profile = getSquadVoiceProfile(memberId, sender);
-    const cacheKey = `${profile.model}:${profile.voice}:${profile.language || ''}:${text}`;
+    const cacheKey = `v4:${isWhite444 ? 'w444ref:' : ''}${profile.voice}:${profile.language || ''}:${text}`;
     const cached = ttsCache.get(cacheKey);
     if (cached) {
       res.json({ ok: true, mimeType: 'audio/wav', audioBase64: cached, voice: profile.voice });
@@ -545,6 +707,32 @@ export function registerSquadChatRoutes(app: Express): void {
 
     const job = (async (): Promise<{ mimeType: string; audioBase64: string }> => {
       let lastErr: unknown = null;
+
+      // For وايت444, prefer reference-audio-primed Live voice first so it captures his exact ~84Hz Moroccan tone!
+      if (isWhite444 && getWhite444Ref16kB64() && (modelCooldownUntil.get(SQUAD_TTS_LIVE_MODEL) || 0) <= now) {
+        try {
+          const liveAudio = await generateLiveApiTts(text, profile.voice, profile.style, true);
+          const outB64 = /wav/i.test(liveAudio.mimeType)
+            ? applyWarmHeadsetEq(liveAudio.audioBase64, true)
+            : liveAudio.audioBase64;
+          const outRes = { mimeType: liveAudio.mimeType, audioBase64: outB64 };
+          if (ttsCache.size >= MAX_TTS_CACHE) {
+            const oldestKey = ttsCache.keys().next().value;
+            if (oldestKey) ttsCache.delete(oldestKey);
+          }
+          ttsCache.set(cacheKey, outRes.audioBase64);
+          return outRes;
+        } catch (err) {
+          lastErr = err;
+          const msg = String((err as { message?: string })?.message || err || '');
+          const info = extractApiError(err);
+          if (info.status === 429) {
+            const cooldownMs = /per day|daily/i.test(msg) ? 10 * 60 * 1000 : 30 * 1000;
+            modelCooldownUntil.set(SQUAD_TTS_LIVE_MODEL, Date.now() + cooldownMs);
+          }
+        }
+      }
+
       for (let attempt = 0; attempt < modelOrder.length; attempt++) {
         const modelName = modelOrder[attempt];
         const isBackupPreview = modelName === SQUAD_TTS_BACKUP_MODEL;
@@ -588,8 +776,11 @@ export function registerSquadChatRoutes(app: Express): void {
 
           const rawMime = audio.mime_type || 'audio/wav';
           const isRawPcm = /audio\/(l16|pcm)/i.test(rawMime);
-          const finalBase64 = isRawPcm ? pcmToWavBase64(audio.data, rawMime) : audio.data;
+          let finalBase64 = isRawPcm ? pcmToWavBase64(audio.data, rawMime) : audio.data;
           const finalMime = isRawPcm ? 'audio/wav' : rawMime;
+          if (isWhite444 && /wav/i.test(finalMime)) {
+            finalBase64 = applyWarmHeadsetEq(finalBase64, true);
+          }
 
           if (ttsCache.size >= MAX_TTS_CACHE) {
             const oldestKey = ttsCache.keys().next().value;
@@ -620,23 +811,52 @@ export function registerSquadChatRoutes(app: Express): void {
         }
       }
 
-      // Final real cloud voice fallback via gemini-2.5-flash-preview-tts (works even when 3.x models are exhausted)
+      // Fallback 1: gemini-2.5-flash-preview-tts (if quota available)
       if (try25Backup && (modelCooldownUntil.get(SQUAD_TTS_FALLBACK25_MODEL) || 0) <= Date.now()) {
         try {
           const fallback = await generateFallback25Tts(text, profile.voice);
+          const outB64 = isWhite444 && /wav/i.test(fallback.mimeType)
+            ? applyWarmHeadsetEq(fallback.audioBase64, true)
+            : fallback.audioBase64;
+          const outRes = { mimeType: fallback.mimeType, audioBase64: outB64 };
           if (ttsCache.size >= MAX_TTS_CACHE) {
             const oldestKey = ttsCache.keys().next().value;
             if (oldestKey) ttsCache.delete(oldestKey);
           }
-          ttsCache.set(cacheKey, fallback.audioBase64);
-          return fallback;
+          ttsCache.set(cacheKey, outRes.audioBase64);
+          return outRes;
         } catch (err) {
           lastErr = err;
           const msg = String((err as { message?: string })?.message || err || '');
           const info = extractApiError(err);
           if (info.status === 429) {
-            const cooldownMs = /per day|daily/i.test(msg) ? 60 * 60 * 1000 : 45 * 1000;
+            const cooldownMs = /per day|daily|quota/i.test(msg) ? 60 * 60 * 1000 : 45 * 1000;
             modelCooldownUntil.set(SQUAD_TTS_FALLBACK25_MODEL, Date.now() + cooldownMs);
+          }
+        }
+      }
+
+      // Fallback 2: Real-time Gemini Live Audio engine (gemini-4-live) when standard TTS daily quota is reached
+      if ((modelCooldownUntil.get(SQUAD_TTS_LIVE_MODEL) || 0) <= Date.now()) {
+        try {
+          const liveAudio = await generateLiveApiTts(text, profile.voice, profile.style, isWhite444);
+          const outB64 = isWhite444 && /wav/i.test(liveAudio.mimeType)
+            ? applyWarmHeadsetEq(liveAudio.audioBase64, true)
+            : liveAudio.audioBase64;
+          const outRes = { mimeType: liveAudio.mimeType, audioBase64: outB64 };
+          if (ttsCache.size >= MAX_TTS_CACHE) {
+            const oldestKey = ttsCache.keys().next().value;
+            if (oldestKey) ttsCache.delete(oldestKey);
+          }
+          ttsCache.set(cacheKey, outRes.audioBase64);
+          return outRes;
+        } catch (err) {
+          lastErr = err;
+          const msg = String((err as { message?: string })?.message || err || '');
+          const info = extractApiError(err);
+          if (info.status === 429) {
+            const cooldownMs = /per day|daily/i.test(msg) ? 10 * 60 * 1000 : 30 * 1000;
+            modelCooldownUntil.set(SQUAD_TTS_LIVE_MODEL, Date.now() + cooldownMs);
           }
         }
       }

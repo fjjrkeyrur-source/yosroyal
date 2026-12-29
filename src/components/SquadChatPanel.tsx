@@ -106,6 +106,7 @@ export const SquadChatPanel: React.FC<SquadChatPanelProps> = ({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const squadBots = partyMembers.filter((m) => m.id !== 'self');
+  const hasWhite444 = squadBots.some((m) => m.id === 'owner_sq_white444' || m.name === 'وايت444');
 
   useEffect(() => squadVoice.subscribe(setVoiceState), []);
 
@@ -129,6 +130,7 @@ export const SquadChatPanel: React.FC<SquadChatPanelProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    squadVoice.unlock();
     const trimmed = draft.trim();
     if (!trimmed || sending) return;
     onSend(trimmed);
@@ -228,6 +230,55 @@ export const SquadChatPanel: React.FC<SquadChatPanelProps> = ({
         </div>
       </div>
 
+      {hasWhite444 && (
+        <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-rose-500/10 border-b border-rose-400/20">
+          <span className="text-[10px] font-bold text-rose-200 truncate">
+            {lang === 'ar' ? 'تسجيل وايت444 الأصلي' : 'White444 Original Clip'}
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                squadVoice.unlock();
+                squadVoice.enqueue(
+                  {
+                    messageId: 'w444_orig_intro',
+                    memberId: 'owner_sq_white444',
+                    sender: 'وايت444',
+                    text: 'السلام عليكم لي فان ديال صحراوي، مرحبا بيكم معاكم وايت 444، واليوم غنلعبو هاد القيم بلاي زوين مع خويا صحراوي',
+                    audioUrl: '/assets/audio/white444_intro.mp3',
+                  },
+                  true,
+                );
+              }}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/40 text-[10px] font-black text-white transition-colors"
+            >
+              <Volume2 className={`w-3 h-3 ${voiceState.speakingMessageId === 'w444_orig_intro' ? 'animate-pulse text-emerald-300' : ''}`} />
+              <span>{lang === 'ar' ? 'تشغيل' : 'Play'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                squadVoice.unlock();
+                squadVoice.enqueue(
+                  {
+                    messageId: 'w444_orig_tag',
+                    memberId: 'owner_sq_white444',
+                    sender: 'وايت444',
+                    text: 'مرحبا بيكم معاكم وايت 444',
+                    audioUrl: '/assets/audio/white444_tag.mp3',
+                  },
+                  true,
+                );
+              }}
+              className="px-1.5 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[9.5px] font-bold text-slate-100 transition-colors"
+            >
+              {lang === 'ar' ? 'قصير' : 'Short'}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Messages */}
       <div className="flex-1 overflow-y-auto yos-scroll px-2.5 py-2 space-y-2">
         {messages.length === 0 && (
@@ -262,17 +313,27 @@ export const SquadChatPanel: React.FC<SquadChatPanelProps> = ({
                 {isSquadVoiceMsg && (
                   <button
                     type="button"
-                    onClick={() =>
+                    onClick={() => {
+                      squadVoice.unlock();
+                      const exactIntroUrl =
+                        (m.memberId === 'owner_sq_white444' || m.sender === 'وايت444') &&
+                        m.text.includes('لي فان ديال صحراوي')
+                          ? '/assets/audio/white444_intro.mp3'
+                          : (m.memberId === 'owner_sq_white444' || m.sender === 'وايت444') &&
+                              m.text.includes('مرحبا بيكم معاكم وايت')
+                            ? '/assets/audio/white444_tag.mp3'
+                            : undefined;
                       squadVoice.enqueue(
                         {
                           messageId: m.id,
                           memberId: m.memberId,
                           sender: m.sender,
                           text: m.text,
+                          audioUrl: exactIntroUrl,
                         },
                         true,
-                      )
-                    }
+                      );
+                    }}
                     className={`p-1 rounded-md transition-colors shrink-0 ${
                       isSpeaking
                         ? 'text-emerald-300 bg-emerald-500/20'

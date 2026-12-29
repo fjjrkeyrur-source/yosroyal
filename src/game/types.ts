@@ -647,7 +647,7 @@ export type TrainingCodeEffectId = 'colored_100xp' | 'mythic_arsenal' | 'low_gra
 export interface MiniMapEntity {
   x: number;
   z: number;
-  type: 'player' | 'teammate' | 'enemy' | 'chest' | 'ping' | 'vehicle' | 'terminal' | 'airdrop' | 'reboot' | 'portal' | 'shard' | 'tower';
+  type: 'player' | 'teammate' | 'enemy' | 'chest' | 'ping' | 'vehicle' | 'terminal' | 'airdrop' | 'reboot' | 'token' | 'portal' | 'shard' | 'tower';
   label?: string;
 }
 
@@ -740,7 +740,16 @@ export interface HudSnapshot {
   spectatingHp?: number;
   spectatingShield?: number;
   spectatingWeapon?: string;
-  spectatingReviveStatus?: { reviverName: string; distanceM: number; progress: number } | null;
+  spectatingReviveStatus?: {
+    reviverName: string;
+    distanceM: number;
+    progress: number;
+    tokens: number;
+    tokenCost: number;
+    stage: 'collecting_tokens' | 'heading_to_machine' | 'reviving';
+  } | null;
+  ffTokens?: number;
+  reviveTokenCost?: number;
   isTournamentMatch?: boolean;
   isTournamentSpectate?: boolean;
   tournamentWinnerName?: string | null;
@@ -750,7 +759,7 @@ export interface HudSnapshot {
   crosshairX: number; // screen pixels for free-cursor aiming
   crosshairY: number;
   aimingTarget: boolean;
-  teammates: Array<{ name: string; hp: number; shield: number; alive: boolean; downed: boolean; role?: 'revive' | 'assault' }>;
+  teammates: Array<{ name: string; hp: number; shield: number; alive: boolean; downed: boolean; role?: 'revive' | 'assault'; tokens?: number }>;
   activeEmote: string | null;
   pingPos: { x: number; z: number } | null;
   stance: 'stand' | 'crouch' | 'prone' | 'slide' | 'swim' | 'mantle';

@@ -1,24 +1,31 @@
 // Client-side queued voice playback for live AI squad teammates via /api/squad-chat/tts
-// Fixes Chromium silent speechSynthesis bugs, honors manual replay even if ambient audio is muted,
-// and supports server 2.5 TTS fallback when no local Arabic OS voice is installed.
+// Uses unlocked Web Audio API (AudioBufferSourceNode) with HTMLAudioElement + Web Speech fallback
+// so voices stay loud, bypass per-element autoplay blocks, and recover pending clips on first tap.
 
 export interface SquadVoiceClip {
   messageId: string;
   memberId?: string;
   sender: string;
   text: string;
+  audioUrl?: string;
 }
 
 type VoiceListener = (state: { speakingMessageId: string | null; loadingMessageId: string | null }) => void;
 
+interface CachedAudioClip {
+  bytes: Uint8Array;
+  mimeType: string;
+  url: string;
+}
+
 const STORAGE_KEY = 'yosbros_squad_voice_enabled_v1';
 const FETCH_TIMEOUT_MS = 28_000;
-const PLAY_MAX_MS = 22_000;
+const PLAY_MAX_MS = 24_000;
 const MAX_CACHE_ENTRIES = 48;
 const MAX_QUEUE_LEN = 4;
-const CLOUD_429_COOLDOWN_MS = 2 * 60 * 1000;
+const CLOUD_429_COOLDOWN_MS = 12_000;
 
-function base64ToBlobUrl(base64: string, mimeType: string): string | null {
+function base64ToCachedClip(base64: string, mimeType: string): CachedAudioClip | null {
   try {
     const bin = atob(base64);
     const len = bin.length;
@@ -26,8 +33,13 @@ function base64ToBlobUrl(base64: string, mimeType: string): string | null {
     for (let i = 0; i < len; i++) {
       bytes[i] = bin.charCodeAt(i);
     }
-    const blob = new Blob([bytes], { type: mimeType || 'audio/wav' });
-    return URL.createObjectURL(blob);
+    const cleanMime = mimeType || 'audio/wav';
+    const blob = new Blob([bytes], { type: cleanMime });
+    return {
+      bytes,
+      mimeType: cleanMime,
+      url: URL.createObjectURL(blob),
+    };
   } catch {
     return null;
   }
@@ -35,13 +47,16 @@ function base64ToBlobUrl(base64: string, mimeType: string): string | null {
 
 function getSpeechTune(memberId?: string, sender?: string): { pitch: number; rate: number } {
   if (memberId === 'owner_sq_white444' || sender === 'وايت444') {
-    return { pitch: 0.92, rate: 0.95 };
+    return { pitch: 0.85, rate: 0.91 };
   }
   if (memberId === 'owner_sq_abu_refai' || sender === 'ابو رفاعي') {
-    return { pitch: 0.80, rate: 0.93 };
+    return { pitch: 0.8, rate: 0.93 };
   }
   if (memberId === 'owner_sq_simo' || sender === 'سيمو') {
     return { pitch: 1.03, rate: 0.98 };
+  }
+  if (memberId === 'owner_sq_m10' || sender?.toUpperCase() === 'M10') {
+    return { pitch: 0.94, rate: 0.96 };
   }
   return { pitch: 0.98, rate: 1.0 };
 }
@@ -81,16 +96,20 @@ function waitForVoices(maxWaitMs = 450): Promise<SpeechSynthesisVoice | null> {
 
 class SquadVoiceManager {
   private queue: Array<SquadVoiceClip & { force?: boolean }> = [];
+  private pendingAutoplayClips: SquadVoiceClip[] = [];
   private processing = false;
   private runId = 0;
+  private audioCtx: AudioContext | null = null;
+  private voiceGain: GainNode | null = null;
+  private currentSource: AudioBufferSourceNode | null = null;
   private currentAudio: HTMLAudioElement | null = null;
   private currentUtterance: SpeechSynthesisUtterance | null = null;
   private cancelCurrentPlay: (() => void) | null = null;
   private speakingMessageId: string | null = null;
   private loadingMessageId: string | null = null;
   private listeners = new Set<VoiceListener>();
-  private clipCache = new Map<string, string>();
-  private inflightFetches = new Map<string, Promise<{ url: string | null; quotaHit: boolean; aborted: boolean }>>();
+  private clipCache = new Map<string, CachedAudioClip>();
+  private inflightFetches = new Map<string, Promise<{ clip: CachedAudioClip | null; quotaHit: boolean; aborted: boolean }>>();
   private activeControllers = new Set<AbortController>();
   private enabled: boolean;
   private globalMuted = false;
@@ -106,6 +125,57 @@ class SquadVoiceManager {
     }
   }
 
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
+    if (!this.audioCtx) {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return null;
+      try {
+        this.audioCtx = new AudioCtx();
+        this.voiceGain = this.audioCtx.createGain();
+        this.voiceGain.gain.value = 1.35;
+        this.voiceGain.connect(this.audioCtx.destination);
+      } catch {
+        this.audioCtx = null;
+        this.voiceGain = null;
+        return null;
+      }
+    }
+    return this.audioCtx;
+  }
+
+  public unlock(): void {
+    const ctx = this.ensureAudioContext();
+    if (ctx && ctx.state === 'suspended') {
+      ctx
+        .resume()
+        .then(() => {
+          this.flushPendingAutoplay();
+        })
+        .catch(() => {});
+    } else if (ctx && ctx.state === 'running') {
+      this.flushPendingAutoplay();
+    }
+  }
+
+  private flushPendingAutoplay(): void {
+    if (!this.enabled || this.globalMuted || this.pendingAutoplayClips.length === 0) return;
+    const toPlay = this.pendingAutoplayClips.splice(0, this.pendingAutoplayClips.length);
+    for (const c of toPlay) {
+      this.enqueue(c, false);
+    }
+  }
+
+  private rememberPendingAutoplay(clip: SquadVoiceClip): void {
+    if (this.pendingAutoplayClips.some((c) => c.messageId === clip.messageId)) return;
+    if (this.pendingAutoplayClips.length >= 2) {
+      this.pendingAutoplayClips.shift();
+    }
+    this.pendingAutoplayClips.push(clip);
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }
@@ -119,7 +189,10 @@ class SquadVoiceManager {
     } catch {
       // ignore storage errors
     }
-    if (!next) {
+    if (next) {
+      this.unlock();
+    } else {
+      this.pendingAutoplayClips = [];
       this.stopAll();
     }
   }
@@ -127,6 +200,7 @@ class SquadVoiceManager {
   public setGlobalMuted(muted: boolean): void {
     this.globalMuted = muted;
     if (muted) {
+      this.pendingAutoplayClips = [];
       this.stopAll();
     }
   }
@@ -150,14 +224,14 @@ class SquadVoiceManager {
     }
   }
 
-  private cacheSet(key: string, url: string): void {
+  private cacheSet(key: string, clip: CachedAudioClip): void {
     if (this.clipCache.size >= MAX_CACHE_ENTRIES) {
       const oldestKey = this.clipCache.keys().next().value;
       if (oldestKey) {
-        const oldUrl = this.clipCache.get(oldestKey);
-        if (oldUrl && oldUrl.startsWith('blob:')) {
+        const oldClip = this.clipCache.get(oldestKey);
+        if (oldClip?.url?.startsWith('blob:')) {
           try {
-            URL.revokeObjectURL(oldUrl);
+            URL.revokeObjectURL(oldClip.url);
           } catch {
             // ignore
           }
@@ -165,7 +239,7 @@ class SquadVoiceManager {
         this.clipCache.delete(oldestKey);
       }
     }
-    this.clipCache.set(key, url);
+    this.clipCache.set(key, clip);
   }
 
   public enqueue(clip: SquadVoiceClip, force = false): void {
@@ -176,6 +250,8 @@ class SquadVoiceManager {
 
     const cacheKey = `${clip.memberId || clip.sender}:${cleanText}`;
     if (force) {
+      this.unlock();
+      this.pendingAutoplayClips = [];
       this.lastFailedAt.delete(cacheKey);
       this.cloudCooldownUntil = 0;
       this.stopAll();
@@ -214,6 +290,17 @@ class SquadVoiceManager {
       cancel();
     }
 
+    if (this.currentSource) {
+      try {
+        this.currentSource.onended = null;
+        this.currentSource.stop();
+        this.currentSource.disconnect();
+      } catch {
+        // ignore
+      }
+      this.currentSource = null;
+    }
+
     if (this.currentAudio) {
       try {
         this.currentAudio.onended = null;
@@ -246,21 +333,55 @@ class SquadVoiceManager {
     this.emit();
   }
 
-  private fetchAudioUrl(
+  private fetchAudioClip(
     clip: SquadVoiceClip,
     allowSlowBackup: boolean,
-  ): Promise<{ url: string | null; quotaHit: boolean; aborted: boolean }> {
-    const cacheKey = `${clip.memberId || clip.sender}:${clip.text}`;
+  ): Promise<{ clip: CachedAudioClip | null; quotaHit: boolean; aborted: boolean }> {
+    const cacheKey = clip.audioUrl ? `url:${clip.audioUrl}` : `${clip.memberId || clip.sender}:${clip.text}`;
     const hit = this.clipCache.get(cacheKey);
-    if (hit) return Promise.resolve({ url: hit, quotaHit: false, aborted: false });
+    if (hit) return Promise.resolve({ clip: hit, quotaHit: false, aborted: false });
+
+    if (clip.audioUrl) {
+      const pending = this.inflightFetches.get(cacheKey);
+      if (pending) return pending;
+
+      const controller = new AbortController();
+      this.activeControllers.add(controller);
+      const timeoutId = window.setTimeout(() => controller.abort(), 12_000);
+      const directReq = (async (): Promise<{ clip: CachedAudioClip | null; quotaHit: boolean; aborted: boolean }> => {
+        try {
+          const res = await fetch(clip.audioUrl!, { signal: controller.signal });
+          if (!res.ok) return { clip: null, quotaHit: false, aborted: false };
+          const arrBuf = await res.arrayBuffer();
+          const bytes = new Uint8Array(arrBuf);
+          const mimeType = res.headers.get('content-type') || 'audio/mpeg';
+          const cachedClip: CachedAudioClip = {
+            bytes,
+            mimeType,
+            url: URL.createObjectURL(new Blob([bytes], { type: mimeType })),
+          };
+          this.cacheSet(cacheKey, cachedClip);
+          return { clip: cachedClip, quotaHit: false, aborted: false };
+        } catch (err) {
+          const isAbort = controller.signal.aborted || (err as { name?: string })?.name === 'AbortError';
+          return { clip: null, quotaHit: false, aborted: isAbort };
+        } finally {
+          window.clearTimeout(timeoutId);
+          this.activeControllers.delete(controller);
+          this.inflightFetches.delete(cacheKey);
+        }
+      })();
+      this.inflightFetches.set(cacheKey, directReq);
+      return directReq;
+    }
 
     if (!allowSlowBackup && Date.now() < this.cloudCooldownUntil) {
-      return Promise.resolve({ url: null, quotaHit: true, aborted: false });
+      return Promise.resolve({ clip: null, quotaHit: true, aborted: false });
     }
 
     const lastFail = this.lastFailedAt.get(cacheKey);
     if (lastFail && Date.now() - lastFail < 5_000) {
-      return Promise.resolve({ url: null, quotaHit: false, aborted: false });
+      return Promise.resolve({ clip: null, quotaHit: false, aborted: false });
     }
 
     const pending = this.inflightFetches.get(cacheKey);
@@ -270,7 +391,7 @@ class SquadVoiceManager {
     this.activeControllers.add(controller);
     const timeoutId = window.setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
-    const req = (async (): Promise<{ url: string | null; quotaHit: boolean; aborted: boolean }> => {
+    const req = (async (): Promise<{ clip: CachedAudioClip | null; quotaHit: boolean; aborted: boolean }> => {
       try {
         const res = await fetch('/api/squad-chat/tts', {
           method: 'POST',
@@ -291,26 +412,26 @@ class SquadVoiceManager {
         };
         if (res.status === 429 || data.error === 'RESOURCE_EXHAUSTED') {
           this.cloudCooldownUntil = Date.now() + CLOUD_429_COOLDOWN_MS;
-          return { url: null, quotaHit: true, aborted: false };
+          return { clip: null, quotaHit: true, aborted: false };
         }
         if (!res.ok || !data.ok || !data.audioBase64) {
           this.lastFailedAt.set(cacheKey, Date.now());
-          return { url: null, quotaHit: false, aborted: false };
+          return { clip: null, quotaHit: false, aborted: false };
         }
-        const blobUrl = base64ToBlobUrl(data.audioBase64, data.mimeType || 'audio/wav');
-        if (!blobUrl) {
+        const cachedClip = base64ToCachedClip(data.audioBase64, data.mimeType || 'audio/wav');
+        if (!cachedClip) {
           this.lastFailedAt.set(cacheKey, Date.now());
-          return { url: null, quotaHit: false, aborted: false };
+          return { clip: null, quotaHit: false, aborted: false };
         }
         this.lastFailedAt.delete(cacheKey);
-        this.cacheSet(cacheKey, blobUrl);
-        return { url: blobUrl, quotaHit: false, aborted: false };
+        this.cacheSet(cacheKey, cachedClip);
+        return { clip: cachedClip, quotaHit: false, aborted: false };
       } catch (err) {
         const isAbort = controller.signal.aborted || (err as { name?: string })?.name === 'AbortError';
         if (!isAbort) {
           this.lastFailedAt.set(cacheKey, Date.now());
         }
-        return { url: null, quotaHit: false, aborted: isAbort };
+        return { clip: null, quotaHit: false, aborted: isAbort };
       } finally {
         window.clearTimeout(timeoutId);
         this.activeControllers.delete(controller);
@@ -322,107 +443,202 @@ class SquadVoiceManager {
     return req;
   }
 
-  private playUrl(url: string, messageId: string, myRunId: number, force = false): Promise<void> {
-    return new Promise<void>((resolve) => {
-      if (this.runId !== myRunId || (!force && this.globalMuted)) {
-        resolve();
-        return;
-      }
+  private async playViaWebAudio(
+    cachedClip: CachedAudioClip,
+    messageId: string,
+    myRunId: number,
+    force: boolean,
+  ): Promise<boolean> {
+    const ctx = this.ensureAudioContext();
+    if (!ctx || !this.voiceGain) return false;
 
-      const audio = new Audio();
-      audio.preload = 'auto';
-      audio.volume = 1.0;
-      audio.src = url;
-      this.currentAudio = audio;
+    if (ctx.state === 'suspended') {
+      try {
+        await ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+    if (ctx.state !== 'running') return false;
+    if (this.runId !== myRunId || (!force && this.globalMuted)) return true;
+
+    let audioBuffer: AudioBuffer;
+    try {
+      const copy = cachedClip.bytes.slice(0).buffer;
+      audioBuffer = await ctx.decodeAudioData(copy);
+    } catch {
+      return false;
+    }
+
+    if (this.runId !== myRunId || (!force && this.globalMuted)) return true;
+
+    return new Promise<boolean>((resolve) => {
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuffer;
+      src.connect(this.voiceGain!);
+      this.currentSource = src;
 
       let settled = false;
-      let safetyTimer: number | null = null;
-      let stallTimer: number | null = null;
-
-      const clearTimers = () => {
-        if (safetyTimer !== null) {
-          window.clearTimeout(safetyTimer);
-          safetyTimer = null;
-        }
-        if (stallTimer !== null) {
-          window.clearTimeout(stallTimer);
-          stallTimer = null;
-        }
-      };
+      const safetyMs = Math.min(PLAY_MAX_MS, Math.ceil(audioBuffer.duration * 1000) + 1800);
+      const safetyTimer = window.setTimeout(() => finish(), safetyMs);
 
       const finish = () => {
         if (settled) return;
         settled = true;
-        clearTimers();
+        window.clearTimeout(safetyTimer);
         if (this.cancelCurrentPlay === finish) {
           this.cancelCurrentPlay = null;
         }
-        audio.onended = null;
-        audio.onerror = null;
-        audio.onabort = null;
-        audio.onloadedmetadata = null;
-        audio.onstalled = null;
-        audio.onwaiting = null;
-        audio.onplaying = null;
-        if (this.currentAudio === audio) {
+        src.onended = null;
+        if (this.currentSource === src) {
           try {
-            audio.pause();
+            src.stop();
+            src.disconnect();
           } catch {
             // ignore
           }
-          this.currentAudio = null;
+          this.currentSource = null;
         }
         if (this.runId === myRunId) {
           this.speakingMessageId = null;
           this.emit();
         }
-        resolve();
+        resolve(true);
       };
 
       this.cancelCurrentPlay = finish;
-      safetyTimer = window.setTimeout(finish, PLAY_MAX_MS);
-
-      audio.onloadedmetadata = () => {
-        if (Number.isFinite(audio.duration) && audio.duration > 0) {
-          clearTimers();
-          const maxMs = Math.min(PLAY_MAX_MS, Math.ceil(audio.duration * 1000) + 1800);
-          safetyTimer = window.setTimeout(finish, maxMs);
-        }
-      };
-
-      audio.onstalled = () => {
-        if (stallTimer !== null) window.clearTimeout(stallTimer);
-        stallTimer = window.setTimeout(finish, 3000);
-      };
-
-      audio.onwaiting = () => {
-        if (stallTimer !== null) window.clearTimeout(stallTimer);
-        stallTimer = window.setTimeout(finish, 4000);
-      };
-
-      audio.onplaying = () => {
-        if (stallTimer !== null) {
-          window.clearTimeout(stallTimer);
-          stallTimer = null;
-        }
-      };
-
-      audio.onended = finish;
-      audio.onerror = finish;
-      audio.onabort = finish;
+      src.onended = finish;
 
       this.loadingMessageId = null;
       this.speakingMessageId = messageId;
       this.emit();
 
-      audio.play().catch(finish);
+      try {
+        src.start(0);
+      } catch {
+        finish();
+      }
     });
+  }
+
+  private playUrl(
+    clip: SquadVoiceClip,
+    cachedClip: CachedAudioClip,
+    myRunId: number,
+    force = false,
+  ): Promise<void> {
+    return (async () => {
+      // Prefer unlocked Web Audio API so browser iframe autoplay blocks don't silence audio
+      const playedWebAudio = await this.playViaWebAudio(cachedClip, clip.messageId, myRunId, force);
+      if (playedWebAudio) return;
+
+      await new Promise<void>((resolve) => {
+        if (this.runId !== myRunId || (!force && this.globalMuted)) {
+          resolve();
+          return;
+        }
+
+        const audio = new Audio();
+        audio.preload = 'auto';
+        audio.volume = 1.0;
+        audio.src = cachedClip.url;
+        this.currentAudio = audio;
+
+        let settled = false;
+        let safetyTimer: number | null = null;
+        let stallTimer: number | null = null;
+
+        const clearTimers = () => {
+          if (safetyTimer !== null) {
+            window.clearTimeout(safetyTimer);
+            safetyTimer = null;
+          }
+          if (stallTimer !== null) {
+            window.clearTimeout(stallTimer);
+            stallTimer = null;
+          }
+        };
+
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimers();
+          if (this.cancelCurrentPlay === finish) {
+            this.cancelCurrentPlay = null;
+          }
+          audio.onended = null;
+          audio.onerror = null;
+          audio.onabort = null;
+          audio.onloadedmetadata = null;
+          audio.onstalled = null;
+          audio.onwaiting = null;
+          audio.onplaying = null;
+          if (this.currentAudio === audio) {
+            try {
+              audio.pause();
+            } catch {
+              // ignore
+            }
+            this.currentAudio = null;
+          }
+          if (this.runId === myRunId) {
+            this.speakingMessageId = null;
+            this.emit();
+          }
+          resolve();
+        };
+
+        this.cancelCurrentPlay = finish;
+        safetyTimer = window.setTimeout(finish, PLAY_MAX_MS);
+
+        audio.onloadedmetadata = () => {
+          if (Number.isFinite(audio.duration) && audio.duration > 0) {
+            clearTimers();
+            const maxMs = Math.min(PLAY_MAX_MS, Math.ceil(audio.duration * 1000) + 1800);
+            safetyTimer = window.setTimeout(finish, maxMs);
+          }
+        };
+
+        audio.onstalled = () => {
+          if (stallTimer !== null) window.clearTimeout(stallTimer);
+          stallTimer = window.setTimeout(finish, 3000);
+        };
+
+        audio.onwaiting = () => {
+          if (stallTimer !== null) window.clearTimeout(stallTimer);
+          stallTimer = window.setTimeout(finish, 4000);
+        };
+
+        audio.onplaying = () => {
+          if (stallTimer !== null) {
+            window.clearTimeout(stallTimer);
+            stallTimer = null;
+          }
+        };
+
+        audio.onended = finish;
+        audio.onerror = finish;
+        audio.onabort = finish;
+
+        this.loadingMessageId = null;
+        this.speakingMessageId = clip.messageId;
+        this.emit();
+
+        audio.play().catch((err) => {
+          // If blocked by browser autoplay before first user click, replay automatically on first gesture
+          if (!force && (err as { name?: string })?.name === 'NotAllowedError') {
+            this.rememberPendingAutoplay(clip);
+          }
+          finish();
+        });
+      });
+    })();
   }
 
   private async playSpeechFallback(
     clip: SquadVoiceClip,
     myRunId: number,
-    arabicVoice: SpeechSynthesisVoice,
+    arabicVoice: SpeechSynthesisVoice | null,
     force = false,
   ): Promise<void> {
     return new Promise<void>((resolve) => {
@@ -468,8 +684,12 @@ class SquadVoiceManager {
         if (settled || this.runId !== myRunId) return;
         try {
           const utter = new SpeechSynthesisUtterance(clip.text);
-          utter.voice = arabicVoice;
-          utter.lang = arabicVoice.lang || 'ar-SA';
+          if (arabicVoice) {
+            utter.voice = arabicVoice;
+            utter.lang = arabicVoice.lang || 'ar-MA';
+          } else {
+            utter.lang = 'ar-SA';
+          }
           const tune = getSpeechTune(clip.memberId, clip.sender);
           utter.pitch = tune.pitch;
           utter.rate = tune.rate;
@@ -519,21 +739,21 @@ class SquadVoiceManager {
         this.speakingMessageId = null;
         this.emit();
 
-        // Always try fast cloud cache/TTS first (server also has gemini-2.5-flash-preview-tts backup)
-        const result = await this.fetchAudioUrl(clip, true);
+        // Always fetch real cloud voice (Gemini TTS with automatic gemini-4-live audio fallback)
+        const result = await this.fetchAudioClip(clip, true);
         if (this.runId !== myRunId || (!isForce && this.globalMuted)) break;
 
-        if (result.url) {
-          await this.playUrl(result.url, clip.messageId, myRunId, isForce);
+        if (result.clip) {
+          await this.playUrl(clip, result.clip, myRunId, isForce);
           continue;
         }
 
         if (result.aborted) break;
 
-        // If cloud TTS completely unavailable, use a verified local Arabic OS voice if installed
+        // If cloud audio is completely unavailable, fall back to browser SpeechSynthesis
         const arabicVoice = await waitForVoices();
         if (this.runId !== myRunId || (!isForce && this.globalMuted)) break;
-        if (arabicVoice) {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
           await this.playSpeechFallback(clip, myRunId, arabicVoice, isForce);
         } else {
           this.loadingMessageId = null;
