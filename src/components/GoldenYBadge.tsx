@@ -73,7 +73,7 @@ export const GoldenYBadge: React.FC<GoldenYBadgeProps> = ({ badge, lang, size = 
       {open && (
         <div
           dir={lang === 'ar' ? 'rtl' : 'ltr'}
-          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/85"
           onClick={(e) => {
             e.stopPropagation();
             setOpen(false);

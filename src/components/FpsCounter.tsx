@@ -1,5 +1,10 @@
 import React, { useEffect, useRef } from 'react';
-import { getGlobalTargetFps, getMeasuredEngineFps } from '../game/frameScheduler';
+import {
+  cancelChannelTask,
+  getGlobalTargetFps,
+  getMeasuredEngineFps,
+  postChannelTask,
+} from '../game/frameScheduler';
 
 export const FpsCounter: React.FC = () => {
   const valueRef = useRef<HTMLSpanElement | null>(null);
@@ -8,6 +13,7 @@ export const FpsCounter: React.FC = () => {
     let active = true;
     let timerId = 0;
     let rafId = 0;
+    let channelToken = 0;
     let fallbackFrames = 0;
     let windowStart = performance.now();
 
@@ -16,7 +22,17 @@ export const FpsCounter: React.FC = () => {
       if (!el) return;
       el.textContent = String(fps);
       el.style.color =
-        fps >= 120 ? '#22d3ee' : fps >= 75 ? '#38bdf8' : fps >= 58 ? '#34d399' : fps >= 35 ? '#fbbf24' : '#fb7185';
+        fps >= 340
+          ? '#22d3ee'
+          : fps >= 120
+            ? '#38bdf8'
+            : fps >= 75
+              ? '#60a5fa'
+              : fps >= 58
+                ? '#34d399'
+                : fps >= 35
+                  ? '#fbbf24'
+                  : '#fb7185';
     };
 
     const tick = () => {
@@ -31,7 +47,8 @@ export const FpsCounter: React.FC = () => {
         return;
       }
 
-      // Fallback loop when no main 3D canvas is active: respects uncapped mode cleanly
+      // Fallback loop when no main 3D canvas is active: paces cleanly without busy-spinning
+      const cap = getGlobalTargetFps();
       fallbackFrames++;
       const elapsed = now - windowStart;
       if (elapsed >= 250) {
@@ -41,11 +58,23 @@ export const FpsCounter: React.FC = () => {
         updateDom(fps);
       }
 
-      const cap = getGlobalTargetFps();
       if (document.hidden || cap === 30 || cap === 60) {
         rafId = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      const maxRate = cap === 120 || cap === 144 || cap === 240 || cap === 400 ? cap : 400;
+      if (maxRate <= 240) {
+        timerId = window.setTimeout(tick, Math.max(1, Math.floor(1000 / maxRate)));
       } else {
-        timerId = window.setTimeout(tick, 0);
+        const tok = postChannelTask(() => {
+          timerId = window.setTimeout(tick, 1);
+        });
+        if (tok) {
+          channelToken = tok;
+        } else {
+          timerId = window.setTimeout(tick, 1);
+        }
       }
     };
 
@@ -54,6 +83,7 @@ export const FpsCounter: React.FC = () => {
       active = false;
       window.clearTimeout(timerId);
       window.cancelAnimationFrame(rafId);
+      cancelChannelTask(channelToken);
     };
   }, []);
 

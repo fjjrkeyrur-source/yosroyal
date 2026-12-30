@@ -45,7 +45,12 @@ export function detectSoftwareWebGL(): boolean {
   }
 }
 
-export function createRenderer(container: HTMLElement, isSoftwareGl: boolean, resolutionScale = 1): THREE.WebGLRenderer {
+export function createRenderer(
+  container: HTMLElement,
+  isSoftwareGl: boolean,
+  resolutionScale = 1,
+  maxPixelRatio = 2.0,
+): THREE.WebGLRenderer {
   const renderer = new THREE.WebGLRenderer({
     antialias: !isSoftwareGl,
     powerPreference: 'high-performance',
@@ -54,12 +59,14 @@ export function createRenderer(container: HTMLElement, isSoftwareGl: boolean, re
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
-  const maxDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
-  renderer.setPixelRatio(Math.max(0.65, maxDpr * resolutionScale));
+  renderer.toneMappingExposure = 1.12;
+  const maxDpr = isSoftwareGl
+    ? 1
+    : Math.min(Math.max(window.devicePixelRatio || 1, 1.25), maxPixelRatio);
+  renderer.setPixelRatio(Math.max(0.75, Math.min(maxPixelRatio, maxDpr * resolutionScale)));
   renderer.setSize(Math.max(1, container.clientWidth), Math.max(1, container.clientHeight));
   renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   container.appendChild(renderer.domElement);
   return renderer;
 }
@@ -731,12 +738,12 @@ export function createPbrMaterialTextures(material: BuildMaterial): PbrTextureSe
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 4;
+  map.anisotropy = 16;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.anisotropy = 4;
+  bumpMap.anisotropy = 16;
 
   const res = { map, bumpMap };
   _pbrCache.set(material, res);
@@ -750,7 +757,7 @@ export function createMaterialTexture(material: BuildMaterial): THREE.CanvasText
 export function createAsphaltTexture(withMarkings = false): PbrTextureSet {
   const cached = _asphaltCache.get(withMarkings);
   if (cached) return cached;
-  const size = 512;
+  const size = withMarkings ? 512 : 1024;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -800,25 +807,42 @@ export function createAsphaltTexture(withMarkings = false): PbrTextureSet {
       ctx.fillRect(size / 2 - 5, y, 10, 34);
     }
   } else {
-    ctx.fillStyle = '#252930';
+    // 1024px Ultra-crisp brushed carbon tarmac with tactical tile seams and subtle wet sheen spots
+    ctx.fillStyle = '#181d26';
     ctx.fillRect(0, 0, size, size);
-    bCtx.fillStyle = '#707070';
+    bCtx.fillStyle = '#787878';
     bCtx.fillRect(0, 0, size, size);
 
     const rnd = deterministicNoise(909);
-    for (let i = 0; i < 6500; i++) {
-      const x = rnd() * size;
-      const y = rnd() * size;
-      const v = 26 + Math.floor(rnd() * 34);
-      ctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`;
-      ctx.fillRect(x, y, 2, 2);
-      const bv = 90 + Math.floor(rnd() * 90);
-      bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
-      bCtx.fillRect(x, y, 2, 2);
+    // Subtle dark reflection patches for cinema depth
+    for (let i = 0; i < 24; i++) {
+      const px = rnd() * size;
+      const py = rnd() * size;
+      const pr = 55 + rnd() * 110;
+      const g = ctx.createRadialGradient(px, py, 6, px, py, pr);
+      g.addColorStop(0, rnd() > 0.5 ? 'rgba(56, 189, 248, 0.04)' : 'rgba(10, 14, 22, 0.24)');
+      g.addColorStop(1, 'rgba(24, 29, 38, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
     }
 
-    ctx.strokeStyle = 'rgba(10,12,16,0.55)';
-    ctx.lineWidth = 3;
+    // Fine 1024px micro-aggregate
+    for (let i = 0; i < 18000; i++) {
+      const x = rnd() * size;
+      const y = rnd() * size;
+      const v = 18 + Math.floor(rnd() * 34);
+      ctx.fillStyle = `rgb(${v}, ${v + 3}, ${v + 8})`;
+      ctx.fillRect(x, y, 1.8, 1.8);
+      const bv = 92 + Math.floor(rnd() * 88);
+      bCtx.fillStyle = `rgb(${bv}, ${bv}, ${bv})`;
+      bCtx.fillRect(x, y, 1.8, 1.8);
+    }
+
+    // Precision architectural deck seams & bevel highlights
+    ctx.strokeStyle = 'rgba(6, 9, 14, 0.72)';
+    ctx.lineWidth = 4;
     ctx.strokeRect(2, 2, size - 4, size - 4);
     ctx.beginPath();
     ctx.moveTo(0, size / 2);
@@ -826,18 +850,32 @@ export function createAsphaltTexture(withMarkings = false): PbrTextureSet {
     ctx.moveTo(size / 2, 0);
     ctx.lineTo(size / 2, size);
     ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.09)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(6, 6, size - 12, size - 12);
+
+    bCtx.strokeStyle = '#282828';
+    bCtx.lineWidth = 4;
+    bCtx.strokeRect(2, 2, size - 4, size - 4);
+    bCtx.beginPath();
+    bCtx.moveTo(0, size / 2);
+    bCtx.lineTo(size, size / 2);
+    bCtx.moveTo(size / 2, 0);
+    bCtx.lineTo(size / 2, size);
+    bCtx.stroke();
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);
   map.colorSpace = THREE.SRGBColorSpace;
   map.wrapS = THREE.RepeatWrapping;
   map.wrapT = THREE.RepeatWrapping;
-  map.anisotropy = 8;
+  map.anisotropy = 16;
 
   const bumpMap = new THREE.CanvasTexture(bumpCanvas);
   bumpMap.wrapS = THREE.RepeatWrapping;
   bumpMap.wrapT = THREE.RepeatWrapping;
-  bumpMap.anisotropy = 8;
+  bumpMap.anisotropy = 16;
 
   const res = { map, bumpMap };
   _asphaltCache.set(withMarkings, res);
@@ -1081,12 +1119,14 @@ export function createContactShadowTexture(): THREE.CanvasTexture {
 export function createRealisticSkyTexture(preset: WeatherPreset = 'golden'): THREE.CanvasTexture {
   const cached = _skyCache.get(preset);
   if (cached) return cached;
+  const W = 2048;
+  const H = 1024;
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 512;
+  canvas.width = W;
+  canvas.height = H;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  const grad = ctx.createLinearGradient(0, 0, 0, H);
   if (preset === 'golden') {
     grad.addColorStop(0, '#1e5c99');
     grad.addColorStop(0.28, '#468fc9');
@@ -1156,7 +1196,11 @@ export function createRealisticSkyTexture(preset: WeatherPreset = 'golden'): THR
     grad.addColorStop(1, '#0b1320');
   }
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 1024, 512);
+  ctx.fillRect(0, 0, W, H);
+
+  // Scale drawing helpers seamlessly from 1024x512 coordinates into crisp 2048x1024
+  ctx.save();
+  ctx.scale(2, 2);
 
   // Subtle volumetric cloud strata
   const rnd = deterministicNoise(preset === 'night' || preset === 'reality_collapse' ? 77 : 55);
@@ -1192,10 +1236,10 @@ export function createRealisticSkyTexture(preset: WeatherPreset = 'golden'): THR
 
   // Soft sun/moon glow, stars, or Reality Collapse sky rift
   if (preset === 'night') {
-    for (let i = 0; i < 220; i++) {
+    for (let i = 0; i < 240; i++) {
       const sx = rnd() * 1024;
       const sy = rnd() * 240;
-      const r = rnd() * 1.4 + 0.4;
+      const r = rnd() * 1.15 + 0.35;
       ctx.fillStyle = `rgba(226, 238, 255, ${0.4 + rnd() * 0.5})`;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
@@ -1208,11 +1252,11 @@ export function createRealisticSkyTexture(preset: WeatherPreset = 'golden'): THR
     ctx.fillStyle = moonGrad;
     ctx.fillRect(670, 50, 140, 140);
   } else if (preset === 'reality_collapse') {
-    for (let i = 0; i < 180; i++) {
+    for (let i = 0; i < 200; i++) {
       const sx = rnd() * 1024;
       const sy = rnd() * 260;
-      const r = rnd() * 1.5 + 0.5;
-      ctx.fillStyle = i % 3 === 0 ? 'rgba(34,211,238,0.8)' : 'rgba(244,114,182,0.75)';
+      const r = rnd() * 1.2 + 0.4;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(34,211,238,0.85)' : 'rgba(244,114,182,0.8)';
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -1233,9 +1277,11 @@ export function createRealisticSkyTexture(preset: WeatherPreset = 'golden'): THR
     ctx.fillStyle = sunGrad;
     ctx.fillRect(560, sunY - 160, 320, 320);
   }
+  ctx.restore();
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
   _skyCache.set(preset, tex);
   return tex;
 }

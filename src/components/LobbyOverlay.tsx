@@ -4,6 +4,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Crown,
+  Gift,
   MessageSquare,
   Plus,
   RotateCcw,
@@ -49,6 +50,8 @@ interface LobbyOverlayProps {
   onSavePreset?: (name: string) => void;
   chatOpen?: boolean;
   onToggleChat?: () => void;
+  onOpenSocialSquads?: () => void;
+  activeSocialSquadTier?: 'poor' | 'rich' | null;
 }
 
 export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
@@ -73,6 +76,8 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   onSavePreset,
   chatOpen = false,
   onToggleChat,
+  onOpenSocialSquads,
+  activeSocialSquadTier = null,
 }) => {
   const lang = save.settings.language;
   const [newsIdx, setNewsIdx] = useState(0);
@@ -96,7 +101,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
   });
 
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 pt-11 sm:pt-14 flex flex-col justify-between yos-safe-bottom">
+    <div className="pointer-events-none fixed inset-0 z-20 pt-[82px] sm:pt-[90px] flex flex-col justify-between yos-safe-bottom">
       {/* Center Character Nameplate & Flanking Squad + Buttons */}
       <div className="relative flex-1 w-full">
         {/* Nameplate floating above hero pedestal */}
@@ -168,7 +173,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
                 {isSpeakingMate && speakingMsg && (
                   <div
                     dir={lang === 'ar' ? 'rtl' : 'ltr'}
-                    className={`mb-2 max-w-[180px] sm:max-w-[230px] px-2.5 py-1.5 rounded-xl bg-[#090d16]/94 backdrop-blur-md border text-[10px] sm:text-xs text-white leading-snug text-center animate-pop-in ${bubbleBorder}`}
+                    className={`mb-2 max-w-[180px] sm:max-w-[230px] px-2.5 py-1.5 rounded-xl bg-[#090d16]/96 border text-[10px] sm:text-xs text-white leading-snug text-center animate-pop-in ${bubbleBorder}`}
                   >
                     <div className="flex items-center justify-center gap-1 mb-0.5 text-[9px] font-black text-amber-200">
                       <Volume2 className="w-3 h-3 animate-pulse shrink-0" />
@@ -245,7 +250,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         })}
 
         {/* News Card (Top Start corner - aligned with Play Dock, compact to preserve 3D viewport) */}
-        <div className="hidden sm:block pointer-events-auto absolute top-2.5 md:top-3 left-3 md:left-5 w-[224px] md:w-[242px] rounded-xl overflow-hidden bg-[#0b0f18]/88 backdrop-blur-md border border-white/12 shadow-xl">
+        <div className="hidden sm:block pointer-events-auto absolute top-2.5 md:top-3 left-3 md:left-5 w-[224px] md:w-[242px] rounded-xl overflow-hidden bg-[#0b0f18]/95 border border-white/12 shadow-xl">
           <button
             onClick={() => onNavigate('news')}
             className="w-full text-start p-2.5 bg-gradient-to-br from-[#151d2b]/90 via-[#101622]/90 to-[#0b0e14]/90 hover:brightness-110 transition-all"
@@ -289,7 +294,7 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
         </div>
 
         {/* Battle Royale Play Dock (Bottom-Left — Compact, Unclipped, Single Focal Anchor) */}
-        <div className="pointer-events-auto absolute bottom-1.5 sm:bottom-4 left-1.5 sm:left-3 md:left-5 w-[156px] sm:w-[224px] md:w-[242px] rounded-xl sm:rounded-2xl p-2 sm:p-3 bg-[#0b0f18]/90 backdrop-blur-md border border-white/12 shadow-2xl flex flex-col gap-1.5 sm:gap-2">
+        <div className="pointer-events-auto absolute bottom-1.5 sm:bottom-4 left-1.5 sm:left-3 md:left-5 w-[156px] sm:w-[224px] md:w-[242px] rounded-xl sm:rounded-2xl p-2 sm:p-3 bg-[#0b0f18]/96 border border-white/12 shadow-2xl flex flex-col gap-1.5 sm:gap-2">
           {/* Compact Single-Line Brand + Mode Count */}
           <div className="flex items-center justify-between px-0.5 leading-none">
             <div className="font-display font-black text-[11px] sm:text-sm tracking-wide text-white whitespace-nowrap">
@@ -445,6 +450,29 @@ export const LobbyOverlay: React.FC<LobbyOverlayProps> = ({
               <span className="hidden sm:inline"> · {t(lang, 'navSquad')}</span>
             </span>
           </button>
+          {onOpenSocialSquads && (
+            <button
+              type="button"
+              onClick={onOpenSocialSquads}
+              className={`flex items-center gap-1 px-1.5 sm:px-3 py-1 sm:py-2 rounded-lg sm:rounded-xl border text-[9.5px] sm:text-xs font-bold transition-colors ${
+                activeSocialSquadTier === 'rich'
+                  ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                  : activeSocialSquadTier === 'poor'
+                    ? 'bg-emerald-500/25 border-emerald-400 text-emerald-200'
+                    : 'bg-[#161d29]/95 border-emerald-400/40 hover:border-amber-400 text-emerald-200'
+              }`}
+              title={lang === 'ar' ? 'سكوادات فقراء وأغنياء' : 'Poor & Rich Squads'}
+            >
+              {activeSocialSquadTier === 'rich' ? (
+                <Crown className="w-3 h-3 sm:w-4 sm:h-4 text-amber-300" />
+              ) : (
+                <Gift className="w-3 h-3 sm:w-4 sm:h-4 text-emerald-300" />
+              )}
+              <span className="hidden sm:inline">
+                {lang === 'ar' ? 'فقراء / أغنياء' : 'Poor & Rich'}
+              </span>
+            </button>
+          )}
           <button
             onClick={() => (onToggleChat ? onToggleChat() : onNavigate('squad'))}
             className={`flex items-center gap-1 px-1.5 sm:px-3.5 py-1 sm:py-2 rounded-lg sm:rounded-xl border text-[9.5px] sm:text-xs font-bold text-white transition-colors ${

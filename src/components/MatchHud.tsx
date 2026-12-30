@@ -78,6 +78,8 @@ interface MatchHudProps {
   onFinishTraining: () => void;
   onMobileMove: (mx: number, my: number) => void;
   onMobileRotateCamera?: (dx: number, dy: number) => void;
+  onMobileFreeLookDelta?: (dx: number, dy: number) => void;
+  onMobileFreeLookEnd?: () => void;
   onMobileFireHeld?: (held: boolean) => void;
   onMobileFire: () => void;
   onMobileJump: () => void;
@@ -331,6 +333,8 @@ export const MatchHud: React.FC<MatchHudProps> = ({
   onFinishTraining,
   onMobileMove,
   onMobileRotateCamera,
+  onMobileFreeLookDelta,
+  onMobileFreeLookEnd,
   onMobileFireHeld,
   onMobileFire,
   onMobileJump,
@@ -765,23 +769,39 @@ export const MatchHud: React.FC<MatchHudProps> = ({
         </div>
       )}
 
-      {/* Visible Free-Cursor Reticle */}
+      {/* Visible Free-Cursor Reticle (Free Fire crisp split-ring combat crosshair) */}
       {(hud.phase === 'active' || hud.phase === 'waiting') && (
         <div
-          className="fixed w-7 h-7 -translate-x-1/2 -translate-y-1/2 pointer-events-none"
+          className="fixed w-9 h-9 -translate-x-1/2 -translate-y-1/2 pointer-events-none flex items-center justify-center"
           style={{ left: `${hud.crosshairX}px`, top: `${hud.crosshairY}px` }}
         >
-          <div
-            className={`w-full h-full rounded-full border-2 flex items-center justify-center transition-transform ${
-              hud.aimingTarget
-                ? 'border-yellow-300 scale-115'
-                : hud.buildMode
-                  ? 'border-cyan-300'
-                  : 'border-white/90'
+          <svg
+            viewBox="0 0 36 36"
+            className={`w-full h-full transition-transform duration-100 ${
+              hud.aimingTarget ? 'scale-110' : 'scale-100'
             }`}
+            fill="none"
           >
-            <div className={`w-1.5 h-1.5 rounded-full ${hud.aimingTarget ? 'bg-rose-500' : 'bg-cyan-300'}`} />
-          </div>
+            {/* Left & Right split arcs matching Free Fire shotgun/combat reticle */}
+            <path
+              d="M11.5 6.5 A13 13 0 0 0 11.5 29.5"
+              stroke={hud.aimingTarget ? '#ef4444' : hud.buildMode ? '#67e8f9' : 'rgba(255,255,255,0.88)'}
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+            <path
+              d="M24.5 6.5 A13 13 0 0 1 24.5 29.5"
+              stroke={hud.aimingTarget ? '#ef4444' : hud.buildMode ? '#67e8f9' : 'rgba(255,255,255,0.88)'}
+              strokeWidth="1.9"
+              strokeLinecap="round"
+            />
+            <circle
+              cx="18"
+              cy="18"
+              r={hud.aimingTarget ? '2.2' : '1.8'}
+              fill={hud.aimingTarget ? '#ef4444' : hud.buildMode ? '#67e8f9' : '#ffffff'}
+            />
+          </svg>
         </div>
       )}
 
@@ -1821,6 +1841,8 @@ export const MatchHud: React.FC<MatchHudProps> = ({
           onToggleFullscreen={onToggleFullscreen}
           onMobileMove={onMobileMove}
           onMobileRotateCamera={onMobileRotateCamera}
+          onMobileFreeLookDelta={onMobileFreeLookDelta}
+          onMobileFreeLookEnd={onMobileFreeLookEnd}
           onMobileFireHeld={onMobileFireHeld}
           onMobileFire={onMobileFire}
           onMobileJump={onMobileJump}

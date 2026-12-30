@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { scheduleAfterDraw } from './threeUtils';
 
-export type TargetFpsOption = 0 | 30 | 60 | 120 | 144 | 240;
+export type TargetFpsOption = 0 | 30 | 60 | 120 | 144 | 240 | 400;
 
 export interface FrameScheduleHandle {
   rafId: number;
@@ -33,6 +33,7 @@ let _lastEngineFrameMs = 0;
 let _engineFrameCount = 0;
 let _windowStartMs = 0;
 let _latestMeasuredFps = 0;
+let _smoothedFrameGapMs = 6.0;
 
 export function setGlobalTargetFps(fps: TargetFpsOption): void {
   _globalTargetFps = fps;
@@ -43,6 +44,10 @@ export function getGlobalTargetFps(): TargetFpsOption {
 }
 
 export function recordRenderedFrame(now = performance.now()): void {
+  if (_lastEngineFrameMs > 0) {
+    const gap = Math.min(80, Math.max(0.5, now - _lastEngineFrameMs));
+    _smoothedFrameGapMs = _smoothedFrameGapMs * 0.88 + gap * 0.12;
+  }
   _lastEngineFrameMs = now;
   if (_windowStartMs === 0) {
     _windowStartMs = now;
@@ -65,12 +70,29 @@ export function getMeasuredEngineFps(now = performance.now()): number | null {
   return _latestMeasuredFps;
 }
 
-// Reusable MessageChannel for lightweight high-FPS pacing only when there is plenty of CPU headroom
+export function getSmoothedFrameGapMs(): number {
+  return _smoothedFrameGapMs;
+}
+
+// Event-loop macrotask queue (allows input, DOM, and React commits between frames without 4ms setTimeout clamping)
 let _sharedChannel: MessageChannel | null = null;
 let _nextChannelToken = 1;
-const _channelCallbacks = new Map<number, () => void>();
-let _avgWorkMs = 4.0;
-let _consecutiveOverBudget = 0;
+const _channelCallbacks = new Map<
+  number,
+  {
+    fn: () => void;
+    handle: FrameScheduleHandle;
+  }
+>();
+
+interface FenceRing {
+  slots: [WebGLSync | null, WebGLSync | null];
+  cursor: number;
+  stallTicks: number;
+}
+
+// Double-buffered WebGL2 fence ring: allows normal 2-frame CPU/GPU pipelining while never piling > 2 frames onto GPU
+const _rendererFences = new WeakMap<THREE.WebGLRenderer, FenceRing>();
 
 function ensureChannel(): MessageChannel | null {
   if (typeof MessageChannel === 'undefined') return null;
@@ -78,23 +100,109 @@ function ensureChannel(): MessageChannel | null {
     _sharedChannel = new MessageChannel();
     _sharedChannel.port1.onmessage = (ev: MessageEvent<number>) => {
       const token = ev.data;
-      const fn = _channelCallbacks.get(token);
-      if (!fn) return;
+      const entry = _channelCallbacks.get(token);
+      if (!entry) return;
       _channelCallbacks.delete(token);
-      fn();
+      if (entry.handle.channelToken === token) {
+        entry.handle.channelToken = 0;
+      }
+      entry.fn();
     };
   }
   return _sharedChannel;
 }
 
+export function postChannelTask(fn: () => void): number {
+  const ch = ensureChannel();
+  if (!ch) return 0;
+  const token = _nextChannelToken++;
+  const dummyHandle: FrameScheduleHandle = { rafId: 0, timerId: 0, channelToken: token };
+  _channelCallbacks.set(token, { fn, handle: dummyHandle });
+  ch.port2.postMessage(token);
+  return token;
+}
+
+export function cancelChannelTask(token: number): void {
+  if (token) _channelCallbacks.delete(token);
+}
+
+function getOrCreateRing(renderer: THREE.WebGLRenderer): FenceRing {
+  let ring = _rendererFences.get(renderer);
+  if (!ring) {
+    ring = { slots: [null, null], cursor: 0, stallTicks: 0 };
+    _rendererFences.set(renderer, ring);
+  }
+  return ring;
+}
+
+function isPipelineReadyAndPlaceFence(renderer: THREE.WebGLRenderer): { ready: boolean; stallTicks: number } {
+  const gl = renderer.getContext() as WebGL2RenderingContext | null;
+  if (!gl || typeof gl.fenceSync !== 'function') {
+    return { ready: true, stallTicks: 0 };
+  }
+  const ring = getOrCreateRing(renderer);
+  const oldestSync = ring.slots[ring.cursor];
+  if (oldestSync) {
+    const status = gl.getSyncParameter(oldestSync, gl.SYNC_STATUS);
+    if (status === gl.UNSIGNALED) {
+      ring.stallTicks++;
+      return { ready: false, stallTicks: ring.stallTicks };
+    }
+    gl.deleteSync(oldestSync);
+    ring.slots[ring.cursor] = null;
+  }
+  ring.stallTicks = 0;
+  const nextSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (nextSync) {
+    gl.flush();
+    ring.slots[ring.cursor] = nextSync;
+    ring.cursor = ring.cursor === 0 ? 1 : 0;
+  }
+  return { ready: true, stallTicks: 0 };
+}
+
+function isOldestFenceSignaled(renderer: THREE.WebGLRenderer): boolean {
+  const gl = renderer.getContext() as WebGL2RenderingContext | null;
+  if (!gl || typeof gl.fenceSync !== 'function') return true;
+  const ring = _rendererFences.get(renderer);
+  if (!ring) return true;
+  const oldestSync = ring.slots[ring.cursor];
+  if (!oldestSync) return true;
+  const status = gl.getSyncParameter(oldestSync, gl.SYNC_STATUS);
+  if (status === gl.UNSIGNALED) {
+    ring.stallTicks++;
+    return false;
+  }
+  gl.deleteSync(oldestSync);
+  ring.slots[ring.cursor] = null;
+  ring.stallTicks = 0;
+  const nextSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (nextSync) {
+    gl.flush();
+    ring.slots[ring.cursor] = nextSync;
+    ring.cursor = ring.cursor === 0 ? 1 : 0;
+  }
+  return true;
+}
+
+function enqueueChannel(
+  ch: MessageChannel,
+  handle: FrameScheduleHandle,
+  fn: () => void,
+): void {
+  const token = _nextChannelToken++;
+  handle.channelToken = token;
+  _channelCallbacks.set(token, { fn, handle });
+  ch.port2.postMessage(token);
+}
+
 /**
- * Schedules the next simulation + render tick cleanly without lagging above 60 FPS.
- * - For software WebGL: uses GPU fence polling via scheduleAfterDraw so CPU WebGL never stalls.
- * - For 30 / 60 FPS caps or background tabs: uses VSync-aligned requestAnimationFrame.
- * - For Unlimited (0) or >= 120 FPS on GPU: paces smoothly above 60 Hz when frame work fits inside
- *   the budget with real idle breathing room for DOM, audio, and input events. If frame work exceeds
- *   the high-FPS budget (which previously caused MessageChannel busy-loop lag/stutter), it gracefully
- *   yields via requestAnimationFrame so gameplay stays silky smooth with zero input lag.
+ * Schedules the next simulation + render tick up to 400+ FPS on PC without GPU queue stalls or setTimeout clamping:
+ * - Software WebGL: uses scheduleAfterDraw so CPU WebGL never freezes the page.
+ * - 30 / 60 FPS caps or hidden tabs: uses VSync-aligned requestAnimationFrame.
+ * - Unlimited (0 -> 412 FPS) or 120 / 144 / 240 / 400 FPS on GPU:
+ *   Uses a double-buffered WebGL2 fence ring (max 2 frames in flight) so fast GPUs pipeline cleanly at 400+ FPS
+ *   while overloaded GPUs never accumulate command queue lag.
  */
 export function scheduleHighFpsFrame(opts: {
   handle: FrameScheduleHandle;
@@ -120,42 +228,94 @@ export function scheduleHighFpsFrame(opts: {
     return;
   }
 
-  const maxRate = targetFps === 120 || targetFps === 144 || targetFps === 240 ? targetFps : 165;
-  const minIntervalMs = 1000 / maxRate;
-  const workMs = Math.max(0.2, performance.now() - frameStartMs);
-  _avgWorkMs = _avgWorkMs * 0.85 + Math.min(workMs, 40) * 0.15;
-  const remainingMs = minIntervalMs - workMs;
-
-  if (workMs > minIntervalMs * 0.8 || _avgWorkMs > minIntervalMs * 0.85) {
-    _consecutiveOverBudget = Math.min(12, _consecutiveOverBudget + 1);
-  } else {
-    _consecutiveOverBudget = Math.max(0, _consecutiveOverBudget - 1);
-  }
-
-  // If the frame budget is saturated, yield cleanly to browser VSync rAF to eliminate stutter & input lag
-  if (_consecutiveOverBudget >= 2 || remainingMs < 1.2) {
-    handle.rafId = window.requestAnimationFrame(callback);
-    return;
-  }
-
-  // Keep real breathing room (at least ~1.5ms–2ms) between frames so input, audio, and GC never choke
-  if (remainingMs >= 3.5) {
-    const delay = Math.max(1, Math.floor(remainingMs - 1.0));
-    handle.timerId = window.setTimeout(callback, delay);
-    return;
-  }
-
+  const maxRate =
+    targetFps === 120 || targetFps === 144 || targetFps === 240 || targetFps === 400
+      ? targetFps
+      : 412;
+  const dueMs = frameStartMs + 1000 / maxRate;
   const ch = ensureChannel();
-  if (ch && _avgWorkMs < minIntervalMs * 0.55) {
-    const token = _nextChannelToken++;
-    handle.channelToken = token;
-    _channelCallbacks.set(token, callback);
+
+  const waitAndDispatch = (needsFenceWait: boolean) => {
+    const now = performance.now();
+    const remainingMs = dueMs - now;
+
+    if (needsFenceWait) {
+      if (!isOldestFenceSignaled(renderer)) {
+        const ring = _rendererFences.get(renderer);
+        const stalls = ring ? ring.stallTicks : 1;
+        if (!ch || stalls >= 6) {
+          if (_smoothedFrameGapMs > 24 && stalls >= 12) {
+            handle.rafId = window.requestAnimationFrame(callback);
+          } else {
+            handle.timerId = window.setTimeout(callback, 1);
+          }
+          return;
+        }
+        enqueueChannel(ch, handle, () => waitAndDispatch(true));
+        return;
+      }
+    }
+
+    if (remainingMs >= 5.2) {
+      handle.timerId = window.setTimeout(() => {
+        handle.timerId = 0;
+        waitAndDispatch(false);
+      }, Math.max(1, Math.floor(remainingMs - 2.0)));
+      return;
+    }
+
+    if (remainingMs > 0.35 && ch) {
+      enqueueChannel(ch, handle, () => waitAndDispatch(false));
+      return;
+    }
+
+    if (remainingMs > 0.35 && !ch) {
+      handle.rafId = window.requestAnimationFrame(callback);
+      return;
+    }
+
+    callback();
+  };
+
+  const { ready, stallTicks } = isPipelineReadyAndPlaceFence(renderer);
+  const now = performance.now();
+  const remainingMs = dueMs - now;
+
+  if (!ready) {
+    if (!ch || stallTicks >= 6) {
+      if (_smoothedFrameGapMs > 24 && stallTicks >= 12) {
+        handle.rafId = window.requestAnimationFrame(callback);
+      } else {
+        handle.timerId = window.setTimeout(callback, 1);
+      }
+      return;
+    }
+    enqueueChannel(ch, handle, () => waitAndDispatch(true));
+    return;
+  }
+
+  if (!ch) {
+    if (remainingMs >= 2) {
+      handle.timerId = window.setTimeout(callback, Math.floor(remainingMs));
+    } else {
+      handle.rafId = window.requestAnimationFrame(callback);
+    }
+    return;
+  }
+
+  if (remainingMs >= 5.2) {
     handle.timerId = window.setTimeout(() => {
       handle.timerId = 0;
-      ch.port2.postMessage(token);
-    }, 1);
+      waitAndDispatch(false);
+    }, Math.max(1, Math.floor(remainingMs - 2.0)));
     return;
   }
 
-  handle.rafId = window.requestAnimationFrame(callback);
+  enqueueChannel(ch, handle, () => {
+    if (performance.now() < dueMs - 0.35) {
+      waitAndDispatch(false);
+    } else {
+      callback();
+    }
+  });
 }

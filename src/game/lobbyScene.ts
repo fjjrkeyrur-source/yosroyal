@@ -4,6 +4,7 @@ import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
 import { animateHeroRig, createHeroRig, HeroRig, StudioAnimMode } from './characterModel';
 import {
   createAsphaltTexture,
+  createContactShadowTexture,
   createPbrMaterialTextures,
   createRealisticSkyTexture,
   createRenderer,
@@ -49,6 +50,7 @@ export class LobbyStageController {
   private isSoftwareGl: boolean;
   private frameHandle = createFrameScheduleHandle();
   private disposed = false;
+  private paused = false;
   private startTime = performance.now();
   private lastFrameMs = performance.now();
   private avgFrameMs = 6;
@@ -56,6 +58,8 @@ export class LobbyStageController {
   private adaptiveCheckAccum = 0;
   private targetFps: TargetFpsOption = getGlobalTargetFps();
   private resolutionScale = 1;
+  private lobby8kMode = true;
+  private lastAppliedDpr = 0;
 
   private heroRig: HeroRig | null = null;
   private heroPivot = new THREE.Group();
@@ -112,14 +116,17 @@ export class LobbyStageController {
     this.container = container;
     this.currentState = initialState;
     this.isSoftwareGl = detectSoftwareWebGL();
-    this.renderer = createRenderer(container, this.isSoftwareGl, 1);
+    this.renderer = createRenderer(container, this.isSoftwareGl, 1, 2.5);
+    this.renderer.toneMappingExposure = 1.15;
+    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#0c1124');
-    this.scene.fog = new THREE.FogExp2('#151d38', 0.02);
+    this.scene.fog = new THREE.FogExp2('#151d38', 0.017);
 
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.035).texture;
+    (this.scene as THREE.Scene & { environmentIntensity?: number }).environmentIntensity = 1.22;
     pmrem.dispose();
 
     this.camera = new THREE.PerspectiveCamera(
@@ -131,60 +138,67 @@ export class LobbyStageController {
     this.camera.position.set(0, 1.78, 5.25);
     this.camera.lookAt(0, 1.12, 0);
 
-    // Season 2: Reality Reborn Cinematic Lighting (switchable in Locker/Shop Studio)
-    this.hemiLight = new THREE.HemisphereLight('#9bd8ff', '#1e1633', 1.05);
+    // Season 2: Reality Reborn Cinematic 3-Point + Soft Studio Lighting
+    this.hemiLight = new THREE.HemisphereLight('#a5dcff', '#1b142d', 1.1);
     this.scene.add(this.hemiLight);
 
-    this.sunKeyLight = new THREE.DirectionalLight('#e0f2fe', 2.35);
-    this.sunKeyLight.position.set(6.5, 6.2, 6.5);
+    this.sunKeyLight = new THREE.DirectionalLight('#f0f8ff', 2.45);
+    this.sunKeyLight.position.set(6.2, 6.6, 6.4);
     this.sunKeyLight.castShadow = !this.isSoftwareGl;
-    this.sunKeyLight.shadow.mapSize.set(1024, 1024);
+    const smLobbyRes = this.isSoftwareGl ? 512 : 2048;
+    this.sunKeyLight.shadow.mapSize.set(smLobbyRes, smLobbyRes);
     this.sunKeyLight.shadow.camera.near = 1;
-    this.sunKeyLight.shadow.camera.far = 28;
-    this.sunKeyLight.shadow.camera.left = -6;
-    this.sunKeyLight.shadow.camera.right = 6;
-    this.sunKeyLight.shadow.camera.top = 6;
-    this.sunKeyLight.shadow.camera.bottom = -6;
-    this.sunKeyLight.shadow.bias = -0.0004;
+    this.sunKeyLight.shadow.camera.far = 24;
+    this.sunKeyLight.shadow.camera.left = -5.5;
+    this.sunKeyLight.shadow.camera.right = 5.5;
+    this.sunKeyLight.shadow.camera.top = 5.5;
+    this.sunKeyLight.shadow.camera.bottom = -5.5;
+    this.sunKeyLight.shadow.bias = -0.0003;
+    this.sunKeyLight.shadow.normalBias = 0.014;
+    this.sunKeyLight.shadow.radius = 2.4;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
     this.scene.add(this.sunKeyLight);
 
-    this.coolFillLight = new THREE.DirectionalLight('#22d3ee', 1.15);
+    this.coolFillLight = new THREE.DirectionalLight('#38bdf8', 1.25);
     this.coolFillLight.position.set(-6, 5, 3);
     this.scene.add(this.coolFillLight);
 
-    this.rimLightA = new THREE.DirectionalLight('#a855f7', 1.55);
-    this.rimLightA.position.set(-4.5, 3.6, -5.5);
+    this.rimLightA = new THREE.DirectionalLight('#a855f7', 1.65);
+    this.rimLightA.position.set(-4.5, 3.8, -5.5);
     this.scene.add(this.rimLightA);
 
-    const amberRim = new THREE.DirectionalLight('#f59e0b', 0.95);
-    amberRim.position.set(5.5, 2.8, -4.5);
+    const amberRim = new THREE.DirectionalLight('#f59e0b', 1.05);
+    amberRim.position.set(5.5, 2.9, -4.5);
     this.scene.add(amberRim);
 
-    this.riftLight = new THREE.PointLight('#22d3ee', 4.2, 22, 1.4);
+    this.riftLight = new THREE.PointLight('#22d3ee', 4.4, 24, 1.4);
     this.riftLight.position.set(0, 3.6, -8.8);
     this.scene.add(this.riftLight);
 
-    // Season 2 Reality Collapse Sky Dome
+    // 8K High-Segment Sky Dome
+    const skyTex = createRealisticSkyTexture('reality_collapse');
+    skyTex.anisotropy = maxAniso;
     this.skyDomeMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(90, 28, 16),
-      new THREE.MeshBasicMaterial({ map: createRealisticSkyTexture('reality_collapse'), side: THREE.BackSide, fog: false }),
+      new THREE.SphereGeometry(90, 48, 32),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false }),
     );
     this.scene.add(this.skyDomeMesh);
 
-    // Wet Concrete / Asphalt Tarmac Floor
+    // 8K Brushed Carbon Tarmac Floor with Max Anisotropy & Specular Depth
     const asphalt = createAsphaltTexture(false);
-    asphalt.map.repeat.set(12, 12);
-    asphalt.bumpMap.repeat.set(12, 12);
+    asphalt.map.repeat.set(14, 14);
+    asphalt.bumpMap.repeat.set(14, 14);
+    asphalt.map.anisotropy = maxAniso;
+    asphalt.bumpMap.anisotropy = maxAniso;
     const floor = new THREE.Mesh(
-      new THREE.CircleGeometry(42, 48),
+      new THREE.CircleGeometry(46, 72),
       new THREE.MeshStandardMaterial({
         map: asphalt.map,
         bumpMap: asphalt.bumpMap,
-        bumpScale: 0.04,
-        roughness: 0.24,
-        metalness: 0.34,
+        bumpScale: 0.032,
+        roughness: 0.2,
+        metalness: 0.44,
       }),
     );
     floor.rotation.x = -Math.PI / 2;
@@ -192,23 +206,41 @@ export class LobbyStageController {
     floor.receiveShadow = true;
     this.scene.add(floor);
 
-    // Season 2 Glowing Energy Helipad Ring
+    // Season 2 Precision Helipad Halo Rings (Zero Z-fighting via polygonOffset)
     const helipadRing = new THREE.Mesh(
-      new THREE.RingGeometry(1.75, 1.88, 48),
+      new THREE.RingGeometry(1.78, 1.9, 72),
       new THREE.MeshStandardMaterial({
-        color: '#22d3ee',
+        color: '#38bdf8',
         emissive: new THREE.Color('#22d3ee'),
-        emissiveIntensity: 0.65,
-        roughness: 0.28,
-        metalness: 0.6,
+        emissiveIntensity: 0.85,
+        roughness: 0.2,
+        metalness: 0.82,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
       }),
     );
     helipadRing.rotation.x = -Math.PI / 2;
-    helipadRing.position.y = 0.005;
+    helipadRing.position.y = 0.004;
     this.scene.add(helipadRing);
 
-    // Central Steel Tactical Stand
-    this.addTacticalPad(0, 0, 1.0, '#22d3ee');
+    const outerTarmacGuide = new THREE.Mesh(
+      new THREE.RingGeometry(4.45, 4.5, 72),
+      new THREE.MeshBasicMaterial({
+        color: '#94a3b8',
+        transparent: true,
+        opacity: 0.22,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
+        polygonOffsetUnits: -1,
+      }),
+    );
+    outerTarmacGuide.rotation.x = -Math.PI / 2;
+    outerTarmacGuide.position.y = 0.003;
+    this.scene.add(outerTarmacGuide);
+
+    // Central Precision Steel Tactical Stand
+    this.addTacticalPad(0, 0, 1.04, '#22d3ee');
     this.heroPivot.position.set(0, 0.12, 0);
     this.scene.add(this.heroPivot);
 
@@ -222,7 +254,7 @@ export class LobbyStageController {
     const showFourth = (initialState.maxPartySlots ?? 3) >= 4 || initialState.partySkins.length >= 4;
     for (let idx = 0; idx < squadCoords.length; idx++) {
       const [sx, sz, ledCol] = squadCoords[idx];
-      const padGroup = this.addTacticalPad(sx, sz, 0.88, ledCol);
+      const padGroup = this.addTacticalPad(sx, sz, 0.9, ledCol);
       if (idx >= 3) padGroup.visible = showFourth;
       this.partyPads.push(padGroup);
       const pv = new THREE.Group();
@@ -232,7 +264,7 @@ export class LobbyStageController {
       this.scene.add(pv);
     }
 
-    // Forward Operating Base Backdrop Props (Hangar Trusses, Concrete Blast Walls, Military Crates, Radar & Tactical SUV)
+    // Forward Operating Base & Showcase Backdrops
     this.buildFobBackdrop();
     this.buildTimePalaceBackdrop();
     this.buildCyberCityBackdrop();
@@ -240,8 +272,22 @@ export class LobbyStageController {
     this.buildBanZeroBackdrop();
     this.buildHipHopBackdrop();
 
-    // Floating atmospheric golden-hour dust motes
-    const dustCount = 140;
+    // Silky Radial Bokeh Dust Motes (Soft glowing sprite, zero square pixels)
+    const bokehCanvas = document.createElement('canvas');
+    bokehCanvas.width = 64;
+    bokehCanvas.height = 64;
+    const bctx = bokehCanvas.getContext('2d');
+    if (bctx) {
+      const grad = bctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+      grad.addColorStop(0, 'rgba(255,255,255,1)');
+      grad.addColorStop(0.35, 'rgba(210,245,255,0.65)');
+      grad.addColorStop(1, 'rgba(210,245,255,0)');
+      bctx.fillStyle = grad;
+      bctx.fillRect(0, 0, 64, 64);
+    }
+    const bokehTex = new THREE.CanvasTexture(bokehCanvas);
+    bokehTex.colorSpace = THREE.SRGBColorSpace;
+    const dustCount = 130;
     const dustPos = new Float32Array(dustCount * 3);
     for (let i = 0; i < dustCount; i++) {
       dustPos[i * 3] = (Math.random() - 0.5) * 20;
@@ -252,7 +298,15 @@ export class LobbyStageController {
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
     this.dustPoints = new THREE.Points(
       dustGeo,
-      new THREE.PointsMaterial({ color: '#67e8f9', size: 0.055, transparent: true, opacity: 0.6 }),
+      new THREE.PointsMaterial({
+        map: bokehTex,
+        color: '#93e5ff',
+        size: 0.085,
+        transparent: true,
+        opacity: 0.72,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
     );
     this.scene.add(this.dustPoints);
 
@@ -284,43 +338,144 @@ export class LobbyStageController {
     window.addEventListener('pointermove', this.onPointerMoveBound);
     window.addEventListener('pointerup', this.onPointerUpBound);
 
+    this.freezeStaticBackdrop();
     if (!this.isSoftwareGl) {
       this.renderer.compile(this.scene, this.camera);
     }
     this.tick();
   }
 
+  private freezeStaticBackdrop() {
+    const dynamicRoots = new Set<THREE.Object3D>([
+      this.heroPivot,
+      ...this.partyPivots,
+      this.dustPoints,
+      this.camera,
+    ]);
+    if (this.radarDish) dynamicRoots.add(this.radarDish);
+    if (this.riftGroup) {
+      dynamicRoots.add(this.riftGroup);
+      for (const c of this.riftGroup.children) dynamicRoots.add(c);
+    }
+    const animatedLists: THREE.Object3D[][] = [
+      this.palaceRings,
+      this.palaceObelisks,
+      this.cyberCityRings,
+      this.cyberCityCubes,
+      this.warzoneRings,
+      this.warzoneEmbers,
+      this.banzeroRings,
+      this.banzeroCubes,
+      this.hiphopRings,
+      this.hiphopWoofers,
+      this.hiphopEqBars,
+    ];
+    for (const list of animatedLists) {
+      for (const obj of list) {
+        let cur: THREE.Object3D | null = obj;
+        while (cur && cur !== this.scene) {
+          dynamicRoots.add(cur);
+          cur = cur.parent;
+        }
+      }
+    }
+    this.scene.updateMatrixWorld(true);
+    this.scene.traverse((obj) => {
+      if (obj === this.scene || dynamicRoots.has(obj)) return;
+      if ((obj as THREE.Light).isLight) return;
+      if ((obj as THREE.Mesh).isMesh || obj.children.length === 0) {
+        obj.updateMatrix();
+        obj.matrixAutoUpdate = false;
+      }
+    });
+  }
+
   private addTacticalPad(x: number, z: number, radius: number, ledColor: string): THREE.Group {
     const padGroup = new THREE.Group();
     const steelPbr = createPbrMaterialTextures('metal');
+
+    // Outer chamfered titanium base collar
+    const baseCollar = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 1.06, radius * 1.15, 0.06, 48),
+      new THREE.MeshStandardMaterial({
+        color: '#1e2430',
+        roughness: 0.32,
+        metalness: 0.88,
+      }),
+    );
+    baseCollar.position.set(x, 0.03, z);
+    baseCollar.receiveShadow = true;
+    padGroup.add(baseCollar);
+
+    // Main brushed steel deck
     const pad = new THREE.Mesh(
-      new THREE.CylinderGeometry(radius, radius * 1.08, 0.12, 24),
+      new THREE.CylinderGeometry(radius, radius * 1.05, 0.12, 48),
       new THREE.MeshStandardMaterial({
         map: steelPbr.map,
         bumpMap: steelPbr.bumpMap,
-        bumpScale: 0.03,
-        color: '#4b5563',
-        roughness: 0.42,
-        metalness: 0.72,
+        bumpScale: 0.025,
+        color: '#525d6d',
+        roughness: 0.36,
+        metalness: 0.78,
       }),
     );
     pad.position.set(x, 0.06, z);
     pad.receiveShadow = true;
     padGroup.add(pad);
 
+    // Crisp recessed inner dark metallic plate
+    const innerDeck = new THREE.Mesh(
+      new THREE.CylinderGeometry(radius * 0.78, radius * 0.8, 0.012, 48),
+      new THREE.MeshStandardMaterial({
+        color: '#111622',
+        roughness: 0.18,
+        metalness: 0.9,
+      }),
+    );
+    innerDeck.position.set(x, 0.121, z);
+    innerDeck.receiveShadow = true;
+    padGroup.add(innerDeck);
+
+    // Luminous precision optical bevel trim ring
     const trim = new THREE.Mesh(
-      new THREE.TorusGeometry(radius + 0.015, 0.022, 8, 36),
+      new THREE.TorusGeometry(radius + 0.012, 0.022, 12, 56),
       new THREE.MeshStandardMaterial({
         color: ledColor,
         emissive: new THREE.Color(ledColor),
-        emissiveIntensity: 0.35,
-        roughness: 0.3,
-        metalness: 0.8,
+        emissiveIntensity: 0.55,
+        roughness: 0.22,
+        metalness: 0.85,
       }),
     );
     trim.rotation.x = Math.PI / 2;
-    trim.position.set(x, 0.125, z);
+    trim.position.set(x, 0.124, z);
     padGroup.add(trim);
+
+    // 8 radial steel clamp cleats around pedestal perimeter
+    const cleatMat = new THREE.MeshStandardMaterial({ color: '#94a3b8', roughness: 0.24, metalness: 0.92 });
+    const cleatGeo = new THREE.BoxGeometry(0.11, 0.04, 0.16);
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2;
+      const cleat = new THREE.Mesh(cleatGeo, cleatMat);
+      cleat.position.set(x + Math.sin(ang) * (radius * 1.03), 0.095, z + Math.cos(ang) * (radius * 1.03));
+      cleat.rotation.y = ang;
+      padGroup.add(cleat);
+    }
+
+    // Soft cached contact shadow directly under character boots so they ground naturally
+    const contactPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(radius * 1.25, radius * 1.25),
+      new THREE.MeshBasicMaterial({
+        map: createContactShadowTexture(),
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+      }),
+    );
+    contactPlane.rotation.x = -Math.PI / 2;
+    contactPlane.position.set(x, 0.129, z);
+    padGroup.add(contactPlane);
+
     this.scene.add(padGroup);
     return padGroup;
   }
@@ -602,13 +757,16 @@ export class LobbyStageController {
     }
 
     // Two Giant Angled Holographic Billboard Screens flanking hero
+    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
     const makeHoloBillboardTex = (label: string, accent: string, sub: string) => {
       const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 320;
+      c.width = 1024;
+      c.height = 640;
       const ctx = c.getContext('2d');
       if (ctx) {
-        ctx.fillStyle = 'rgba(8, 5, 22, 0.88)';
+        ctx.save();
+        ctx.scale(2, 2);
+        ctx.fillStyle = 'rgba(8, 5, 22, 0.90)';
         ctx.fillRect(0, 0, 512, 320);
         ctx.strokeStyle = accent;
         ctx.lineWidth = 8;
@@ -632,8 +790,11 @@ export class LobbyStageController {
         ctx.font = '18px monospace';
         ctx.fillText('01001110 01010101 01001100 01001100', 256, 240);
         ctx.fillText('OVERRIDE :: 99.99% // ROOT ACCESS', 256, 272);
+        ctx.restore();
       }
       const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
       tex.needsUpdate = true;
       return tex;
     };
@@ -798,12 +959,15 @@ export class LobbyStageController {
     }
 
     // Two Giant Angled Crimson Tactical Hologram Displays
+    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
     const makeWarBillboardTex = (title: string, sub: string) => {
       const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 300;
+      c.width = 1024;
+      c.height = 600;
       const ctx = c.getContext('2d');
       if (ctx) {
+        ctx.save();
+        ctx.scale(2, 2);
         ctx.fillStyle = 'rgba(20, 4, 8, 0.9)';
         ctx.fillRect(0, 0, 512, 300);
         ctx.strokeStyle = '#dc2626';
@@ -822,9 +986,11 @@ export class LobbyStageController {
         ctx.fillStyle = 'rgba(239,68,68,0.8)';
         ctx.font = '18px monospace';
         ctx.fillText('WAR PROTOCOL // ALERT LEVEL OMEGA', 256, 238);
+        ctx.restore();
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
       return tex;
     };
 
@@ -938,12 +1104,15 @@ export class LobbyStageController {
     }
 
     // Dual Holographic Red & Purple Digital Displays ("BAN ZERO" / "UNBANNED")
+    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
     const makeBanZeroScreenTex = (headline: string, subtitle: string, accent: string, secondary: string) => {
       const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 320;
+      c.width = 1024;
+      c.height = 640;
       const ctx = c.getContext('2d');
       if (ctx) {
+        ctx.save();
+        ctx.scale(2, 2);
         ctx.fillStyle = 'rgba(7, 4, 14, 0.92)';
         ctx.fillRect(0, 0, 512, 320);
         ctx.strokeStyle = accent;
@@ -971,9 +1140,11 @@ export class LobbyStageController {
         ctx.font = '18px monospace';
         ctx.fillText('BAN // UNBANNED // ZERO TRACE', 256, 232);
         ctx.fillText('SUPREME MYTHIC PROTOCOL :: ACTIVE', 256, 266);
+        ctx.restore();
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
       return tex;
     };
 
@@ -1180,12 +1351,15 @@ export class LobbyStageController {
     });
 
     // Dual Gold & Violet Futuristic Billboards
+    const maxAniso = Math.min(16, this.renderer.capabilities.getMaxAnisotropy?.() || 8);
     const makeHipHopBoardTex = (headline: string, subtitle: string, primary: string, secondary: string) => {
       const c = document.createElement('canvas');
-      c.width = 512;
-      c.height = 288;
+      c.width = 1024;
+      c.height = 576;
       const ctx = c.getContext('2d');
       if (ctx) {
+        ctx.save();
+        ctx.scale(2, 2);
         ctx.fillStyle = 'rgba(10, 7, 18, 0.94)';
         ctx.fillRect(0, 0, 512, 288);
         ctx.strokeStyle = primary;
@@ -1204,9 +1378,11 @@ export class LobbyStageController {
         ctx.fillStyle = secondary;
         ctx.font = 'bold 18px monospace';
         ctx.fillText('ULTRA MYTHIC // SECRET LIMITED EDITION', 256, 224);
+        ctx.restore();
       }
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
       return tex;
     };
 
@@ -1451,7 +1627,7 @@ export class LobbyStageController {
       }
       const skinId = slotVisible ? partySkins[i] : undefined;
       if (skinId) {
-        const rig = createHeroRig({ skinId, showShadow: true });
+        const rig = createHeroRig({ skinId, showShadow: true, isPartyMember: true });
         rig.group.scale.setScalar(0.9);
         rig.group.rotation.y = i === 0 || i === 3 ? 0.32 : -0.32;
         this.partyRigs[i] = rig;
@@ -1481,9 +1657,9 @@ export class LobbyStageController {
         ? 'hiphop'
         : id === 'skin_ban_zero'
           ? 'banzero'
-          : id === 'skin_bloodbyte_x'
+          : id === 'skin_bloodbyte_x' || id === 'skin_crimson_eclipse'
             ? 'warzone'
-            : id === 'skin_null_x' || id === 'skin_phantom_elite' || id === 'skin_phantom_hood'
+            : id === 'skin_null_x' || id === 'skin_phantom_elite' || id === 'skin_phantom_hood' || id === 'skin_cosmic_bunny_zero'
               ? 'cybercity'
               : id === 'skin_chronovex'
                 ? 'palace'
@@ -1508,9 +1684,9 @@ export class LobbyStageController {
           ? 'hiphop'
           : next.skinId === 'skin_ban_zero' && (next.lightingPreset ?? 'rift') === 'rift'
             ? 'banzero'
-            : next.skinId === 'skin_bloodbyte_x' && (next.lightingPreset ?? 'rift') === 'rift'
+            : (next.skinId === 'skin_bloodbyte_x' || next.skinId === 'skin_crimson_eclipse') && (next.lightingPreset ?? 'rift') === 'rift'
               ? 'warzone'
-              : (next.skinId === 'skin_null_x' || next.skinId === 'skin_phantom_elite' || next.skinId === 'skin_phantom_hood') && (next.lightingPreset ?? 'rift') === 'rift'
+              : (next.skinId === 'skin_null_x' || next.skinId === 'skin_phantom_elite' || next.skinId === 'skin_phantom_hood' || next.skinId === 'skin_cosmic_bunny_zero') && (next.lightingPreset ?? 'rift') === 'rift'
                 ? 'cybercity'
                 : next.skinId === 'skin_chronovex' && (next.lightingPreset ?? 'rift') === 'rift'
                   ? 'palace'
@@ -1528,11 +1704,37 @@ export class LobbyStageController {
     this.zoomOffset = 0;
   }
 
-  public setPerformanceOptions(targetFps: TargetFpsOption, resolutionScale: number) {
+  private computeTargetDpr(): number {
+    if (this.isSoftwareGl) return 1;
+    const nativeDpr = window.devicePixelRatio || 1;
+    const baseDpr = this.lobby8kMode ? Math.max(nativeDpr, 2.0) : Math.max(nativeDpr, 1.15);
+    const maxCap = this.lobby8kMode ? 2.5 : 1.5;
+    const raw = Math.min(maxCap, Math.max(0.85, baseDpr * this.resolutionScale * this.adaptiveResMult));
+    // Guard against exceeding hardware max renderbuffer size (~7680px)
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    const maxDim = Math.max(w, h);
+    const hwSafeCap = Math.max(1, 7680 / maxDim);
+    return Math.min(raw, hwSafeCap);
+  }
+
+  public setPerformanceOptions(targetFps: TargetFpsOption, resolutionScale: number, lobby8kMode = true) {
     this.targetFps = targetFps;
     this.resolutionScale = resolutionScale;
-    const maxDpr = this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25);
-    this.renderer.setPixelRatio(Math.max(0.65, maxDpr * this.resolutionScale * this.adaptiveResMult));
+    this.lobby8kMode = lobby8kMode;
+    this.adaptiveResMult = 1;
+    const nextDpr = this.computeTargetDpr();
+    if (Math.abs(nextDpr - this.lastAppliedDpr) > 0.005) {
+      this.lastAppliedDpr = nextDpr;
+      this.renderer.setPixelRatio(nextDpr);
+    }
+    const desiredShadow = this.isSoftwareGl ? 512 : lobby8kMode ? 2048 : 1024;
+    if (this.sunKeyLight.shadow.mapSize.x !== desiredShadow) {
+      this.sunKeyLight.shadow.mapSize.set(desiredShadow, desiredShadow);
+      this.sunKeyLight.shadow.map?.dispose();
+      this.sunKeyLight.shadow.map = null;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
   public exportHeroGLB(filename?: string) {
@@ -1564,11 +1766,27 @@ export class LobbyStageController {
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    const nextDpr = this.computeTargetDpr();
+    if (Math.abs(nextDpr - this.lastAppliedDpr) > 0.005) {
+      this.lastAppliedDpr = nextDpr;
+      this.renderer.setPixelRatio(nextDpr);
+    }
     this.renderer.setSize(w, h);
   }
 
+  public setPaused(paused: boolean) {
+    if (this.disposed || this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      cancelScheduledFrame(this.frameHandle);
+    } else {
+      this.lastFrameMs = performance.now();
+      this.tick();
+    }
+  }
+
   private tick() {
-    if (this.disposed) return;
+    if (this.disposed || this.paused) return;
     const frameStartMs = performance.now();
     const t = (frameStartMs - this.startTime) * 0.001;
     const rawDt = (frameStartMs - this.lastFrameMs) * 0.001;
@@ -1577,23 +1795,25 @@ export class LobbyStageController {
 
     const effectiveTargetFps = this.targetFps ?? getGlobalTargetFps();
     const highFpsMode = effectiveTargetFps === 0 || effectiveTargetFps >= 120;
-    const frameMs = Math.min(80, Math.max(1.5, rawDt * 1000));
-    this.avgFrameMs = this.avgFrameMs * 0.92 + frameMs * 0.08;
+    const frameMs = Math.min(80, Math.max(0.5, rawDt * 1000));
+    this.avgFrameMs = this.avgFrameMs * 0.9 + frameMs * 0.1;
     this.adaptiveCheckAccum += dt;
-    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 2.5) {
+    // Protect 8K lobby sharpness: only trim resolution slightly if genuinely dropping below ~30 FPS (>34ms)
+    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 0.75) {
       this.adaptiveCheckAccum = 0;
-      const dropMs = highFpsMode ? 12.5 : 20;
-      const boostMs = highFpsMode ? 6.0 : 13.5;
       let nextMult = this.adaptiveResMult;
-      if (this.avgFrameMs > dropMs && this.adaptiveResMult > 0.72) {
-        nextMult = Math.max(0.72, this.adaptiveResMult - 0.08);
-      } else if (this.avgFrameMs < boostMs && this.adaptiveResMult < 1.0) {
-        nextMult = Math.min(1.0, this.adaptiveResMult + 0.07);
+      if (this.avgFrameMs > 34 && this.adaptiveResMult > 0.85) {
+        nextMult = Math.max(0.85, this.adaptiveResMult - 0.05);
+      } else if (this.avgFrameMs < 18 && this.adaptiveResMult < 1.0) {
+        nextMult = Math.min(1.0, this.adaptiveResMult + 0.05);
       }
       if (Math.abs(nextMult - this.adaptiveResMult) > 0.01) {
         this.adaptiveResMult = nextMult;
-        const maxDpr = Math.min(window.devicePixelRatio || 1, 1.25);
-        this.renderer.setPixelRatio(Math.max(0.65, maxDpr * this.resolutionScale * this.adaptiveResMult));
+        const nextDpr = this.computeTargetDpr();
+        if (Math.abs(nextDpr - this.lastAppliedDpr) > 0.005) {
+          this.lastAppliedDpr = nextDpr;
+          this.renderer.setPixelRatio(nextDpr);
+        }
       }
     }
 
@@ -1750,7 +1970,7 @@ export class LobbyStageController {
 
     this.frameCounter++;
     this.shadowUpdateAccum += dt;
-    const shadowIntervalSec = highFpsMode ? 0.14 : 0.08;
+    const shadowIntervalSec = highFpsMode ? 0.28 : 0.08;
     if (this.sunKeyLight.castShadow && this.shadowUpdateAccum >= shadowIntervalSec) {
       this.shadowUpdateAccum = 0;
       this.renderer.shadowMap.needsUpdate = true;

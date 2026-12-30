@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { Bell, X } from 'lucide-react';
 import { adminApi, antiCheatApi, type PlayerBanStatusPayload, type PublicGameConfig } from './admin/adminApi';
@@ -15,6 +15,15 @@ import { LobbyOverlay } from './components/LobbyOverlay';
 import { LobbyTopBar } from './components/LobbyTopBar';
 import { MatchHud } from './components/MatchHud';
 import { SquadChatPanel } from './components/SquadChatPanel';
+import { SocialSquadsModal } from './components/SocialSquadsModal';
+import { AccountShopModal, type PermanentLoginPayload } from './components/AccountShopModal';
+import {
+  ACCOUNT_SHOP_MAP,
+  OG_TRIAL_ALL_COSMETIC_IDS,
+  type AccountShopTierDef,
+  type AccountTierId,
+} from './game/accountShopData';
+import { SOCIAL_SQUADS, pickNextRichSkin, type SocialSquadDef } from './game/socialSquadsData';
 import { squadVoice } from './game/squadVoice';
 import { PrimeAndGemsScreen } from './components/PrimeAndGemsScreen';
 import { GiftCenterScreen } from './components/GiftCenterScreen';
@@ -25,6 +34,8 @@ import { ForbiddenCollectionScreen } from './components/ForbiddenCollectionScree
 import { ItachiCollectionScreen } from './components/ItachiCollectionScreen';
 import { NarutoCollectionScreen } from './components/NarutoCollectionScreen';
 import { HipHopCollectionScreen } from './components/HipHopCollectionScreen';
+import { CosmicBunnyEventScreen } from './components/CosmicBunnyEventScreen';
+import { CrimsonEclipseEventScreen } from './components/CrimsonEclipseEventScreen';
 import { Vault50Screen } from './components/Vault50Screen';
 import { LuckRoyaleScreen } from './components/LuckRoyaleScreen';
 import { MagicCubeMainScreen } from './components/MagicCubeMainScreen';
@@ -80,6 +91,7 @@ import {
   ensureOwnerAccountCosmetics,
   ensureOwnerEliteParty,
   loadSave,
+  mergeCoreFriends,
   OWNER_ACCOUNT_EMAIL,
   OWNER_ELITE_PARTY,
   persistSave,
@@ -116,6 +128,69 @@ export default function App() {
   const hudRef = useRef<HudSnapshot | null>(null);
   hudRef.current = hud;
   const [squadChatOpen, setSquadChatOpen] = useState(false);
+  const [socialSquadsOpen, setSocialSquadsOpen] = useState(false);
+  const [activeSocialSquadId, setActiveSocialSquadId] = useState<string | null>(null);
+  const [autoFlexRich, setAutoFlexRich] = useState(true);
+  const [socialKarmaBonus, setSocialKarmaBonus] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem('yos_social_karma_bonus') || '0');
+      return Number.isFinite(raw) ? Math.min(18, Math.max(0, Math.floor(raw))) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const originalPartyBackupRef = useRef<PlayerSave['partyMembers'] | null>(null);
+  const [accountShopOpen, setAccountShopOpen] = useState(false);
+  const [ownedAccountTiers, setOwnedAccountTiers] = useState<AccountTierId[]>(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem('yos_owned_account_tiers') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+  const [activeAccountTier, setActiveAccountTier] = useState<AccountTierId | null>(null);
+  const activeAccountTierRef = useRef<AccountTierId | null>(null);
+  activeAccountTierRef.current = activeAccountTier;
+  const [activePermanentAccount, setActivePermanentAccount] = useState<{
+    email: string;
+    tierId: AccountTierId;
+    syncToken: string;
+    trialGems: number;
+  } | null>(null);
+  const [trialGemsBalance, setTrialGemsBalance] = useState<number>(0);
+  const trialGemsBalanceRef = useRef<number>(0);
+  trialGemsBalanceRef.current = trialGemsBalance;
+  const originalAccountBackupRef = useRef<{
+    displayName: string;
+    level: number;
+    rankPoints: number;
+    yosCoins: number;
+    hasPremiumPass: boolean;
+    hasSeason3PremiumPass: boolean;
+    ownedCosmetics: string[];
+    skinId: string;
+    equipped?: PlayerSave['equipped'];
+    partyMembers?: PlayerSave['partyMembers'];
+    ownerSquadCustomized?: boolean;
+    presets?: PlayerSave['presets'];
+  } | null>((() => {
+    try {
+      const rawV3 = localStorage.getItem('yos_original_account_backup_v3');
+      if (rawV3) {
+        const parsed = JSON.parse(rawV3);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+      const rawV2 = localStorage.getItem('yos_original_account_backup_v2');
+      if (rawV2) {
+        const parsed = JSON.parse(rawV2);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  })());
   const [matchChatOpen, setMatchChatOpen] = useState(false);
   const [squadChatSending, setSquadChatSending] = useState(false);
   const [squadChatError, setSquadChatError] = useState<string | null>(null);
@@ -165,9 +240,12 @@ export default function App() {
       .then((snap) => {
         if (!alive) return;
         setPrimeSnapshot(snap);
+        if (activeAccountTierRef.current) return;
         if (snap.unlockedCosmetics.length > 0) {
           let receivedYoskiro = false;
           let receivedCrimsonFang = false;
+          let receivedCosmicBunny = false;
+          let receivedCrimsonEclipse = false;
           setSave((prev) => {
             const missing = snap.unlockedCosmetics.filter((id) => !prev.ownedCosmetics.includes(id));
             if (missing.length === 0) return prev;
@@ -177,7 +255,35 @@ export default function App() {
             if (missing.includes('skin_crimson_fang')) {
               receivedCrimsonFang = true;
             }
+            if (missing.includes('skin_cosmic_bunny_zero')) {
+              receivedCosmicBunny = true;
+            }
+            if (missing.includes('skin_crimson_eclipse')) {
+              receivedCrimsonEclipse = true;
+            }
             const newNotifs = [...prev.notifications];
+            if (receivedCrimsonEclipse) {
+              newNotifs.unshift({
+                id: `notif_crimson_eclipse_${Date.now()}`,
+                text: {
+                  ar: 'تمت إضافة سكن الكسوف القرمزي الخارق (NO.00001) إلى حسابك!',
+                  en: 'CRIMSON ECLIPSE ZERO (NO.00001) has been added to your account!',
+                },
+                read: false,
+                at: new Date().toISOString(),
+              });
+            }
+            if (receivedCosmicBunny) {
+              newNotifs.unshift({
+                id: `notif_cosmic_bunny_${Date.now()}`,
+                text: {
+                  ar: 'تمت إضافة سكن أرنب الكوزموس الخارق (NO.00001) إلى حسابك!',
+                  en: 'COSMIC BUNNY ZERO (NO.00001) has been added to your account!',
+                },
+                read: false,
+                at: new Date().toISOString(),
+              });
+            }
             if (receivedCrimsonFang) {
               newNotifs.unshift({
                 id: `notif_crimson_fang_${Date.now()}`,
@@ -208,7 +314,21 @@ export default function App() {
           });
           window.setTimeout(() => {
             if (!alive) return;
-            if (receivedCrimsonFang) {
+            if (receivedCrimsonEclipse) {
+              setToast(
+                saveRef.current.settings.language === 'ar'
+                  ? 'تمت إضافة الكسوف القرمزي الخارق (NO.00001) إلى حسابك!'
+                  : 'CRIMSON ECLIPSE ZERO (NO.00001) added to your account!',
+              );
+              window.setTimeout(() => setToast(null), 3800);
+            } else if (receivedCosmicBunny) {
+              setToast(
+                saveRef.current.settings.language === 'ar'
+                  ? 'تمت إضافة أرنب الكوزموس الخارق (NO.00001) إلى حسابك!'
+                  : 'COSMIC BUNNY ZERO (NO.00001) added to your account!',
+              );
+              window.setTimeout(() => setToast(null), 3800);
+            } else if (receivedCrimsonFang) {
               setToast(
                 saveRef.current.settings.language === 'ar'
                   ? 'تم فتح سكن CRIMSON FANG — الناب القرمزي في خزانتك!'
@@ -241,6 +361,7 @@ export default function App() {
         }
         return next;
       });
+      if (activeAccountTierRef.current) return;
       const toUnlock = Array.from(new Set([...(next.unlockedCosmetics || []), ...(unlockedCosmeticIds || [])]));
       if (toUnlock.length > 0 || (xpEarned && xpEarned > 0)) {
         setSave((prev) => {
@@ -260,7 +381,7 @@ export default function App() {
   );
 
   const handleUnlockCosmeticIds = useCallback((ids: string[]) => {
-    if (!ids.length) return;
+    if (!ids.length || activeAccountTierRef.current) return;
     setSave((prev) => {
       const missing = ids.filter((id) => !prev.ownedCosmetics.includes(id));
       if (missing.length === 0) return prev;
@@ -384,6 +505,276 @@ export default function App() {
   );
   const isOwnerAccount = Boolean(
     (cloudUser?.email ?? save.cloudLinkedEmail ?? '').trim().toLowerCase() === OWNER_ACCOUNT_EMAIL,
+  );
+  const effectiveIsOwner = isOwnerAccount && !activeAccountTier;
+
+  // Mask server-unlocked skins, membership & wallet balance for all screens while inside a Trial Account
+  // (keep real `primeSnapshot` strictly for `AccountShopModal` purchases).
+  const effectivePrimeSnapshot = useMemo<PlayerEconomySnapshot | null>(() => {
+    if (!activeAccountTier) return primeSnapshot;
+    const tierDef = ACCOUNT_SHOP_MAP[activeAccountTier];
+    if (!primeSnapshot) return null;
+    return {
+      ...primeSnapshot,
+      wallet: {
+        ...primeSnapshot.wallet,
+        balance: Math.max(0, Number.isFinite(trialGemsBalance) ? trialGemsBalance : tierDef.trialGems),
+        infinite: false,
+      },
+      unlockedCosmetics: [],
+      membership: null,
+    };
+  }, [activeAccountTier, trialGemsBalance, primeSnapshot]);
+
+  const buildTrialStarterCosmetics = useCallback((tier: AccountShopTierDef) => {
+    const base = tier.includeAllCosmetics ? OG_TRIAL_ALL_COSMETIC_IDS : tier.skinIds;
+    return Array.from(
+      new Set([
+        ...base,
+        'pants_default',
+        'pick_photon',
+        'glider_comet',
+        'back_wings_mini',
+        'emote_victory_wave',
+        'wrap_neon_violet',
+      ]),
+    );
+  }, []);
+
+  const captureOriginalAccountBackup = useCallback(() => {
+    if (originalAccountBackupRef.current) return;
+    const cur = saveRef.current;
+    const backup = {
+      displayName: cur.displayName,
+      level: cur.level,
+      rankPoints: cur.rankPoints,
+      yosCoins: cur.yosCoins,
+      hasPremiumPass: cur.hasPremiumPass,
+      hasSeason3PremiumPass: cur.hasSeason3PremiumPass,
+      ownedCosmetics: [...cur.ownedCosmetics],
+      skinId: cur.equipped.skinId,
+      equipped: {
+        ...cur.equipped,
+        ...(cur.equipped.custom ? { custom: { ...cur.equipped.custom } } : {}),
+      },
+      partyMembers: cur.partyMembers.map((m) => ({ ...m })),
+      ownerSquadCustomized: Boolean(cur.ownerSquadCustomized),
+      presets: cur.presets.map((p) => ({
+        ...p,
+        ...(p.custom ? { custom: { ...p.custom } } : {}),
+      })),
+    };
+    originalAccountBackupRef.current = backup;
+    try {
+      localStorage.setItem('yos_original_account_backup_v3', JSON.stringify(backup));
+      localStorage.removeItem('yos_original_account_backup_v2');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const enterTrialAccount = useCallback(
+    (tier: AccountShopTierDef) => {
+      captureOriginalAccountBackup();
+      activeAccountTierRef.current = tier.id;
+      setActivePermanentAccount(null);
+      setActiveAccountTier(tier.id);
+      setTrialGemsBalance(tier.trialGems);
+      setShopPreviewSkin(null);
+      setActiveSocialSquadId(null);
+      try {
+        localStorage.setItem('yos_active_account_tier', tier.id);
+      } catch {
+        // ignore
+      }
+      const trialName = lang === 'ar' ? tier.displayNameTagAr : tier.displayNameTagEn;
+      const trialCosmetics = buildTrialStarterCosmetics(tier);
+      setSave((prev) => ({
+        ...prev,
+        displayName: trialName,
+        level: tier.level,
+        rankPoints: tier.rankPoints,
+        yosCoins: tier.bonusCoins,
+        hasPremiumPass: tier.hasPremiumPass,
+        hasSeason3PremiumPass: tier.hasSeason3PremiumPass,
+        ownerSquadCustomized: false,
+        ownedCosmetics: trialCosmetics,
+        presets: [],
+        equipped: {
+          skinId: tier.primarySkinId,
+          pantsId: 'pants_default',
+          pickaxeId: 'pick_photon',
+          gliderId: 'glider_comet',
+          backblingId: 'back_wings_mini',
+          emoteId: 'emote_victory_wave',
+          wrapId: 'wrap_neon_violet',
+          classId: 'assault',
+        },
+        partyMembers: [
+          {
+            id: 'self',
+            name: trialName,
+            skinId: tier.primarySkinId,
+            isLeader: true,
+            isBot: false,
+            ready: true,
+          },
+        ],
+      }));
+    },
+    [buildTrialStarterCosmetics, captureOriginalAccountBackup, lang],
+  );
+
+  const enterPermanentAccount = useCallback(
+    (payload: PermanentLoginPayload) => {
+      captureOriginalAccountBackup();
+      const tierDef = ACCOUNT_SHOP_MAP[payload.tierId] ?? ACCOUNT_SHOP_MAP.poor;
+      activeAccountTierRef.current = payload.tierId;
+      setActiveAccountTier(payload.tierId);
+      setTrialGemsBalance(payload.account.trialGems);
+      setActivePermanentAccount({
+        email: payload.accountEmail,
+        tierId: payload.tierId,
+        syncToken: payload.syncToken,
+        trialGems: payload.account.trialGems,
+      });
+      setShopPreviewSkin(null);
+      setActiveSocialSquadId(null);
+      try {
+        localStorage.setItem('yos_active_account_tier', payload.tierId);
+      } catch {
+        // ignore
+      }
+      const acc = payload.account;
+      const safeEquipped: PlayerSave['equipped'] = {
+        skinId: acc.equipped?.skinId || tierDef.primarySkinId,
+        pantsId: acc.equipped?.pantsId || 'pants_default',
+        pickaxeId: acc.equipped?.pickaxeId || 'pick_photon',
+        gliderId: acc.equipped?.gliderId || 'glider_comet',
+        backblingId: acc.equipped?.backblingId || 'back_wings_mini',
+        emoteId: acc.equipped?.emoteId || 'emote_victory_wave',
+        wrapId: acc.equipped?.wrapId || 'wrap_neon_violet',
+        classId: acc.equipped?.classId || 'assault',
+        ...(acc.equipped?.custom ? { custom: { ...acc.equipped.custom } } : {}),
+      };
+      const safeParty: PlayerSave['partyMembers'] =
+        Array.isArray(acc.partyMembers) && acc.partyMembers.length > 0
+          ? acc.partyMembers.map((m) => ({ ...m }))
+          : [
+              {
+                id: 'self',
+                name: acc.displayName,
+                skinId: safeEquipped.skinId,
+                isLeader: true,
+                isBot: false,
+                ready: true,
+              },
+            ];
+      setSave((prev) => ({
+        ...prev,
+        displayName: acc.displayName,
+        level: acc.level,
+        rankPoints: acc.rankPoints,
+        yosCoins: acc.yosCoins,
+        hasPremiumPass: acc.hasPremiumPass,
+        hasSeason3PremiumPass: acc.hasSeason3PremiumPass,
+        ownerSquadCustomized: false,
+        ownedCosmetics: acc.ownedCosmetics.length > 0 ? [...acc.ownedCosmetics] : [...tierDef.skinIds],
+        presets: [],
+        equipped: safeEquipped,
+        partyMembers: safeParty,
+      }));
+    },
+    [captureOriginalAccountBackup],
+  );
+
+  // Sync progress back to server forever whenever inside a claimed permanent email account
+  useEffect(() => {
+    if (!activePermanentAccount) return;
+    const timer = window.setTimeout(() => {
+      const cur = saveRef.current;
+      void fetch('/api/account-shop/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accountEmail: activePermanentAccount.email,
+          syncToken: activePermanentAccount.syncToken,
+          account: {
+            displayName: cur.displayName,
+            level: cur.level,
+            rankPoints: cur.rankPoints,
+            yosCoins: cur.yosCoins,
+            trialGems: activePermanentAccount.trialGems,
+            hasPremiumPass: cur.hasPremiumPass,
+            hasSeason3PremiumPass: cur.hasSeason3PremiumPass,
+            ownedCosmetics: cur.ownedCosmetics,
+            equipped: cur.equipped,
+            partyMembers: cur.partyMembers,
+          },
+        }),
+      }).catch(() => {});
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [activePermanentAccount, save]);
+
+  const exitTrialAccountAndRestore = useCallback(
+    (silent = false) => {
+      const backup = originalAccountBackupRef.current;
+      activeAccountTierRef.current = null;
+      setActiveAccountTier(null);
+      setActivePermanentAccount(null);
+      setTrialGemsBalance(0);
+      setShopPreviewSkin(null);
+      originalAccountBackupRef.current = null;
+      try {
+        localStorage.removeItem('yos_active_account_tier');
+        localStorage.removeItem('yos_original_account_backup_v3');
+        localStorage.removeItem('yos_original_account_backup_v2');
+      } catch {
+        // ignore
+      }
+      if (backup) {
+        const serverUnlocked = primeSnapshot?.unlockedCosmetics ?? [];
+        const restoredOwned = Array.from(new Set([...backup.ownedCosmetics, ...serverUnlocked]));
+        setSave((prev) => {
+          const restoredEquipped = backup.equipped
+            ? {
+                ...backup.equipped,
+                ...(backup.equipped.custom ? { custom: { ...backup.equipped.custom } } : {}),
+              }
+            : { ...prev.equipped, skinId: backup.skinId };
+          const restoredParty =
+            backup.partyMembers && backup.partyMembers.length > 0
+              ? backup.partyMembers.map((m) => ({ ...m }))
+              : prev.partyMembers.map((m) =>
+                  m.id === 'self' ? { ...m, name: backup.displayName, skinId: backup.skinId } : m,
+                );
+          return {
+            ...prev,
+            displayName: backup.displayName,
+            level: backup.level,
+            rankPoints: backup.rankPoints,
+            yosCoins: backup.yosCoins,
+            hasPremiumPass: backup.hasPremiumPass,
+            hasSeason3PremiumPass: backup.hasSeason3PremiumPass,
+            ownerSquadCustomized: backup.ownerSquadCustomized ?? prev.ownerSquadCustomized,
+            ownedCosmetics: restoredOwned,
+            presets: backup.presets ? backup.presets.map((p) => ({ ...p })) : prev.presets,
+            equipped: restoredEquipped,
+            partyMembers: restoredParty,
+          };
+        });
+      }
+      if (!silent) {
+        yosAudio.playClick();
+        showToast(
+          lang === 'ar'
+            ? 'تم الخروج من حساب التجربة والعودة لحسابك الأصلي'
+            : 'Exited trial account and restored yours',
+        );
+      }
+    },
+    [lang, primeSnapshot?.unlockedCosmetics],
   );
 
   const showToast = useCallback((msg: string) => {
@@ -795,11 +1186,59 @@ export default function App() {
     };
   }, [handleLiveBanEnforced, refreshBanStatus]);
 
-  // Persist save changes locally (instant offline cache) & update anti-cheat integrity baseline
+  // Auto-recover real account on reload if a previous session closed mid-trial
+  const recoveredTrialRef = useRef(false);
   useEffect(() => {
+    if (recoveredTrialRef.current) return;
+    recoveredTrialRef.current = true;
+    const backup = originalAccountBackupRef.current;
+    if (backup) {
+      originalAccountBackupRef.current = null;
+      try {
+        localStorage.removeItem('yos_active_account_tier');
+        localStorage.removeItem('yos_original_account_backup_v3');
+        localStorage.removeItem('yos_original_account_backup_v2');
+      } catch {
+        // ignore
+      }
+      setSave((prev) => {
+        const restoredEquipped = backup.equipped
+          ? {
+              ...backup.equipped,
+              ...(backup.equipped.custom ? { custom: { ...backup.equipped.custom } } : {}),
+            }
+          : { ...prev.equipped, skinId: backup.skinId };
+        const restoredParty =
+          backup.partyMembers && backup.partyMembers.length > 0
+            ? backup.partyMembers.map((m) => ({ ...m }))
+            : prev.partyMembers.map((m) =>
+                m.id === 'self' ? { ...m, name: backup.displayName, skinId: backup.skinId } : m,
+              );
+        return {
+          ...prev,
+          displayName: backup.displayName,
+          level: backup.level,
+          rankPoints: backup.rankPoints,
+          yosCoins: backup.yosCoins,
+          hasPremiumPass: backup.hasPremiumPass,
+          hasSeason3PremiumPass: backup.hasSeason3PremiumPass,
+          ownerSquadCustomized: backup.ownerSquadCustomized ?? prev.ownerSquadCustomized,
+          ownedCosmetics: backup.ownedCosmetics,
+          presets: backup.presets ? backup.presets.map((p) => ({ ...p })) : prev.presets,
+          equipped: restoredEquipped,
+          partyMembers: restoredParty,
+        };
+      });
+    }
+  }, []);
+
+  // Persist save changes locally (instant offline cache) & update anti-cheat integrity baseline
+  // NEVER overwrite real local save while temporarily inside a Trial Account!
+  useEffect(() => {
+    if (activeAccountTier) return;
     persistSave(save);
     clientAntiCheat.recordAuthorizedSave(save);
-  }, [save]);
+  }, [save, activeAccountTier]);
 
   const computeCloudDigest = useCallback((s: PlayerSave) => {
     return JSON.stringify({
@@ -826,6 +1265,7 @@ export default function App() {
 
   const syncUserFromCloud = useCallback(
     async (user: User, preferCloud = false) => {
+      if (activeAccountTierRef.current) return 'idle' as const;
       if (syncInFlightRef.current && !preferCloud) {
         return syncInFlightRef.current;
       }
@@ -858,7 +1298,12 @@ export default function App() {
                 user.email,
                 user.emailVerified,
               );
-              const ownerSave = ensureOwnerEliteParty(ownerCosmeticsSave, user.email);
+              const ownerBaseSave = ensureOwnerEliteParty(ownerCosmeticsSave, user.email);
+              const cleanedFriends = mergeCoreFriends(ownerBaseSave.friends);
+              const ownerSave =
+                cleanedFriends !== ownerBaseSave.friends
+                  ? { ...ownerBaseSave, friends: cleanedFriends }
+                  : ownerBaseSave;
               const cloudOwnedSet = new Set(Array.isArray(data.ownedCosmetics) ? data.ownedCosmetics : []);
               const cloudMissingCosmetics = ownerSave.ownedCosmetics.some((id) => !cloudOwnedSet.has(id));
               let savedAt = updatedAtIso || new Date().toISOString();
@@ -954,15 +1399,21 @@ export default function App() {
       clientAntiCheat.setProtectedOwnerBypass(verifiedOwner);
       if (verifiedOwner || user?.email?.toLowerCase() === OWNER_ACCOUNT_EMAIL) {
         setBanStatus((prev) => (prev?.banned ? { ...prev, banned: false, ban: null } : prev));
-        setSave((prev) => ensureOwnerEliteParty(prev, user?.email));
+        if (!activeAccountTierRef.current) {
+          setSave((prev) => ensureOwnerEliteParty(prev, user?.email));
+        }
       }
       setCloudUser(user);
       setAuthReady(true);
       squadClient.refreshCloudSync();
       if (user) {
-        void syncUserFromCloud(user, false).then(() => {
+        if (!activeAccountTierRef.current) {
+          void syncUserFromCloud(user, false).then(() => {
+            void refreshBanStatus();
+          });
+        } else {
           void refreshBanStatus();
-        });
+        }
       } else {
         setCloudStatus('idle');
         lastSyncedDigestRef.current = '';
@@ -971,13 +1422,14 @@ export default function App() {
     return unsub;
   }, [syncUserFromCloud, refreshBanStatus]);
 
-  // Debounced auto-save to Firestore when meaningful progress changes (never on ticks/keystrokes)
+  // Debounced auto-save to Firestore when meaningful progress changes (never on ticks/keystrokes or during Trial Accounts!)
   useEffect(() => {
-    if (!authReady || !cloudUser) return;
+    if (!authReady || !cloudUser || activeAccountTier) return;
     const digest = computeCloudDigest(save);
     if (!lastSyncedDigestRef.current || digest === lastSyncedDigestRef.current) return;
 
     const timer = window.setTimeout(async () => {
+      if (activeAccountTier) return;
       try {
         setCloudStatus('saving');
         const { savedAtIso } = await saveCloudProgress(cloudUser, saveRef.current);
@@ -990,7 +1442,7 @@ export default function App() {
     }, 2500);
 
     return () => window.clearTimeout(timer);
-  }, [authReady, cloudUser, save, computeCloudDigest]);
+  }, [authReady, cloudUser, save, computeCloudDigest, activeAccountTier]);
 
   const handleGoogleSignIn = async () => {
     try {
@@ -1022,6 +1474,14 @@ export default function App() {
   };
 
   const handleManualCloudSave = async () => {
+    if (activeAccountTier) {
+      showToast(
+        lang === 'ar'
+          ? 'أنت داخل حساب تجربة — اضغط خروج بجانب الإعدادات لحفظ حسابك الأصلي'
+          : 'You are in a trial account — exit first to save your real account',
+      );
+      return;
+    }
     if (!cloudUser) {
       await handleGoogleSignIn();
       return;
@@ -1090,7 +1550,7 @@ export default function App() {
   const isInLuckRoyale = screen === 'luck_royale';
   useEffect(() => {
     if (isPlaying || isInLab || isInLuckRoyale || !lobbyHostRef.current) return;
-    const maxSlots = isOwnerAccount ? 4 : 3;
+    const maxSlots = effectiveIsOwner ? 4 : 3;
     const partySkins = saveRef.current.partyMembers
       .filter((m) => m.id !== 'self')
       .slice(0, maxSlots)
@@ -1117,7 +1577,11 @@ export default function App() {
         expression: studioExpression,
       });
       setGlobalTargetFps(saveRef.current.settings.targetFps);
-      ctrl.setPerformanceOptions(saveRef.current.settings.targetFps, saveRef.current.settings.resolutionScale);
+      ctrl.setPerformanceOptions(
+        saveRef.current.settings.targetFps,
+        saveRef.current.settings.resolutionScale,
+        saveRef.current.settings.lobby8kMode !== false,
+      );
       lobbyCtrlRef.current = ctrl;
     } catch (err) {
       console.error('[LobbyStageController init error]', err);
@@ -1133,10 +1597,16 @@ export default function App() {
     };
   }, [isPlaying, isInLab, isInLuckRoyale]);
 
+  // Pause background 3D lobby when covered by other full-screen tabs so GPU isn't shared twice
+  useEffect(() => {
+    const lobbyVisible = screen === 'lobby' || screen === 'locker' || screen === 'magic_cube';
+    lobbyCtrlRef.current?.setPaused(!lobbyVisible);
+  }, [screen]);
+
   // Sync Lobby 3D Hero when cosmetics, party, studio controls, or screen preview change
   useEffect(() => {
     if (!lobbyCtrlRef.current) return;
-    const maxSlots = isOwnerAccount ? 4 : 3;
+    const maxSlots = effectiveIsOwner ? 4 : 3;
     const partySkins = save.partyMembers
       .filter((m) => m.id !== 'self')
       .slice(0, maxSlots)
@@ -1160,9 +1630,9 @@ export default function App() {
         ? studioLight
         : save.equipped.skinId === 'skin_ban_zero'
           ? 'banzero'
-          : save.equipped.skinId === 'skin_bloodbyte_x'
+          : save.equipped.skinId === 'skin_bloodbyte_x' || save.equipped.skinId === 'skin_crimson_eclipse'
             ? 'warzone'
-            : save.equipped.skinId === 'skin_null_x' || save.equipped.skinId === 'skin_phantom_elite' || save.equipped.skinId === 'skin_phantom_hood'
+            : save.equipped.skinId === 'skin_null_x' || save.equipped.skinId === 'skin_phantom_elite' || save.equipped.skinId === 'skin_phantom_hood' || save.equipped.skinId === 'skin_cosmic_bunny_zero'
               ? 'cybercity'
               : save.equipped.skinId === 'skin_chronovex'
                 ? 'palace'
@@ -1170,7 +1640,29 @@ export default function App() {
       studioAnim: inStudio ? studioAnim : 'idle',
       expression: inStudio ? studioExpression : save.equipped.custom?.expression,
     });
-  }, [save.equipped, save.partyMembers, shopPreviewSkin, lobbyEmote, screen, studioFocus, studioLight, studioAnim, studioExpression, isOwnerAccount]);
+  }, [save.equipped, save.partyMembers, shopPreviewSkin, lobbyEmote, screen, studioFocus, studioLight, studioAnim, studioExpression, effectiveIsOwner]);
+
+  // Rich VIP squadmates automatically flex between rare & mythic skins in the lobby
+  useEffect(() => {
+    if (!autoFlexRich || screen !== 'lobby' || !activeSocialSquadId) return;
+    const squad = SOCIAL_SQUADS.find((s) => s.id === activeSocialSquadId);
+    if (!squad || squad.tier !== 'rich') return;
+    const memberIds = squad.members.map((m) => m.id);
+    const id = window.setInterval(() => {
+      const targetId = memberIds[Math.floor(Math.random() * memberIds.length)];
+      if (!targetId) return;
+      setSave((prev) => {
+        if (!prev.partyMembers.some((pm) => pm.id === targetId)) return prev;
+        return {
+          ...prev,
+          partyMembers: prev.partyMembers.map((pm) =>
+            pm.id === targetId ? { ...pm, skinId: pickNextRichSkin(pm.skinId) } : pm,
+          ),
+        };
+      });
+    }, 6500);
+    return () => window.clearInterval(id);
+  }, [autoFlexRich, screen, activeSocialSquadId]);
 
   // Mount / unmount 3D Battle Royale Engine
   useEffect(() => {
@@ -1706,12 +2198,12 @@ export default function App() {
   );
 
   const handleInvitePartyBot = () => {
-    const maxSquadSize = isOwnerAccount ? 5 : 4;
+    const maxSquadSize = effectiveIsOwner ? 5 : 4;
     if (save.partyMembers.length >= maxSquadSize) {
       showToast(lang === 'ar' ? `الفريق مكتمل (${maxSquadSize}/${maxSquadSize})` : `Squad is full (${maxSquadSize}/${maxSquadSize})`);
       return;
     }
-    if (isOwnerAccount) {
+    if (effectiveIsOwner) {
       const activeIds = new Set(save.partyMembers.map((m) => m.id));
       const missingElite = OWNER_ELITE_PARTY.find((m) => !activeIds.has(m.id));
       if (missingElite) {
@@ -1756,7 +2248,11 @@ export default function App() {
   const handleUpdateSettings = (nextSettings: GameSettings) => {
     setSave((prev) => ({ ...prev, settings: nextSettings }));
     setGlobalTargetFps(nextSettings.targetFps);
-    lobbyCtrlRef.current?.setPerformanceOptions(nextSettings.targetFps, nextSettings.resolutionScale);
+    lobbyCtrlRef.current?.setPerformanceOptions(
+      nextSettings.targetFps,
+      nextSettings.resolutionScale,
+      nextSettings.lobby8kMode !== false,
+    );
     battleEngineRef.current?.updateSettings(nextSettings);
   };
 
@@ -1806,7 +2302,7 @@ export default function App() {
     if (squadClient.getState().room) return;
     const curSave = saveRef.current;
     if (!squadVoice.isEnabled() || curSave.settings.muted || squadVoice.isBusy()) return;
-    const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, isOwnerAccount ? 4 : 3);
+    const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, effectiveIsOwner ? 4 : 3);
     if (squadMembers.length === 0) return;
     const curHud = hudRef.current;
     try {
@@ -1888,7 +2384,7 @@ export default function App() {
       if (document.hidden || squadClient.getState().room) return;
       const curSave = saveRef.current;
       if (!squadVoice.isEnabled() || curSave.settings.muted || squadVoice.isBusy()) return;
-      const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, isOwnerAccount ? 4 : 3);
+      const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, effectiveIsOwner ? 4 : 3);
       if (squadMembers.length === 0) return;
 
       lobbyBanterInFlightRef.current = true;
@@ -2009,7 +2505,7 @@ export default function App() {
       }
 
       const curSave = saveRef.current;
-      const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, isOwnerAccount ? 4 : 3);
+      const squadMembers = curSave.partyMembers.filter((m) => m.id !== 'self').slice(0, effectiveIsOwner ? 4 : 3);
       const historyPayload = curSave.chatMessages
         .filter((m) => !m.system)
         .slice(-8)
@@ -2135,14 +2631,33 @@ export default function App() {
           cloudSignedIn={Boolean(cloudUser)}
           cloudEmail={cloudUser?.email}
           cloudStatus={cloudStatus}
-          yosGems={primeSnapshot?.wallet.balance ?? 0}
-          yosGemsInfinite={Boolean(primeSnapshot?.wallet.infinite)}
-          primeTierId={primeSnapshot?.membership?.status === 'active' ? primeSnapshot.membership.tierId : null}
-          partnerBadge={selfPartnerBadge}
-          showPartnersTab={isActivePartner}
-          pendingGiftsCount={primeSnapshot?.pendingGiftsCount ?? 0}
+          yosGems={effectivePrimeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(effectivePrimeSnapshot?.wallet.infinite)}
+          primeTierId={effectivePrimeSnapshot?.membership?.status === 'active' ? effectivePrimeSnapshot.membership.tierId : null}
+          partnerBadge={activeAccountTier ? null : selfPartnerBadge}
+          showPartnersTab={isActivePartner && !activeAccountTier}
+          pendingGiftsCount={activeAccountTier ? 0 : primeSnapshot?.pendingGiftsCount ?? 0}
           gemPulse={gemPulse}
           isFullscreen={isFullscreen}
+          lobby8kMode={save.settings.lobby8kMode !== false}
+          onToggle8kMode={() => {
+            const next8k = save.settings.lobby8kMode === false;
+            handleUpdateSettings({
+              ...save.settings,
+              lobby8kMode: next8k,
+              graphicsQuality: next8k ? 'ultra' : 'high',
+            });
+            yosAudio.playClick();
+            showToast(
+              next8k
+                ? lang === 'ar'
+                  ? 'تم تفعيل جودة اللوبي وشاشة 8K الفائقة!'
+                  : '8K Ultra-Sharp Lobby Display enabled!'
+                : lang === 'ar'
+                  ? 'تم التحويل إلى وضع العرض القياسي'
+                  : 'Switched to standard display mode',
+            );
+          }}
           onToggleFullscreen={handleToggleFullscreen}
           onGoogleSignIn={handleGoogleSignIn}
           onSignOut={handleCloudSignOut}
@@ -2169,6 +2684,74 @@ export default function App() {
           }}
           onOpenOnlineRooms={() => setOnlineRoomsOpen(true)}
           onlineRoomsCount={squadState.publicRooms.length}
+          onOpenAccountShop={() => setAccountShopOpen(true)}
+          accountShopActive={accountShopOpen}
+          activeTrialAccountLabel={
+            activePermanentAccount
+              ? activePermanentAccount.email
+              : activeAccountTier
+                ? lang === 'ar'
+                  ? ACCOUNT_SHOP_MAP[activeAccountTier].nameAr
+                  : ACCOUNT_SHOP_MAP[activeAccountTier].nameEn
+                : null
+          }
+          onExitTrialAccount={() => exitTrialAccountAndRestore(false)}
+        />
+      )}
+
+      {!isPlaying && (
+        <AccountShopModal
+          open={accountShopOpen}
+          onClose={() => setAccountShopOpen(false)}
+          lang={lang}
+          save={save}
+          yosGems={primeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(primeSnapshot?.wallet.infinite)}
+          ownedTiers={ownedAccountTiers}
+          activeTierId={activeAccountTier}
+          activePermanentEmail={activePermanentAccount?.email ?? null}
+          hasOriginalBackup={Boolean(originalAccountBackupRef.current)}
+          onPurchaseSuccess={(tier: AccountShopTierDef, snapshot) => {
+            if (snapshot) setPrimeSnapshot(snapshot);
+            setOwnedAccountTiers((prev) => {
+              const next = prev.includes(tier.id) ? prev : [...prev, tier.id];
+              try {
+                localStorage.setItem('yos_owned_account_tiers', JSON.stringify(next));
+              } catch {
+                // ignore
+              }
+              return next;
+            });
+            enterTrialAccount(tier);
+            setAccountShopOpen(false);
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? `دخلت حساب (${tier.nameAr})! اضغط أيقونة الحساب -> "احصل على إيميل للابد" لحفظه للأبد`
+                : `Entered (${tier.nameEn})! Open Account -> "Claim Email Forever" to keep it`,
+            );
+          }}
+          onActivateTier={(tier: AccountShopTierDef) => {
+            enterTrialAccount(tier);
+            setAccountShopOpen(false);
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? `دخلت حساب تجربة (${tier.nameAr})! تم إخفاء سكناتك الأصلية — اضغط خروج بجانب الإعدادات للعودة`
+                : `Entered trial (${tier.nameEn})! Original skins hidden — tap Exit beside Settings to return`,
+            );
+          }}
+          onPermanentLoginSuccess={(payload) => {
+            enterPermanentAccount(payload);
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? `تم تسجيل الدخول إلى حسابك الدائم (${payload.accountEmail})!`
+                : `Signed into permanent account (${payload.accountEmail})!`,
+            );
+          }}
+          onRestoreOriginal={() => exitTrialAccountAndRestore(false)}
+          onToast={showToast}
         />
       )}
 
@@ -2179,10 +2762,10 @@ export default function App() {
           liveSquadCode={squadState.room?.code ?? null}
           liveSquadCount={squadState.room?.players.length ?? 0}
           liveSquadMax={squadState.room?.maxPlayers ?? 4}
-          maxPartySize={isOwnerAccount ? 5 : 4}
+          maxPartySize={effectiveIsOwner ? 5 : 4}
           onlineRoomsCount={squadState.publicRooms.length}
-          primeTierId={primeSnapshot?.membership?.status === 'active' ? primeSnapshot.membership.tierId : null}
-          partnerBadge={selfPartnerBadge}
+          primeTierId={effectivePrimeSnapshot?.membership?.status === 'active' ? effectivePrimeSnapshot.membership.tierId : null}
+          partnerBadge={activeAccountTier ? null : selfPartnerBadge}
           onStartMatch={() => handleStartMatch()}
           onOpenModePicker={() => setModePickerOpen(true)}
           onOpenOnlineRooms={() => setOnlineRoomsOpen(true)}
@@ -2193,7 +2776,7 @@ export default function App() {
           onRemovePartySlot={(id) =>
             setSave((prev) => ({
               ...prev,
-              ownerSquadCustomized: isOwnerAccount ? true : prev.ownerSquadCustomized,
+              ownerSquadCustomized: effectiveIsOwner ? true : prev.ownerSquadCustomized,
               partyMembers: prev.partyMembers.filter((m) => m.id !== id),
             }))
           }
@@ -2233,6 +2816,213 @@ export default function App() {
           }}
           chatOpen={squadChatOpen}
           onToggleChat={() => setSquadChatOpen((v) => !v)}
+          onOpenSocialSquads={() => setSocialSquadsOpen(true)}
+          activeSocialSquadTier={
+            activeSocialSquadId
+              ? SOCIAL_SQUADS.find((s) => s.id === activeSocialSquadId)?.tier ?? null
+              : null
+          }
+        />
+      )}
+
+      {screen === 'lobby' && (
+        <SocialSquadsModal
+          open={socialSquadsOpen}
+          onClose={() => setSocialSquadsOpen(false)}
+          lang={lang}
+          save={save}
+          yosGems={effectivePrimeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(effectivePrimeSnapshot?.wallet.infinite)}
+          activeSocialSquadId={activeSocialSquadId}
+          karmaBonus={socialKarmaBonus}
+          hasOriginalSquadBackup={Boolean(originalPartyBackupRef.current)}
+          onJoinSocialSquad={(squad: SocialSquadDef) => {
+            if (!originalPartyBackupRef.current) {
+              originalPartyBackupRef.current = save.partyMembers.map((m) => ({ ...m }));
+            }
+            setActiveSocialSquadId(squad.id);
+            const selfMember = save.partyMembers.find((m) => m.id === 'self') ?? {
+              id: 'self',
+              name: save.displayName,
+              skinId: save.equipped.skinId,
+              isLeader: true,
+              isBot: false,
+              ready: true,
+            };
+            const joinedMembers: PlayerSave['partyMembers'] = [
+              { ...selfMember, skinId: save.equipped.skinId, isLeader: true },
+              ...squad.members.map((m) => ({
+                id: m.id,
+                name: m.name,
+                skinId: m.skinId,
+                isLeader: false,
+                isBot: true,
+                ready: true,
+              })),
+            ];
+            setSave((prev) => ({
+              ...prev,
+              ownerSquadCustomized: true,
+              partyMembers: joinedMembers,
+            }));
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? `انضممت إلى ${squad.nameAr}!`
+                : `Joined ${squad.nameEn}!`,
+            );
+          }}
+          onRestoreOriginalSquad={() => {
+            const backup = originalPartyBackupRef.current;
+            if (!backup) return;
+            originalPartyBackupRef.current = null;
+            setActiveSocialSquadId(null);
+            setSave((prev) => ({ ...prev, partyMembers: backup }));
+            showToast(lang === 'ar' ? 'تمت العودة إلى سكوادك الأصلي' : 'Restored your original squad');
+          }}
+          onDressMemberWithMySkin={(memberId, memberName) => {
+            const mySkin = saveRef.current.equipped.skinId;
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: prev.partyMembers.map((m) =>
+                m.id === memberId ? { ...m, skinId: mySkin } : m,
+              ),
+            }));
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? `لبّست ${memberName} سكنك بنجاح!`
+                : `Dressed ${memberName} in your skin!`,
+            );
+          }}
+          onDressAllWithMySkin={(squad: SocialSquadDef) => {
+            const mySkin = saveRef.current.equipped.skinId;
+            const ids = new Set(squad.members.map((m) => m.id));
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: prev.partyMembers.map((m) =>
+                ids.has(m.id) ? { ...m, skinId: mySkin } : m,
+              ),
+            }));
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? 'تم تلبيس السكواد كامل بسكنك!'
+                : 'Dressed the entire squad in your skin!',
+            );
+          }}
+          autoFlexRich={autoFlexRich}
+          onToggleAutoFlexRich={() => {
+            setAutoFlexRich((prev) => {
+              const next = !prev;
+              showToast(
+                next
+                  ? lang === 'ar'
+                    ? 'تم تفعيل تبديل سكنات الأغنياء تلقائياً'
+                    : 'Rich auto skin-flex enabled'
+                  : lang === 'ar'
+                    ? 'تم إيقاف التبديل التلقائي للأغنياء'
+                    : 'Rich auto skin-flex paused',
+              );
+              return next;
+            });
+          }}
+          onRichMemberChangeSkin={(memberId, memberName, nextSkinId) => {
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: prev.partyMembers.map((m) =>
+                m.id === memberId ? { ...m, skinId: nextSkinId } : m,
+              ),
+            }));
+            yosAudio.playClick();
+            const item = COSMETIC_MAP[nextSkinId];
+            const skinName = item ? (lang === 'ar' ? item.name.ar : item.name.en) : nextSkinId;
+            showToast(
+              lang === 'ar'
+                ? `${memberName} بدّل إلى سكن ${skinName}!`
+                : `${memberName} switched to ${skinName}!`,
+            );
+          }}
+          onRichAllChangeSkins={(squad: SocialSquadDef) => {
+            const nextMap: Record<string, string> = {};
+            const currentById = new Map(saveRef.current.partyMembers.map((pm) => [pm.id, pm.skinId]));
+            for (const m of squad.members) {
+              nextMap[m.id] = pickNextRichSkin(currentById.get(m.id) ?? m.skinId);
+            }
+            setSave((prev) => ({
+              ...prev,
+              partyMembers: prev.partyMembers.map((m) =>
+                nextMap[m.id] ? { ...m, skinId: nextMap[m.id] } : m,
+              ),
+            }));
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? 'سكواد الأغنياء استعرض سكنات ميثيك جديدة!'
+                : 'Rich squad swapped into fresh mythic skins!',
+            );
+            return nextMap;
+          }}
+          onCoinGiftToPoor={(memberName, amount) => {
+            if (saveRef.current.yosCoins < amount) {
+              showToast(
+                lang === 'ar'
+                  ? `عملاتك غير كافية (${saveRef.current.yosCoins} / ${amount})`
+                  : `Not enough coins (${saveRef.current.yosCoins} / ${amount})`,
+              );
+              return false;
+            }
+            setSave((prev) => ({ ...prev, yosCoins: Math.max(0, prev.yosCoins - amount) }));
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? `أهديت ${amount} عملة إلى ${memberName}!`
+                : `Gifted ${amount} coins to ${memberName}!`,
+            );
+            return true;
+          }}
+          onEconomySnapshotUpdate={handlePrimeSnapshotUpdate}
+          isTrialAccount={Boolean(activeAccountTier)}
+          permanentAccountEmail={activePermanentAccount?.email}
+          permanentSyncToken={activePermanentAccount?.syncToken}
+          onTrialGemsDelta={(delta, authoritativeBalance) => {
+            const next =
+              typeof authoritativeBalance === 'number'
+                ? Math.max(0, Math.floor(authoritativeBalance))
+                : Math.max(0, trialGemsBalanceRef.current + Math.trunc(delta));
+            trialGemsBalanceRef.current = next;
+            setTrialGemsBalance(next);
+            setActivePermanentAccount((acc) => (acc ? { ...acc, trialGems: next } : acc));
+          }}
+          onKarmaGain={(amount) => {
+            setSocialKarmaBonus((prev) => {
+              const next = Math.min(18, prev + amount);
+              try {
+                localStorage.setItem('yos_social_karma_bonus', String(next));
+              } catch {
+                // ignore storage errors
+              }
+              return next;
+            });
+          }}
+          onAppendSquadChat={(sender, text, memberId, system) => {
+            setSave((prev) => ({
+              ...prev,
+              chatMessages: [
+                ...prev.chatMessages.slice(-49),
+                {
+                  id: `soc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  sender,
+                  text,
+                  at: new Date().toISOString(),
+                  ...(memberId ? { memberId } : {}),
+                  ...(system ? { system: true } : {}),
+                },
+              ],
+            }));
+          }}
+          onStartMatch={handleStartMatch}
+          onToast={showToast}
         />
       )}
 
@@ -2255,7 +3045,7 @@ export default function App() {
       {screen === 'prime' && (
         <PrimeAndGemsScreen
           save={save}
-          snapshot={primeSnapshot}
+          snapshot={effectivePrimeSnapshot}
           onSnapshotUpdate={handlePrimeSnapshotUpdate}
           onPreviewSkin={(skinId) => {
             setShopPreviewSkin(skinId);
@@ -2269,7 +3059,7 @@ export default function App() {
         <GiftCenterScreen
           save={save}
           userEmail={cloudUser?.email}
-          snapshot={primeSnapshot}
+          snapshot={effectivePrimeSnapshot}
           onSnapshotUpdate={handlePrimeSnapshotUpdate}
           onToast={showToast}
         />
@@ -2411,6 +3201,7 @@ export default function App() {
       {screen === 'yoskiro' && (
         <ForbiddenCollectionScreen
           save={save}
+          isTrialAccount={Boolean(activeAccountTier)}
           onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
           onCosmeticsUnlocked={(ids) => {
             setSave((prev) => {
@@ -2449,6 +3240,7 @@ export default function App() {
       {screen === 'hiphop' && (
         <HipHopCollectionScreen
           save={save}
+          isTrialAccount={Boolean(activeAccountTier)}
           onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
           onCosmeticsUnlocked={(ids) => {
             setSave((prev) => {
@@ -2499,9 +3291,170 @@ export default function App() {
         />
       )}
 
+      {screen === 'cosmic_bunny' && (
+        <CosmicBunnyEventScreen
+          lang={lang}
+          save={save}
+          cloudEmail={cloudUser?.email ?? save.cloudLinkedEmail ?? null}
+          yosGems={effectivePrimeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(effectivePrimeSnapshot?.wallet.infinite)}
+          isTrialAccount={Boolean(activeAccountTier)}
+          permanentAccountEmail={activePermanentAccount?.email}
+          permanentSyncToken={activePermanentAccount?.syncToken}
+          onBack={() => {
+            setShopPreviewSkin(null);
+            setScreen('lobby');
+          }}
+          onEquipSkin={(skinId) => {
+            setShopPreviewSkin(null);
+            setSave((prev) => ({
+              ...prev,
+              ownedCosmetics: prev.ownedCosmetics.includes(skinId)
+                ? prev.ownedCosmetics
+                : [...prev.ownedCosmetics, skinId],
+              equipped: { ...prev.equipped, skinId },
+            }));
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? 'تم تجهيز أرنب الكوزموس الخارق!'
+                : 'Equipped Cosmic Bunny Zero!',
+            );
+          }}
+          onPreviewInLobby={(skinId) => {
+            setShopPreviewSkin(skinId);
+          }}
+          onEconomySnapshotUpdate={handlePrimeSnapshotUpdate}
+          onTrialGemsDelta={(delta, authoritativeBalance) => {
+            const next =
+              typeof authoritativeBalance === 'number'
+                ? Math.max(0, Math.floor(authoritativeBalance))
+                : Math.max(0, trialGemsBalanceRef.current + Math.trunc(delta));
+            trialGemsBalanceRef.current = next;
+            setTrialGemsBalance(next);
+            setActivePermanentAccount((acc) => (acc ? { ...acc, trialGems: next } : acc));
+          }}
+          onUnlockLocalSkin={(skinId) => {
+            setSave((prev) => ({
+              ...prev,
+              ownedCosmetics: prev.ownedCosmetics.includes(skinId)
+                ? prev.ownedCosmetics
+                : [...prev.ownedCosmetics, skinId],
+            }));
+          }}
+          onRichVipWon={(claims) => {
+            const ids = new Set(claims.map((c) => c.ownerId));
+            setSave((prev) => {
+              const matched = prev.partyMembers.some((pm) => ids.has(pm.id));
+              const newMsgs = claims.map((c) => ({
+                id: `cb_vip_${Date.now()}_${c.serial}`,
+                sender: c.ownerName,
+                memberId: c.ownerId,
+                at: new Date().toISOString(),
+                text:
+                  lang === 'ar'
+                    ? `حرقت الحدث وحصلت على أرنب الكوزموس رقم ${c.serialFormatted}!! 🔥👑`
+                    : `Burned the event and claimed Cosmic Bunny ${c.serialFormatted}!! 🔥👑`,
+              }));
+              return {
+                ...prev,
+                partyMembers: matched
+                  ? prev.partyMembers.map((pm) =>
+                      ids.has(pm.id) ? { ...pm, skinId: 'skin_cosmic_bunny_zero' } : pm,
+                    )
+                  : prev.partyMembers,
+                chatMessages: [...prev.chatMessages.slice(-46), ...newMsgs],
+              };
+            });
+          }}
+          onToast={showToast}
+        />
+      )}
+
+      {screen === 'crimson_eclipse' && (
+        <CrimsonEclipseEventScreen
+          lang={lang}
+          save={save}
+          cloudEmail={cloudUser?.email ?? save.cloudLinkedEmail ?? null}
+          yosGems={effectivePrimeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(effectivePrimeSnapshot?.wallet.infinite)}
+          isTrialAccount={Boolean(activeAccountTier)}
+          permanentAccountEmail={activePermanentAccount?.email}
+          permanentSyncToken={activePermanentAccount?.syncToken}
+          onBack={() => {
+            setShopPreviewSkin(null);
+            setScreen('lobby');
+          }}
+          onEquipSkin={(skinId) => {
+            setShopPreviewSkin(null);
+            setSave((prev) => ({
+              ...prev,
+              ownedCosmetics: prev.ownedCosmetics.includes(skinId)
+                ? prev.ownedCosmetics
+                : [...prev.ownedCosmetics, skinId],
+              equipped: { ...prev.equipped, skinId },
+            }));
+            yosAudio.playClick();
+            showToast(
+              lang === 'ar'
+                ? 'تم تجهيز الكسوف القرمزي الخارق!'
+                : 'Equipped Crimson Eclipse Zero!',
+            );
+          }}
+          onPreviewInLobby={(skinId) => {
+            setShopPreviewSkin(skinId);
+          }}
+          onEconomySnapshotUpdate={handlePrimeSnapshotUpdate}
+          onTrialGemsDelta={(delta, authoritativeBalance) => {
+            const next =
+              typeof authoritativeBalance === 'number'
+                ? Math.max(0, Math.floor(authoritativeBalance))
+                : Math.max(0, trialGemsBalanceRef.current + Math.trunc(delta));
+            trialGemsBalanceRef.current = next;
+            setTrialGemsBalance(next);
+            setActivePermanentAccount((acc) => (acc ? { ...acc, trialGems: next } : acc));
+          }}
+          onUnlockLocalSkin={(skinId) => {
+            setSave((prev) => ({
+              ...prev,
+              ownedCosmetics: prev.ownedCosmetics.includes(skinId)
+                ? prev.ownedCosmetics
+                : [...prev.ownedCosmetics, skinId],
+            }));
+          }}
+          onRichVipWon={(claims) => {
+            const ids = new Set(claims.map((c) => c.ownerId));
+            setSave((prev) => {
+              const matched = prev.partyMembers.some((pm) => ids.has(pm.id));
+              const newMsgs = claims.map((c) => ({
+                id: `ce_vip_${Date.now()}_${c.serial}`,
+                sender: c.ownerName,
+                memberId: c.ownerId,
+                at: new Date().toISOString(),
+                text:
+                  lang === 'ar'
+                    ? `حرقت الحدث وحصلت على الكسوف القرمزي رقم ${c.serialFormatted}!! 🔥👑`
+                    : `Burned the event and claimed Crimson Eclipse ${c.serialFormatted}!! 🔥👑`,
+              }));
+              return {
+                ...prev,
+                partyMembers: matched
+                  ? prev.partyMembers.map((pm) =>
+                      ids.has(pm.id) ? { ...pm, skinId: 'skin_crimson_eclipse' } : pm,
+                    )
+                  : prev.partyMembers,
+                chatMessages: [...prev.chatMessages.slice(-46), ...newMsgs],
+              };
+            });
+          }}
+          onToast={showToast}
+        />
+      )}
+
       {screen === 'vault50' && (
         <Vault50Screen
           save={save}
+          isTrialAccount={Boolean(activeAccountTier)}
           onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
           onCosmeticsUnlocked={(ids) => {
             setSave((prev) => {
@@ -2524,8 +3477,8 @@ export default function App() {
         <LuckRoyaleScreen
           save={save}
           cloudEmail={cloudUser?.email ?? null}
-          yosGems={primeSnapshot?.wallet.balance ?? 0}
-          yosGemsInfinite={Boolean(primeSnapshot?.wallet.infinite)}
+          yosGems={effectivePrimeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(effectivePrimeSnapshot?.wallet.infinite)}
           onEconomyUpdate={(snap) => handlePrimeSnapshotUpdate(snap)}
           onCosmeticsUnlocked={(ids) => {
             setSave((prev) => {
@@ -2677,8 +3630,8 @@ export default function App() {
             }));
             showToast(`${p.name} ✓`);
           }}
-          yosGems={primeSnapshot?.wallet.balance ?? 0}
-          yosGemsInfinite={Boolean(primeSnapshot?.wallet.infinite)}
+          yosGems={effectivePrimeSnapshot?.wallet.balance ?? 0}
+          yosGemsInfinite={Boolean(effectivePrimeSnapshot?.wallet.infinite)}
           onOpenHipHopCollection={() => setScreen('hiphop')}
           onClose={() => setScreen('lobby')}
           onTriggerEmote={handleTriggerLobbyEmote}
@@ -2728,13 +3681,13 @@ export default function App() {
       {screen === 'squad' && (
         <SquadFriendsScreen
           save={save}
-          maxPartySize={isOwnerAccount ? 5 : 4}
+          maxPartySize={effectiveIsOwner ? 5 : 4}
           squadState={squadState}
           partnerBadges={partnerBadges}
           inviteUrl={squadClient.getInviteUrl()}
           onInviteFriend={(fid) => {
             const f = save.friends.find((x) => x.id === fid);
-            const maxSquadSize = isOwnerAccount ? 5 : 4;
+            const maxSquadSize = effectiveIsOwner ? 5 : 4;
             if (!f || save.partyMembers.length >= maxSquadSize) return;
             if (save.partyMembers.some((m) => m.name === f.name)) return;
             setSave((prev) => ({
@@ -2772,7 +3725,7 @@ export default function App() {
           onRemoveMember={(mid) =>
             setSave((prev) => ({
               ...prev,
-              ownerSquadCustomized: isOwnerAccount ? true : prev.ownerSquadCustomized,
+              ownerSquadCustomized: effectiveIsOwner ? true : prev.ownerSquadCustomized,
               partyMembers: prev.partyMembers.filter((m) => m.id !== mid),
             }))
           }
@@ -2887,8 +3840,8 @@ export default function App() {
           onCloudSignOut={handleCloudSignOut}
           onManualCloudSave={handleManualCloudSave}
           onLoadFromCloud={handleLoadFromCloud}
-          primeSnapshot={primeSnapshot}
-          partnerBadge={selfPartnerBadge}
+          primeSnapshot={effectivePrimeSnapshot}
+          partnerBadge={activeAccountTier ? null : selfPartnerBadge}
           onOpenPrime={() => handleNavigate('prime')}
           onOpenPartners={() => handleNavigate('partners')}
           onLikeProfile={() => {
@@ -3034,6 +3987,8 @@ export default function App() {
           onFinishTraining={() => battleEngineRef.current?.finishTrainingSession()}
           onMobileMove={(mx, my) => battleEngineRef.current?.setVirtualMove(mx, my)}
           onMobileRotateCamera={(dx, dy) => battleEngineRef.current?.rotateCameraDelta(dx, dy)}
+          onMobileFreeLookDelta={(dx, dy) => battleEngineRef.current?.rotateFreeLookDelta(dx, dy)}
+          onMobileFreeLookEnd={() => battleEngineRef.current?.setFreeLookActive(false)}
           onMobileFireHeld={(held) => battleEngineRef.current?.setMobileFireHeld(held)}
           onMobileFire={() => battleEngineRef.current?.mobileFire()}
           onMobileJump={() => battleEngineRef.current?.mobileJump()}

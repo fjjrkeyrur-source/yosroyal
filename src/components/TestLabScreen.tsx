@@ -1262,7 +1262,7 @@ export const TestLabScreen: React.FC<TestLabScreenProps> = ({
 
         {/* Top Stage Title + Camera Focus Segmented Control */}
         <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-3 pointer-events-none">
-          <div className="pointer-events-auto bg-black/55 backdrop-blur-sm border border-white/10 rounded-lg px-3 py-2">
+          <div className="pointer-events-auto bg-[#090d14]/88 border border-white/10 rounded-lg px-3 py-2">
             <h1 className="text-sm sm:text-base font-bold text-white leading-tight">
               {isAr ? 'مختبر التجربة قبل المباراة' : 'Pre-Match Test Lab'}
             </h1>
@@ -1275,7 +1275,7 @@ export const TestLabScreen: React.FC<TestLabScreenProps> = ({
             </div>
           </div>
 
-          <div className="pointer-events-auto flex items-center gap-1 p-1 bg-black/55 backdrop-blur-sm border border-white/10 rounded-lg">
+          <div className="pointer-events-auto flex items-center gap-1 p-1 bg-[#090d14]/88 border border-white/10 rounded-lg">
             {(
               [
                 ['range', isAr ? 'الرماية' : 'Range'],
@@ -1298,7 +1298,7 @@ export const TestLabScreen: React.FC<TestLabScreenProps> = ({
         </div>
 
         {/* Live Telemetry Strip (Clean unboxed tabular figures) */}
-        <div className="absolute start-3 bottom-16 sm:bottom-20 bg-black/55 backdrop-blur-sm border border-white/10 rounded-lg px-3 py-2 flex items-center gap-4 text-[11px]">
+        <div className="absolute start-3 bottom-16 sm:bottom-20 bg-[#090d14]/88 border border-white/10 rounded-lg px-3 py-2 flex items-center gap-4 text-[11px]">
           <div>
             <div className="text-slate-400">{isAr ? 'الضرر الكلي' : 'Damage'}</div>
             <div className="font-num tabular-nums font-bold text-white text-sm">{totalDamage}</div>
@@ -1323,7 +1323,7 @@ export const TestLabScreen: React.FC<TestLabScreenProps> = ({
 
         {/* Active Ability Toast Note */}
         {activeAbilityNote && (
-          <div className="pointer-events-none absolute end-3 bottom-16 sm:bottom-20 bg-black/65 backdrop-blur-sm border border-amber-400/35 rounded-lg px-3 py-1.5 text-xs font-semibold text-amber-200">
+          <div className="pointer-events-none absolute end-3 bottom-16 sm:bottom-20 bg-[#090d14]/90 border border-amber-400/35 rounded-lg px-3 py-1.5 text-xs font-semibold text-amber-200">
             {activeAbilityNote}
           </div>
         )}

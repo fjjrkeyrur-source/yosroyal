@@ -888,7 +888,7 @@ export const TournamentsScreen: React.FC<{
                     {activeMatch.title[lang]}
                   </div>
 
-                  <div className="flex items-center justify-around gap-4 py-4 rounded-xl bg-white/5 border border-white/10 backdrop-blur">
+                  <div className="flex items-center justify-around gap-4 py-4 rounded-xl bg-white/8 border border-white/10">
                     <div className="text-center">
                       <div className="font-extrabold text-sm text-cyan-300">{activeMatch.botA}</div>
                       <div className="font-num font-black text-3xl text-white mt-1">14</div>
@@ -1449,7 +1449,23 @@ export const SettingsScreen: React.FC<{
           </div>
 
           <div className="p-4 rounded-xl bg-[#220b45] border border-white/10 space-y-3">
-            <div className="font-bold text-sm text-white">{lang === 'ar' ? 'الرسومات والعرض' : 'Graphics & Display'}</div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="font-bold text-sm text-white">{lang === 'ar' ? 'الرسومات وشاشة 8K' : 'Graphics & 8K Display'}</div>
+              <button
+                type="button"
+                onClick={() =>
+                  onChange({
+                    ...settings,
+                    graphicsQuality: 'ultra',
+                    resolutionScale: 1.5,
+                    lobby8kMode: true,
+                  })
+                }
+                className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-cyan-400 to-amber-300 text-[#090d16] text-[11px] font-black hover:brightness-110 transition-all"
+              >
+                {lang === 'ar' ? 'تفعيل دقة 8K القصوى' : 'Enable 8K Ultra'}
+              </button>
+            </div>
             <label className="flex items-center justify-between">
               <span>{lang === 'ar' ? 'جودة الرسومات' : 'Quality'}</span>
               <select
@@ -1460,33 +1476,53 @@ export const SettingsScreen: React.FC<{
                 <option value="low">Low</option>
                 <option value="medium">Medium</option>
                 <option value="high">High</option>
-                <option value="ultra">Ultra (AAA)</option>
+                <option value="ultra">Ultra (8K AAA)</option>
                 <option value="auto">Auto</option>
               </select>
             </label>
+            <label className="flex items-center justify-between pt-1 border-t border-white/10">
+              <div>
+                <div className="text-white font-semibold">{lang === 'ar' ? 'لوبي وشاشة 8K فائقة الوضوح' : '8K Ultra-Sharp Lobby Display'}</div>
+                <div className="text-[11px] text-slate-300">
+                  {lang === 'ar'
+                    ? 'وضوح 8K فائق للسكينات والظلال دون تشويش مع الحفاظ على السلاسة'
+                    : 'Razor-sharp SSAA supersampling, 2048px soft shadows & zero blur downscaling'}
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={settings.lobby8kMode !== false}
+                onChange={(e) => set('lobby8kMode', e.target.checked)}
+                className="w-4 h-4 accent-cyan-400"
+              />
+            </label>
             <label className="block space-y-1">
               <div className="flex justify-between">
-                <span>{lang === 'ar' ? 'الدقة' : 'Resolution Scale'}</span>
-                <span className="font-num">{Math.round(settings.resolutionScale * 100)}%</span>
+                <span>{lang === 'ar' ? 'دقة العرض (حتى 200% 8K)' : 'Resolution Scale (up to 8K 200%)'}</span>
+                <span className="font-num text-cyan-300 font-bold">
+                  {Math.round(settings.resolutionScale * 100)}%
+                  {settings.resolutionScale >= 1.75 ? ' · 8K' : settings.resolutionScale >= 1.35 ? ' · 4K' : ''}
+                </span>
               </div>
               <input
                 type="range"
                 min={0.65}
-                max={1}
+                max={2}
                 step={0.05}
                 value={settings.resolutionScale}
                 onChange={(e) => set('resolutionScale', parseFloat(e.target.value))}
-                className="w-full accent-yellow-400"
+                className="w-full accent-cyan-400"
               />
             </label>
             <label className="flex items-center justify-between">
               <span>{lang === 'ar' ? 'معدل الإطارات' : 'Target FPS'}</span>
               <select
                 value={settings.targetFps}
-                onChange={(e) => set('targetFps', Number(e.target.value) as 0 | 30 | 60 | 120 | 144 | 240)}
+                onChange={(e) => set('targetFps', Number(e.target.value) as 0 | 30 | 60 | 120 | 144 | 240 | 400)}
                 className="bg-[#140529] border border-white/20 rounded px-2 py-1 text-white"
               >
-                <option value={0}>{lang === 'ar' ? 'مفتوح Overdrive (تجاوز 60 FPS حتى 240)' : 'Unlimited Overdrive (>60 up to 240 FPS)'}</option>
+                <option value={0}>{lang === 'ar' ? 'مفتوح Overdrive (تجاوز 60 FPS حتى 400+)' : 'Unlimited Overdrive (>60 up to 400+ FPS)'}</option>
+                <option value={400}>400 FPS</option>
                 <option value={240}>240 FPS</option>
                 <option value={144}>144 FPS</option>
                 <option value={120}>120 FPS</option>

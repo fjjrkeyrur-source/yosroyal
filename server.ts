@@ -15,6 +15,10 @@ import { registerHipHopRoutes } from './server/hiphop.ts';
 import { registerVault50Routes } from './server/vault50.ts';
 import { registerLuckyRoyaleRoutes } from './server/luckyRoyale.ts';
 import { registerSquadChatRoutes } from './server/squadChat.ts';
+import { registerSocialSquadRoutes } from './server/socialSquads.ts';
+import { registerAccountShopRoutes } from './server/accountShop.ts';
+import { registerCosmicBunnyRoutes } from './server/cosmicBunny.ts';
+import { registerCrimsonEclipseRoutes } from './server/crimsonEclipse.ts';
 import { isProtectedOwnerPlayer, issueOrUpdateBan, liftBanRecord, registerAntiCheatAndBanRoutes } from './server/antiCheat.ts';
 import {
   appendAuditLog,
@@ -3325,6 +3329,18 @@ async function startServer() {
 
   // ---------------- DYNAMIC AI SQUAD CHAT ----------------
   registerSquadChatRoutes(app);
+
+  // ---------------- POOR & RICH SOCIAL SQUADS (GIFTS & LUCKY TOP-UPS) ----------------
+  registerSocialSquadRoutes(app);
+
+  // ---------------- ACCOUNT SHOP (POOR / MEDIUM / SUPER / LEGENDARY) ----------------
+  registerAccountShopRoutes(app);
+
+  // ---------------- COSMIC BUNNY ZERO — FIRST-EDITION COUNTER & RICH VIP BURN ----------------
+  registerCosmicBunnyRoutes(app);
+
+  // ---------------- CRIMSON ECLIPSE ZERO — NUMBERED SUIT ON WHITE444 BODY ----------------
+  registerCrimsonEclipseRoutes(app);
 
   // Return 404 JSON for unknown /api/* routes so SPA fallback does not swallow them
   app.use('/api', (_req, res) => {

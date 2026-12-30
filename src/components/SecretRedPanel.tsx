@@ -558,7 +558,7 @@ export const SecretRedPanel: React.FC<SecretRedPanelProps> = ({
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               title={isAr ? 'قائمة الهكر المطوّرة (اسحب للتحريك)' : 'Upgraded Red Menu (Drag to move)'}
-              className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-gradient-to-br from-red-600 to-rose-800 hover:from-red-500 hover:to-rose-700 backdrop-blur-md border-2 border-red-300/85 text-white flex items-center justify-center shadow-[0_0_24px_rgba(239,68,68,0.85)] transition-transform active:scale-95 cursor-grab active:cursor-grabbing"
+              className="relative w-11 h-11 sm:w-13 sm:h-13 rounded-full bg-gradient-to-br from-red-600 to-rose-800 hover:from-red-500 hover:to-rose-700 border-2 border-red-300/85 text-white flex items-center justify-center shadow-[0_0_24px_rgba(239,68,68,0.85)] transition-transform active:scale-95 cursor-grab active:cursor-grabbing"
             >
               <Zap className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-200 fill-yellow-200 drop-shadow-[0_0_8px_rgba(254,240,138,0.9)]" />
               {authenticated && activeCount > 0 && (
@@ -596,7 +596,7 @@ export const SecretRedPanel: React.FC<SecretRedPanelProps> = ({
           className={
             embedded
               ? 'w-full'
-              : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-sm'
+              : 'fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/75'
           }
         >
           <div

@@ -62,6 +62,7 @@ interface HipHopCollectionScreenProps {
   onEquipHipHop: (styleVariant: HipHopStyleId, equipFullSet?: boolean) => void;
   onSelectStyleVariant: (styleVariant: HipHopStyleId) => void;
   onToast: (msg: string) => void;
+  isTrialAccount?: boolean;
 }
 
 type DockTab = 'styles' | 'animations' | 'collection' | 'redeem';
@@ -163,6 +164,7 @@ export const HipHopCollectionScreen: React.FC<HipHopCollectionScreenProps> = ({
   onEquipHipHop,
   onSelectStyleVariant,
   onToast,
+  isTrialAccount = false,
 }) => {
   const lang = save.settings.language;
   const isAr = lang === 'ar';
@@ -260,10 +262,10 @@ export const HipHopCollectionScreen: React.FC<HipHopCollectionScreenProps> = ({
 
   const ownsHipHop = useMemo(() => {
     return (
-      Boolean(overview?.player.ownsSkin) ||
+      (!isTrialAccount && Boolean(overview?.player.ownsSkin)) ||
       save.ownedCosmetics.includes('skin_hiphop_legend')
     );
-  }, [overview?.player.ownsSkin, save.ownedCosmetics]);
+  }, [isTrialAccount, overview?.player.ownsSkin, save.ownedCosmetics]);
 
   const applyCameraPreset = useCallback((preset: CameraPreset) => {
     setCameraPreset(preset);
@@ -813,7 +815,9 @@ export const HipHopCollectionScreen: React.FC<HipHopCollectionScreenProps> = ({
     if (overview?.collection?.length) {
       return overview.collection.map((c) => ({
         ...c,
-        owned: save.ownedCosmetics.includes(c.id) || Boolean(overview.player.ownedCosmeticIds.includes(c.id)),
+        owned:
+          save.ownedCosmetics.includes(c.id) ||
+          (!isTrialAccount && Boolean(overview.player.ownedCosmeticIds.includes(c.id))),
       }));
     }
     return [
@@ -825,7 +829,7 @@ export const HipHopCollectionScreen: React.FC<HipHopCollectionScreenProps> = ({
       { id: 'emote_the_king_pose', slot: 'emote' as const, name: { ar: 'THE KING POSE', en: 'THE KING POSE' }, description: { ar: 'تحية القبعة + ظهور شعار Y ذهبي', en: 'Cap salute + blazing golden Y emblem' }, accentColor: '#facc15' },
       { id: 'wrap_yos_street_style', slot: 'wrap' as const, name: { ar: 'YOS STREET STYLE', en: 'YOS STREET STYLE' }, description: { ar: 'غلاف سلاح أسود بخطوط ذهبية وشعار Y', en: 'Matte black wrap with gold trim & Y logo' }, accentColor: '#eab308' },
     ].map((c) => ({ ...c, owned: save.ownedCosmetics.includes(c.id) }));
-  }, [overview, save.ownedCosmetics]);
+  }, [isTrialAccount, overview, save.ownedCosmetics]);
 
   const handleSelectCollectionItem = (itemId: string) => {
     setPreviewSlotId(itemId);

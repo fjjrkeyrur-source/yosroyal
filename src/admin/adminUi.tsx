@@ -92,7 +92,7 @@ export const ConfirmActionModal: React.FC<{
   };
 
   return (
-    <div className="fixed inset-0 z-[90] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-[90] bg-black/85 flex items-center justify-center p-4">
       <form
         onSubmit={submit}
         className="w-full max-w-md rounded-2xl bg-[#0d111a] border border-purple-500/35 shadow-2xl overflow-hidden"

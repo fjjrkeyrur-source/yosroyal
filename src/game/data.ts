@@ -1150,6 +1150,48 @@ export const WEAPON_MAP: Record<string, WeaponDef> = Object.fromEntries(WEAPONS.
 export const COSMETICS: CosmeticItem[] = [
   // Skins
   {
+    id: 'skin_crimson_eclipse',
+    name: {
+      ar: 'الكسوف القرمزي الخارق — إصدار مرقّم',
+      en: 'CRIMSON ECLIPSE ZERO — NUMBERED EDITION',
+    },
+    description: {
+      ar: 'ULTRA MYTHIC — إصدار مرقّم حصري (NO.00001+) بجسم وايت الرياضي القتالي، ولكن ببدلة تكتيكية سوداء عالية الياقة، لهب قرمزي متوهج على الصدر، شعر أبيض مسحوب مع عين حمراء واحدة متوهجة، أربطة معصم قرمزية وحذاء لهب أحمر!',
+      en: 'ULTRA MYTHIC — Exclusive Numbered Edition (NO.00001+) on White444 athletic proportions wearing an original high-collar obsidian suit, blazing crimson-magma chest emblem, swept silver bangs with one glowing red eye, crimson wraps, and scarlet flame boots!',
+    },
+    slot: 'skin',
+    rarity: 'exclusive',
+    price: 0,
+    primaryColor: '#11131a',
+    secondaryColor: '#dc2626',
+    accentColor: '#f8fafc',
+    skinStyle: 'phantom',
+    featured: true,
+    limitedTime: true,
+    source: 'shop',
+  },
+  {
+    id: 'skin_cosmic_bunny_zero',
+    name: {
+      ar: 'أرنب الكوزموس الخارق — الإصدار الأولي',
+      en: 'COSMIC BUNNY ZERO — FIRST EDITION',
+    },
+    description: {
+      ar: 'ULTRA MYTHIC — إصدار أولي مرقّم للشرق الأوسط وأفريقيا (NO.00001+). قناع أرنب أوبسيديان بعيون سماوية متوهجة، جسد كوني بنفسي وأزرق، 3 قنابل بلازما، بنطال برق نيون، ورفيق أرنب كوني عائم على سحابة سديم!',
+      en: 'ULTRA MYTHIC — Numbered First Edition (NO.00001+). Obsidian cosmic bunny mask with cyan optics, swirling purple nebula torso, 3 plasma chest orbs, neon lightning joggers, and a floating baby bunny nebula pet!',
+    },
+    slot: 'skin',
+    rarity: 'exclusive',
+    price: 0,
+    primaryColor: '#090614',
+    secondaryColor: '#7c3aed',
+    accentColor: '#38bdf8',
+    skinStyle: 'royal',
+    featured: true,
+    limitedTime: true,
+    source: 'shop',
+  },
+  {
     id: 'skin_sahrawi_legend',
     name: { ar: 'الصحراوي الأسطوري — قناع الأوني المشتعل', en: 'SAHRAWI LEGEND — FLAME ONI' },
     description: {
@@ -4451,13 +4493,12 @@ export const INITIAL_QUESTS: QuestItem[] = [
 ];
 
 export const INITIAL_FRIENDS: FriendEntry[] = [
+  { id: 'f_white444', name: 'وايت444', level: 100, rank: 'grandmaster', status: 'online', skinId: 'skin_white444' },
+  { id: 'f_simo', name: 'سيمو', level: 96, rank: 'grandmaster', status: 'online', skinId: 'skin_cyber_angel' },
+  { id: 'f_abu_refai', name: 'ابو رفاعي', level: 98, rank: 'grandmaster', status: 'lobby', skinId: 'skin_abu_refai' },
+  { id: 'f_m10', name: 'M10', level: 99, rank: 'grandmaster', status: 'online', skinId: 'skin_m10_imperial' },
   { id: 'f_misha', name: 'ميشا (Misha - ملكة السباق)', level: 99, rank: 'grandmaster', status: 'online', skinId: 'skin_misha_ff' },
   { id: 'f_maxim', name: 'مكسيم (Maxim - الشره العلاجي)', level: 95, rank: 'grandmaster', status: 'online', skinId: 'skin_maxim_ff' },
-  { id: 'f_1', name: 'Sayed_Storm', level: 42, rank: 'diamond', status: 'lobby', skinId: 'skin_nox_core' },
-  { id: 'f_2', name: 'Layla_Nova', level: 31, rank: 'platinum', status: 'online', skinId: 'skin_solar_valkyrie' },
-  { id: 'f_3', name: 'Omar_Sniper', level: 55, rank: 'elite', status: 'in_match', skinId: 'skin_phantom_echo' },
-  { id: 'f_4', name: 'Kareem_Build', level: 19, rank: 'gold', status: 'online', skinId: 'skin_aqua_drift' },
-  { id: 'f_5', name: 'Noor_Apex', level: 27, rank: 'platinum', status: 'online', skinId: 'skin_titan_forge', isRequest: true },
 ];
 
 export const INITIAL_NEWS: NewsEntry[] = [

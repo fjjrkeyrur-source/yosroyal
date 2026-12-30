@@ -379,7 +379,7 @@ export const GiftCenterScreen: React.FC<GiftCenterScreenProps> = ({
 
   return (
     <div className="relative z-20 flex-1 overflow-y-auto yos-scroll p-2.5 sm:p-5">
-      <div className="max-w-7xl mx-auto rounded-2xl border border-amber-400/30 bg-[#0b0a16]/92 backdrop-blur-xl shadow-2xl overflow-hidden flex flex-col">
+      <div className="max-w-7xl mx-auto rounded-2xl border border-amber-400/30 bg-[#0b0a16]/95 shadow-2xl overflow-hidden flex flex-col">
         {/* Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-4 bg-gradient-to-r from-[#1a112d] via-[#1b1224] to-[#111c33] border-b border-amber-400/25">
           <div className="flex items-center gap-3">

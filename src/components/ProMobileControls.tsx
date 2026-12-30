@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronUp,
   Crosshair,
+  Eye,
   Flame,
   Hand,
   HeartPulse,
@@ -33,6 +34,8 @@ interface ProMobileControlsProps {
   onToggleFullscreen?: () => void;
   onMobileMove: (mx: number, my: number) => void;
   onMobileRotateCamera?: (dx: number, dy: number) => void;
+  onMobileFreeLookDelta?: (dx: number, dy: number) => void;
+  onMobileFreeLookEnd?: () => void;
   onMobileFireHeld?: (held: boolean) => void;
   onMobileFire: () => void;
   onMobileJump: () => void;
@@ -60,6 +63,8 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
   sprintLocked,
   onMobileMove,
   onMobileRotateCamera,
+  onMobileFreeLookDelta,
+  onMobileFreeLookEnd,
   onMobileFireHeld,
   onMobileFire,
   onMobileJump,
@@ -86,6 +91,9 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
   // Camera swipe look zone (multi-touch safe via pointerId)
   const lookPointerId = useRef<number | null>(null);
   const lookLastPos = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const freeLookPointerId = useRef<number | null>(null);
+  const freeLookLastPos = useRef<{ x: number; y: number } | null>(null);
+  const [freeLookVisual, setFreeLookVisual] = useState(false);
 
   // Fire hold + simultaneous drag-to-aim tracking
   const firePointerId = useRef<number | null>(null);
@@ -208,6 +216,34 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
     lookPointerId.current = null;
   };
 
+  // --- Free-Look Eye Peek (360° look around without steering movement) ---
+  const handleFreeLookDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    if (freeLookPointerId.current !== null) return;
+    freeLookPointerId.current = e.pointerId;
+    freeLookLastPos.current = { x: e.clientX, y: e.clientY };
+    setFreeLookVisual(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleFreeLookMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerId !== freeLookPointerId.current || !freeLookLastPos.current) return;
+    e.stopPropagation();
+    const dx = e.clientX - freeLookLastPos.current.x;
+    const dy = e.clientY - freeLookLastPos.current.y;
+    freeLookLastPos.current = { x: e.clientX, y: e.clientY };
+    onMobileFreeLookDelta?.(dx, dy);
+  };
+
+  const handleFreeLookUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerId !== freeLookPointerId.current) return;
+    e.stopPropagation();
+    freeLookPointerId.current = null;
+    freeLookLastPos.current = null;
+    setFreeLookVisual(false);
+    onMobileFreeLookEnd?.();
+  };
+
   // --- Fire + Drag-to-Aim trigger helpers ---
   const startFire = (
     e: React.PointerEvent<HTMLButtonElement>,
@@ -300,6 +336,28 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
         aria-label="Camera Look Area"
       />
 
+      {/* Free Fire-style Free-Look Eye Peek Button */}
+      {onMobileFreeLookDelta && (
+        <button
+          type="button"
+          onPointerDown={handleFreeLookDown}
+          onPointerMove={handleFreeLookMove}
+          onPointerUp={handleFreeLookUp}
+          onPointerCancel={handleFreeLookUp}
+          className={`pointer-events-auto touch-none fixed top-14 z-40 w-9 h-9 rounded-full border flex items-center justify-center transition-colors ${
+            leftHanded ? 'left-[33%]' : 'right-[33%]'
+          } ${
+            freeLookVisual
+              ? 'bg-sky-400/90 text-[#0b0e14] border-white scale-105'
+              : 'bg-black/40 text-white/90 border-white/45'
+          }`}
+          aria-label="Free Look"
+          title={lang === 'ar' ? 'نظرة حرة 360°' : 'Free Look 360°'}
+        >
+          <Eye className="w-4 h-4" />
+        </button>
+      )}
+
       {/* LEFT THUMB CLUSTER (or Right when leftHanded): Claw Fire + Quick Slot/Backpack + Auto-Run Lock + Smooth Joystick */}
       <div
         className={`fixed bottom-2.5 ${
@@ -330,7 +388,7 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
                 onSelectSlot(nextSlot);
               }
             }}
-            className="w-10 h-10 rounded-full bg-black/40 border border-white/45 text-white flex items-center justify-center backdrop-blur-md active:scale-90"
+            className="w-10 h-10 rounded-full bg-black/55 border border-white/45 text-white flex items-center justify-center active:scale-90"
             aria-label="Next Weapon"
             title={lang === 'ar' ? 'تبديل السلاح' : 'Switch Weapon'}
           >
@@ -342,10 +400,10 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
         <div className={`pointer-events-auto flex ${leftHanded ? 'justify-end' : 'justify-start'} ps-3`}>
           <button
             onClick={toggleManualSprintLock}
-            className={`w-11 h-11 rounded-full border flex flex-col items-center justify-center backdrop-blur-md transition-all active:scale-90 ${
+            className={`w-11 h-11 rounded-full border flex flex-col items-center justify-center transition-all active:scale-90 ${
               sprintLocked
                 ? 'bg-amber-400 text-[#0b0e14] border-yellow-100 shadow-[0_0_12px_rgba(251,191,36,0.65)]'
-                : 'bg-black/40 text-white border-white/45'
+                : 'bg-black/55 text-white border-white/45'
             }`}
             aria-label="Auto Run"
             title={lang === 'ar' ? 'ركض تلقائي' : 'Auto Run'}
@@ -365,12 +423,12 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
             onPointerMove={handleJoyMove}
             onPointerUp={handleJoyUp}
             onPointerCancel={handleJoyUp}
-            className={`relative w-[92px] h-[92px] sm:w-[104px] sm:h-[104px] rounded-full border-2 backdrop-blur-md touch-none flex items-center justify-center transition-colors ${
+            className={`relative w-[92px] h-[92px] sm:w-[104px] sm:h-[104px] rounded-full border-2 touch-none flex items-center justify-center transition-colors ${
               joyActive
                 ? sprintLocked
-                  ? 'bg-amber-500/15 border-amber-300/80 shadow-[0_0_18px_rgba(245,158,11,0.35)]'
-                  : 'bg-sky-500/15 border-white/75 shadow-[0_0_16px_rgba(255,255,255,0.2)]'
-                : 'bg-black/35 border-white/45'
+                  ? 'bg-amber-500/20 border-amber-300/80 shadow-[0_0_18px_rgba(245,158,11,0.35)]'
+                  : 'bg-sky-500/20 border-white/75 shadow-[0_0_16px_rgba(255,255,255,0.2)]'
+                : 'bg-black/45 border-white/45'
             }`}
           >
             {/* Cardinal directional arrows matching pro HUD */}
@@ -406,7 +464,7 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
           ) : (
             <button
               onClick={handleQuickHeal}
-              className="w-10 h-10 rounded-full bg-black/40 border border-white/45 text-white flex items-center justify-center backdrop-blur-md active:scale-90"
+              className="w-10 h-10 rounded-full bg-black/55 border border-white/45 text-white flex items-center justify-center active:scale-90"
               aria-label="Quick Heal"
               title={lang === 'ar' ? 'علاج سريع / تفاعل' : 'Quick Heal / Interact'}
             >
@@ -428,10 +486,10 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
             {hud.buildMode && (
               <button
                 onClick={onToggleEdit}
-                className={`w-9 h-9 rounded-full border text-[9px] font-black flex items-center justify-center backdrop-blur-md active:scale-90 ${
+                className={`w-9 h-9 rounded-full border text-[9px] font-black flex items-center justify-center active:scale-90 ${
                   hud.editMode
                     ? 'bg-amber-400 text-[#0b0e14] border-yellow-100'
-                    : 'bg-black/45 text-amber-300 border-amber-400/55'
+                    : 'bg-black/60 text-amber-300 border-amber-400/55'
                 }`}
                 aria-label="Edit Build"
               >
@@ -451,10 +509,10 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
                 <button
                   key={piece}
                   onClick={() => handleQuickBuildPiece(piece)}
-                  className={`w-10 h-10 rounded-full border flex items-center justify-center backdrop-blur-md transition-transform active:scale-90 ${
+                  className={`w-10 h-10 rounded-full border flex items-center justify-center transition-transform active:scale-90 ${
                     selected
                       ? 'bg-sky-400 text-[#0b0e14] border-white shadow-[0_0_12px_rgba(56,189,248,0.65)] scale-105'
-                      : 'bg-black/40 text-white border-white/45'
+                      : 'bg-black/55 text-white border-white/45'
                   }`}
                   aria-label={label}
                   title={label}
@@ -488,10 +546,10 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
           <div className="flex flex-col items-center gap-1.5">
             <button
               onClick={onMobileAdsToggle}
-              className={`w-11 h-11 rounded-full border flex items-center justify-center backdrop-blur-md active:scale-90 ${
+              className={`w-11 h-11 rounded-full border flex items-center justify-center active:scale-90 ${
                 adsActive
                   ? 'bg-sky-400 text-[#0b0e14] border-white shadow-[0_0_14px_rgba(56,189,248,0.7)]'
-                  : 'bg-black/40 text-white border-white/50'
+                  : 'bg-black/55 text-white border-white/50'
               }`}
               aria-label="Aim Down Sights"
             >
@@ -499,7 +557,7 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
             </button>
             <button
               onClick={onMobileJump}
-              className="w-11 h-11 rounded-full bg-black/45 border border-white/55 text-white flex items-center justify-center backdrop-blur-md active:scale-90"
+              className="w-11 h-11 rounded-full bg-black/55 border border-white/55 text-white flex items-center justify-center active:scale-90"
               aria-label="Jump"
             >
               {hud.phase === 'bus' ? (
@@ -515,10 +573,10 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
             <button
               onClick={onDeployGlooWall}
               disabled={(hud.glooWalls ?? 0) <= 0 || (hud.glooCooldown ?? 0) > 0}
-              className={`relative w-12 h-12 rounded-full border-2 flex flex-col items-center justify-center backdrop-blur-md transition-transform active:scale-90 ${
+              className={`relative w-12 h-12 rounded-full border-2 flex flex-col items-center justify-center transition-transform active:scale-90 ${
                 (hud.glooWalls ?? 0) > 0
-                  ? 'bg-sky-500/80 border-cyan-100 text-white shadow-[0_0_18px_rgba(56,189,248,0.75)]'
-                  : 'bg-black/40 border-white/30 text-white/40 opacity-60'
+                  ? 'bg-sky-500/85 border-cyan-100 text-white shadow-[0_0_18px_rgba(56,189,248,0.75)]'
+                  : 'bg-black/55 border-white/30 text-white/40 opacity-60'
               }`}
               aria-label={lang === 'ar' ? 'جدار جلو' : 'Gloo Wall'}
               title={lang === 'ar' ? 'جدار جلو' : 'Gloo Wall'}
@@ -534,7 +592,7 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
           {/* Reload / Rotate Build */}
           <button
             onClick={onMobileReload}
-            className="w-10 h-10 rounded-full bg-black/40 border border-white/45 text-white backdrop-blur-md flex items-center justify-center active:scale-90"
+            className="w-10 h-10 rounded-full bg-black/55 border border-white/45 text-white flex items-center justify-center active:scale-90"
             aria-label="Reload"
           >
             {hud.isReloading ? (
@@ -549,10 +607,10 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
           {/* Crouch / Slide */}
           <button
             onClick={onMobileCrouch}
-            className={`w-10 h-10 rounded-full border flex items-center justify-center backdrop-blur-md active:scale-90 ${
+            className={`w-10 h-10 rounded-full border flex items-center justify-center active:scale-90 ${
               hud.stance === 'crouch' || hud.stance === 'slide'
                 ? 'bg-emerald-400 text-[#0b0e14] border-emerald-100 shadow'
-                : 'bg-black/40 text-white border-white/45'
+                : 'bg-black/55 text-white border-white/45'
             }`}
             aria-label="Crouch"
           >
@@ -566,10 +624,10 @@ export const ProMobileControls: React.FC<ProMobileControlsProps> = ({
           {/* Prone */}
           <button
             onClick={onMobileProne ?? onMobileCrouch}
-            className={`w-10 h-10 rounded-full border flex items-center justify-center backdrop-blur-md active:scale-90 ${
+            className={`w-10 h-10 rounded-full border flex items-center justify-center active:scale-90 ${
               hud.stance === 'prone'
                 ? 'bg-amber-400 text-[#0b0e14] border-yellow-100 shadow'
-                : 'bg-black/40 text-white border-white/45'
+                : 'bg-black/55 text-white border-white/45'
             }`}
             aria-label="Prone"
             title={lang === 'ar' ? 'انبطاح' : 'Prone'}

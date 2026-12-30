@@ -56,6 +56,7 @@ interface ForbiddenCollectionScreenProps {
   onSelectStyleVariant: (styleVariant: YoskiroStyleId) => void;
   onReplayIntro: () => void;
   onToast: (msg: string) => void;
+  isTrialAccount?: boolean;
 }
 
 type DockTab = 'styles' | 'animations' | 'collection' | 'gallery' | 'unlock';
@@ -156,6 +157,7 @@ export const ForbiddenCollectionScreen: React.FC<ForbiddenCollectionScreenProps>
   onSelectStyleVariant,
   onReplayIntro,
   onToast,
+  isTrialAccount = false,
 }) => {
   const lang = save.settings.language;
   const initialStyle: YoskiroStyleId =
@@ -235,20 +237,20 @@ export const ForbiddenCollectionScreen: React.FC<ForbiddenCollectionScreenProps>
 
   const ownsYoskiro = useMemo(() => {
     return (
-      Boolean(overview?.player.ownsSkin) ||
+      (!isTrialAccount && Boolean(overview?.player.ownsSkin)) ||
       save.ownedCosmetics.includes('skin_yoskiro') ||
       save.ownedCosmetics.includes('skin_yoskiro_queen')
     );
-  }, [overview?.player.ownsSkin, save.ownedCosmetics]);
+  }, [isTrialAccount, overview?.player.ownsSkin, save.ownedCosmetics]);
 
   const ownsSelectedSkin = useMemo(() => {
     return (
       save.ownedCosmetics.includes(selectedSkin) ||
-      Boolean(overview?.player.ownedCosmeticIds?.includes(selectedSkin)) ||
+      (!isTrialAccount && Boolean(overview?.player.ownedCosmeticIds?.includes(selectedSkin))) ||
       (selectedSkin === 'skin_yoskiro_queen' &&
-        (Boolean(overview?.player.ownsSkin) || save.ownedCosmetics.includes('skin_yoskiro')))
+        ((!isTrialAccount && Boolean(overview?.player.ownsSkin)) || save.ownedCosmetics.includes('skin_yoskiro')))
     );
-  }, [overview?.player.ownedCosmeticIds, overview?.player.ownsSkin, save.ownedCosmetics, selectedSkin]);
+  }, [isTrialAccount, overview?.player.ownedCosmeticIds, overview?.player.ownsSkin, save.ownedCosmetics, selectedSkin]);
 
   const applyCameraPreset = useCallback((preset: CameraPreset) => {
     setCameraPreset(preset);

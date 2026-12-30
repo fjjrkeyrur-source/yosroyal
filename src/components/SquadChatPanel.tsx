@@ -143,7 +143,7 @@ export const SquadChatPanel: React.FC<SquadChatPanelProps> = ({
         type="button"
         onClick={onToggleOpen}
         dir={lang === 'ar' ? 'rtl' : 'ltr'}
-        className="pointer-events-auto fixed bottom-28 left-3 sm:left-4 z-40 flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#0d1118]/85 hover:bg-[#151c29]/95 border border-amber-400/45 shadow-lg text-white text-xs font-bold backdrop-blur-md transition-all"
+        className="pointer-events-auto fixed bottom-28 left-3 sm:left-4 z-40 flex items-center gap-1.5 px-2.5 py-2 rounded-xl bg-[#0d1118]/94 hover:bg-[#151c29]/98 border border-amber-400/45 shadow-lg text-white text-xs font-bold transition-all"
         title={lang === 'ar' ? 'شات الفريق' : 'Squad Chat'}
       >
         <MessageSquare className="w-4 h-4 text-amber-400" />
@@ -162,7 +162,7 @@ export const SquadChatPanel: React.FC<SquadChatPanelProps> = ({
   return (
     <div
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
-      className={`${containerCls} flex flex-col rounded-2xl bg-[#0b0f18]/92 backdrop-blur-md border border-amber-400/40 shadow-2xl overflow-hidden`}
+      className={`${containerCls} flex flex-col rounded-2xl bg-[#0b0f18]/96 border border-amber-400/40 shadow-2xl overflow-hidden`}
       onKeyDown={(e) => {
         e.stopPropagation();
         if (e.key === 'Escape') {

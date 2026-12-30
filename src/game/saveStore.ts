@@ -33,6 +33,35 @@ export const OWNER_ELITE_PARTY: Array<{
   { id: 'owner_sq_white444', name: 'وايت444', skinId: 'skin_white444', role: 'assault' },
   { id: 'owner_sq_m10', name: 'M10', skinId: 'skin_m10_imperial', role: 'assault' },
 ];
+
+const CORE_FRIEND_IDS = ['f_white444', 'f_simo', 'f_abu_refai', 'f_m10'] as const;
+const REMOVED_PLACEHOLDER_FRIEND_IDS = new Set(['f_1', 'f_2', 'f_3', 'f_4', 'f_5']);
+const REMOVED_PLACEHOLDER_FRIEND_NAMES = new Set([
+  'sayed_storm',
+  'layla_nova',
+  'omar_sniper',
+  'kareem_build',
+  'noor_apex',
+]);
+
+export function mergeCoreFriends(existing: PlayerSave['friends']): PlayerSave['friends'] {
+  const cleaned = existing.filter(
+    (f) =>
+      !REMOVED_PLACEHOLDER_FRIEND_IDS.has(f.id) &&
+      !REMOVED_PLACEHOLDER_FRIEND_NAMES.has(f.name.trim().toLowerCase()),
+  );
+  const removedAny = cleaned.length !== existing.length;
+  const coreDefaults = INITIAL_FRIENDS.filter((f) =>
+    (CORE_FRIEND_IDS as readonly string[]).includes(f.id),
+  );
+  const existingIds = new Set(cleaned.map((f) => f.id));
+  const existingNames = new Set(cleaned.map((f) => f.name.trim().toLowerCase()));
+  const missing = coreDefaults.filter(
+    (f) => !existingIds.has(f.id) && !existingNames.has(f.name.trim().toLowerCase()),
+  );
+  if (missing.length === 0 && !removedAny) return existing;
+  return [...missing.map((f) => ({ ...f })), ...cleaned];
+}
 const CODE_SKINS_PURGE_KEY = 'yosbros_code_skins_purged_v1';
 const OWNER_M10_SQUAD_JOIN_KEY = 'yosbros_owner_m10_squad_v1';
 
@@ -145,6 +174,7 @@ export const DEFAULT_SETTINGS: GameSettings = {
   language: 'ar',
   graphicsQuality: 'high',
   resolutionScale: 1,
+  lobby8kMode: true,
   targetFps: 0,
   fullscreen: false,
   cameraSensitivity: 1.0,
@@ -468,7 +498,7 @@ export function loadSave(): PlayerSave {
       })(),
       ownedCosmetics: mergedOwned.length > 0 ? mergedOwned : base.ownedCosmetics,
       quests: mergedQuests.length > 0 ? mergedQuests : base.quests,
-      friends: Array.isArray(parsed.friends) ? parsed.friends : base.friends,
+      friends: mergeCoreFriends(Array.isArray(parsed.friends) ? parsed.friends : base.friends),
       partyMembers: syncOwnerElitePartySkins(
         Array.isArray(parsed.partyMembers) && parsed.partyMembers.length > 0 ? parsed.partyMembers : base.partyMembers,
       ),
@@ -836,9 +866,11 @@ function syncOwnerElitePartySkins(partyMembers: PlayerSave['partyMembers']): Pla
 export function ensureOwnerEliteParty(save: PlayerSave, email?: string | null): PlayerSave {
   const effectiveEmail = (email ?? save.cloudLinkedEmail ?? '').trim().toLowerCase();
   if (effectiveEmail !== OWNER_ACCOUNT_EMAIL) return save;
+  const mergedFriends = mergeCoreFriends(save.friends);
+  const friendsChanged = mergedFriends !== save.friends;
   if (save.ownerSquadCustomized) {
     let syncedCustomized = syncOwnerElitePartySkins(save.partyMembers);
-    let changed = syncedCustomized.some((m, idx) => m !== save.partyMembers[idx]);
+    let changed = syncedCustomized.some((m, idx) => m !== save.partyMembers[idx]) || friendsChanged;
     const needsM10Join =
       typeof localStorage !== 'undefined' &&
       localStorage.getItem(OWNER_M10_SQUAD_JOIN_KEY) !== '1';
@@ -863,7 +895,7 @@ export function ensureOwnerEliteParty(save: PlayerSave, email?: string | null): 
         changed = true;
       }
     }
-    return changed ? { ...save, partyMembers: syncedCustomized } : save;
+    return changed ? { ...save, friends: mergedFriends, partyMembers: syncedCustomized } : save;
   }
   if (typeof localStorage !== 'undefined' && localStorage.getItem(OWNER_M10_SQUAD_JOIN_KEY) !== '1') {
     localStorage.setItem(OWNER_M10_SQUAD_JOIN_KEY, '1');
@@ -897,10 +929,11 @@ export function ensureOwnerEliteParty(save: PlayerSave, email?: string | null): 
         save.partyMembers[idx]?.name === d.name &&
         save.partyMembers[idx]?.skinId === d.skinId,
     );
-  if (alreadySynced) return save;
+  if (alreadySynced && !friendsChanged) return save;
 
   return {
     ...save,
+    friends: mergedFriends,
     partyMembers: desiredParty,
   };
 }
@@ -945,6 +978,8 @@ export function toggleOwnerEliteMember(save: PlayerSave, memberId: string): Play
 }
 
 const OWNER_VOID_ECLIPSE_GRANT_KEY = 'yosbros_owner_void_eclipse_granted_v1';
+const OWNER_COSMIC_BUNNY_GRANT_KEY = 'yosbros_owner_cosmic_bunny_granted_v1';
+const OWNER_CRIMSON_ECLIPSE_GRANT_KEY = 'yosbros_owner_crimson_eclipse_granted_v1';
 
 export function ensureOwnerAccountCosmetics(
   save: PlayerSave,
@@ -964,30 +999,68 @@ export function ensureOwnerAccountCosmetics(
   if (needsVoidEquip && typeof localStorage !== 'undefined') {
     localStorage.setItem(OWNER_VOID_ECLIPSE_GRANT_KEY, '1');
   }
+  const needsCosmicBunnyEquip =
+    typeof localStorage !== 'undefined' &&
+    localStorage.getItem(OWNER_COSMIC_BUNNY_GRANT_KEY) !== '1';
+  if (needsCosmicBunnyEquip && typeof localStorage !== 'undefined') {
+    localStorage.setItem(OWNER_COSMIC_BUNNY_GRANT_KEY, '1');
+  }
+  const needsCrimsonEclipseEquip =
+    typeof localStorage !== 'undefined' &&
+    localStorage.getItem(OWNER_CRIMSON_ECLIPSE_GRANT_KEY) !== '1';
+  if (needsCrimsonEclipseEquip && typeof localStorage !== 'undefined') {
+    localStorage.setItem(OWNER_CRIMSON_ECLIPSE_GRANT_KEY, '1');
+  }
   const needsLevel600 = save.level < 600;
   const partySynced = ensureOwnerEliteParty(save, email);
   const partyChanged = partySynced !== save;
-  if (missingIds.length === 0 && !needsLevel600 && !partyChanged && !needsVoidEquip) {
+  if (
+    missingIds.length === 0 &&
+    !needsLevel600 &&
+    !partyChanged &&
+    !needsVoidEquip &&
+    !needsCosmicBunnyEquip &&
+    !needsCrimsonEclipseEquip
+  ) {
     return { nextSave: save, addedCount: 0, equippedVoidEclipse: false };
   }
   const merged = missingIds.length > 0 ? [...save.ownedCosmetics, ...missingIds] : save.ownedCosmetics;
   const nextLevel = Math.max(save.level, 600);
   const nextTotalXp = Math.max(save.totalXp, 1_350_000);
-  const nextEquipped = needsVoidEquip
+  const nextEquipped = needsCrimsonEclipseEquip
     ? {
         ...partySynced.equipped,
-        skinId: 'skin_void_eclipse',
+        skinId: 'skin_crimson_eclipse',
         pantsId: 'pants_default',
         ...(partySynced.equipped.custom?.mixPantsSkinId
           ? { custom: { ...partySynced.equipped.custom, mixPantsSkinId: undefined } }
           : {}),
       }
-    : partySynced.equipped;
-  const nextPartyMembers = needsVoidEquip
-    ? partySynced.partyMembers.map((m) =>
-        m.id === 'self' ? { ...m, skinId: 'skin_void_eclipse' } : m,
-      )
-    : partySynced.partyMembers;
+    : needsCosmicBunnyEquip
+      ? {
+          ...partySynced.equipped,
+          skinId: 'skin_cosmic_bunny_zero',
+          pantsId: 'pants_default',
+          ...(partySynced.equipped.custom?.mixPantsSkinId
+            ? { custom: { ...partySynced.equipped.custom, mixPantsSkinId: undefined } }
+            : {}),
+        }
+      : needsVoidEquip
+        ? {
+            ...partySynced.equipped,
+            skinId: 'skin_void_eclipse',
+            pantsId: 'pants_default',
+            ...(partySynced.equipped.custom?.mixPantsSkinId
+              ? { custom: { ...partySynced.equipped.custom, mixPantsSkinId: undefined } }
+              : {}),
+          }
+        : partySynced.equipped;
+  const nextPartyMembers =
+    needsCrimsonEclipseEquip || needsCosmicBunnyEquip || needsVoidEquip
+      ? partySynced.partyMembers.map((m) =>
+          m.id === 'self' ? { ...m, skinId: nextEquipped.skinId } : m,
+        )
+      : partySynced.partyMembers;
   return {
     addedCount: missingIds.length,
     equippedVoidEclipse: needsVoidEquip,

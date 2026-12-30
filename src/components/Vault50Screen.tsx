@@ -19,6 +19,7 @@ interface Vault50ScreenProps {
   onCosmeticsUnlocked: (ids: string[]) => void;
   onEquipSkin: (skinId: string) => void;
   onToast: (msg: string) => void;
+  isTrialAccount?: boolean;
 }
 
 function disposeHierarchy(obj: THREE.Object3D): void {
@@ -57,6 +58,7 @@ export const Vault50Screen: React.FC<Vault50ScreenProps> = ({
   onCosmeticsUnlocked,
   onEquipSkin,
   onToast,
+  isTrialAccount = false,
 }) => {
   const lang = save.settings.language;
   const [selectedId, setSelectedId] = useState<string>(VAULT_50_SKINS[0].id);
@@ -106,8 +108,9 @@ export const Vault50Screen: React.FC<Vault50ScreenProps> = ({
   }, [loadCatalog]);
 
   const ownedSet = useMemo(() => {
+    if (isTrialAccount) return new Set<string>(save.ownedCosmetics);
     return new Set<string>([...serverOwned, ...save.ownedCosmetics]);
-  }, [serverOwned, save.ownedCosmetics]);
+  }, [isTrialAccount, serverOwned, save.ownedCosmetics]);
 
   const filteredSkins = useMemo<Vault50SkinDef[]>(() => {
     const q = query.trim().toLowerCase();

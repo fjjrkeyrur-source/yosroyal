@@ -22,6 +22,8 @@ export type ScreenId =
   | 'itachi'
   | 'naruto'
   | 'hiphop'
+  | 'cosmic_bunny'
+  | 'crimson_eclipse'
   | 'vault50'
   | 'luck_royale'
   | 'lab'
@@ -496,8 +498,9 @@ export interface AuditLogEntry {
 export interface GameSettings {
   language: Language;
   graphicsQuality: 'low' | 'medium' | 'high' | 'ultra' | 'auto';
-  resolutionScale: number; // 0.65 - 1.0
-  targetFps: 0 | 30 | 60 | 120 | 144 | 240;
+  resolutionScale: number; // 0.65 - 2.0 (up to 8K SSAA)
+  lobby8kMode?: boolean;
+  targetFps: 0 | 30 | 60 | 120 | 144 | 240 | 400;
   fullscreen: boolean;
   cameraSensitivity: number; // 0.3 - 2.5
   aimSensitivity: number; // 0.3 - 2.5

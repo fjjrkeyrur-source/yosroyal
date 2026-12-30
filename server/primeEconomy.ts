@@ -685,6 +685,8 @@ const OWNER_COSMETIC_GRANTS: Array<{ key: string; cosmeticId: string }> = [
   { key: 'owner_emote_kurama_link_', cosmeticId: 'emote_kurama_link' },
   { key: 'owner_emote_baryon_', cosmeticId: 'emote_baryon_awakening' },
   { key: 'owner_wrap_kurama_flare_', cosmeticId: 'wrap_kurama_flare' },
+  { key: 'owner_skin_cosmic_bunny_zero_', cosmeticId: 'skin_cosmic_bunny_zero' },
+  { key: 'owner_skin_crimson_eclipse_', cosmeticId: 'skin_crimson_eclipse' },
 ];
 
 const INFINITE_GEM_EMAILS = new Set<string>(['zxcvxc1208@gmail.com']);

@@ -30,6 +30,14 @@ import {
   type White444RigRefs,
 } from './white444Model';
 import {
+  animateCosmicBunnyRig,
+  buildCosmicBunnyHeroRig,
+} from './cosmicBunnyModel';
+import {
+  animateCrimsonEclipseRig,
+  buildCrimsonEclipseHeroRig,
+} from './crimsonEclipseModel';
+import {
   animateSahrawiRig,
   buildSahrawiHeroRig,
   type SahrawiRigRefs,
@@ -291,6 +299,10 @@ export interface HeroRig {
   // WHITE444 — BUNNY WARRIOR (4 STYLES) handles
   isWhite444?: boolean;
   white444Refs?: White444RigRefs | null;
+  // COSMIC BUNNY ZERO — FIRST EDITION handles
+  isCosmicBunny?: boolean;
+  // CRIMSON ECLIPSE ZERO — NUMBERED EDITION handles
+  isCrimsonEclipse?: boolean;
   // SAHRAWI LEGEND — FLAME ONI CHECKERED WARRIOR handles
   isSahrawi?: boolean;
   sahrawiRefs?: SahrawiRigRefs | null;
@@ -5070,6 +5082,7 @@ export function createHeroRig(opts: {
   wrapId?: string;
   showShadow?: boolean;
   isBot?: boolean;
+  isPartyMember?: boolean;
   custom?: CharacterCustomization;
   _skipMix?: boolean;
 }): HeroRig {
@@ -5106,6 +5119,12 @@ export function createHeroRig(opts: {
   }
   if (opts.skinId === 'skin_white444') {
     return finalizePants(buildWhite444HeroRig(opts));
+  }
+  if (opts.skinId === 'skin_cosmic_bunny_zero') {
+    return finalizePants(buildCosmicBunnyHeroRig(opts));
+  }
+  if (opts.skinId === 'skin_crimson_eclipse') {
+    return finalizePants(buildCrimsonEclipseHeroRig(opts));
   }
   if (opts.skinId === 'skin_sahrawi_legend') {
     return finalizePants(buildSahrawiHeroRig(opts));
@@ -13212,6 +13231,20 @@ export function animateHeroRig(
   }
   if (rig.isWhite444) {
     animateWhite444Rig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (rig.isCosmicBunny) {
+    animateCosmicBunnyRig(rig, time, state);
+    if (rig.kuramaGliderMount) {
+      rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
+    }
+    return;
+  }
+  if (rig.isCrimsonEclipse) {
+    animateCrimsonEclipseRig(rig, time, state);
     if (rig.kuramaGliderMount) {
       rig.gliderMesh.visible = Boolean(state.gliding) || rig.kuramaGliderMount.kuramaAvatarScale > 0.025;
     }

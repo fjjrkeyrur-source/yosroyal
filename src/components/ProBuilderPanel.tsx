@@ -434,7 +434,7 @@ export const ProBuilderPanel: React.FC<ProBuilderPanelProps> = ({
         <div
           dir={lang === 'ar' ? 'rtl' : 'ltr'}
           style={{ left: winRect.x, top: winRect.y, width: winRect.w, height: winRect.h }}
-          className="fixed z-[75] rounded-xl sm:rounded-2xl bg-[#0e060b]/92 backdrop-blur-md border border-red-500/50 shadow-[0_20px_70px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden text-[11px] sm:text-xs"
+          className="fixed z-[75] rounded-xl sm:rounded-2xl bg-[#0e060b]/96 border border-red-500/50 shadow-[0_20px_70px_rgba(0,0,0,0.88)] flex flex-col overflow-hidden text-[11px] sm:text-xs"
         >
           {/* Draggable Header */}
           <div

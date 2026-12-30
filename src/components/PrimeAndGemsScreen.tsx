@@ -326,7 +326,7 @@ export const PrimeAndGemsScreen: React.FC<PrimeAndGemsScreenProps> = ({
       className="fixed inset-0 z-20 pt-12 sm:pt-16 pb-2 sm:pb-6 px-2 sm:px-4 md:px-8 flex flex-col pointer-events-none"
       dir={lang === 'ar' ? 'rtl' : 'ltr'}
     >
-      <div className="pointer-events-auto flex-1 max-w-6xl w-full mx-auto rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#07070c]/96 via-[#120b22]/96 to-[#0a0912]/96 shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-xl flex flex-col overflow-hidden">
+      <div className="pointer-events-auto flex-1 max-w-6xl w-full mx-auto rounded-2xl border border-amber-400/35 bg-gradient-to-br from-[#07070c]/96 via-[#120b22]/96 to-[#0a0912]/96 shadow-[0_24px_80px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden">
         {/* Luxury Top Header */}
         <div className="px-4 sm:px-6 py-3.5 border-b border-amber-400/20 bg-gradient-to-r from-[#09080f] via-[#1c102e]/80 to-[#09080f] flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -1086,7 +1086,7 @@ export const PrimeAndGemsScreen: React.FC<PrimeAndGemsScreenProps> = ({
 
       {/* Gift Friend Modal */}
       {giftItem && (
-        <div className="fixed inset-0 z-50 pointer-events-auto bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-50 pointer-events-auto bg-black/82 flex items-center justify-center p-4">
           <div className="w-full max-w-md rounded-2xl border border-amber-400/45 bg-[#120d22] p-5 space-y-4 shadow-2xl">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-amber-300 font-black">

@@ -587,6 +587,7 @@ export class BattleEngine {
   private avgFrameMs = 8.3;
   private adaptiveResMult = 1.0;
   private resolvedDprCap = 1.15;
+  private lastAppliedDpr = 0;
   private adaptiveCheckAccum = 0;
   private shadowUpdateAccum = 0;
   private cullCheckAccum = 0;
@@ -682,7 +683,7 @@ export class BattleEngine {
 
   // Camera & Visible Cursor Input
   private camYaw = 0;
-  private camPitch = 0.24;
+  private camPitch = 0.14;
   private rightDragging = false;
   private lastMouseX = 0;
   private lastMouseY = 0;
@@ -762,13 +763,21 @@ export class BattleEngine {
   private autoPushClimbStep = 0;
   private proBuildDir: 'up' | 'down' = 'up';
   private autoPushDesiredYaw: number | null = null;
-  private camLookY = 2.0;
+  private camLookY = 1.32;
   private camLookAtX = 0;
   private camLookAtZ = 0;
-  private camSmoothDist = 8.0;
-  private camSmoothSide = 1.15;
-  private camSmoothHeight = 2.4;
-  private camSmoothArm = 8.0;
+  private camSmoothDist = 4.65;
+  private camSmoothSide = 1.02;
+  private camSmoothHeight = 1.32;
+  private camSmoothArm = 4.65;
+  private camPivotX = 0;
+  private camPivotY = 1.32;
+  private camPivotZ = 0;
+  private camRecoilPitch = 0;
+  private camCombatTimer = 0;
+  private freeLookActive = false;
+  private freeLookYaw = 0;
+  private freeLookPitch = 0;
   private camBobPhase = 0;
   private camRoll = 0;
   private camReady = false;
@@ -898,10 +907,13 @@ export class BattleEngine {
     this.sunLight.shadow.camera.bottom = -sd;
     this.sunLight.shadow.bias = -0.00045;
     this.sunLight.shadow.normalBias = 0.028;
+    const highFpsInit = this.settings.targetFps === 0 || this.settings.targetFps >= 240;
     this.resolvedDprCap = this.isSoftwareGl
       ? 1
-      : Math.min(window.devicePixelRatio || 1, resolvedQ === 'ultra' ? 1.25 : resolvedQ === 'high' ? 1.15 : resolvedQ === 'medium' ? 1.0 : 0.85);
-    this.renderer.setPixelRatio(Math.max(0.65, this.resolvedDprCap * this.settings.resolutionScale));
+      : Math.min(window.devicePixelRatio || 1, highFpsInit ? 1.0 : resolvedQ === 'ultra' ? 1.25 : resolvedQ === 'high' ? 1.15 : resolvedQ === 'medium' ? 1.0 : 0.85);
+    const initDpr = Math.max(0.65, this.resolvedDprCap * Math.min(1.25, this.settings.resolutionScale));
+    this.lastAppliedDpr = initDpr;
+    this.renderer.setPixelRatio(initDpr);
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = this.sunLight.castShadow;
     this.scene.add(this.sunLight);
@@ -5455,7 +5467,10 @@ export class BattleEngine {
       }
     }
     this.camYaw = Math.PI;
-    this.camPitch = 0.24;
+    this.camPitch = 0.14;
+    this.freeLookActive = false;
+    this.freeLookYaw = 0;
+    this.freeLookPitch = 0;
     this.camReady = false;
   }
 
@@ -8263,6 +8278,21 @@ export class BattleEngine {
     this.cursorY = rect.height / 2;
   }
 
+  public rotateFreeLookDelta(dx: number, dy: number) {
+    if (this.phase === 'paused' || this.phase === 'victory' || this.phase === 'defeated') return;
+    this.freeLookActive = true;
+    const sens = this.settings.cameraSensitivity;
+    this.freeLookYaw -= dx * 0.0085 * sens;
+    this.freeLookPitch = THREE.MathUtils.clamp(this.freeLookPitch + dy * 0.006 * sens, -0.42, 0.72);
+  }
+
+  public setFreeLookActive(active: boolean) {
+    this.freeLookActive = active;
+    if (!active) {
+      // Smoothly damped back inside updateCamera
+    }
+  }
+
   public setMobileFireHeld(held: boolean) {
     this.mobileTouchMode = true;
     if (held) {
@@ -8506,11 +8536,16 @@ export class BattleEngine {
             ? 'medium'
             : 'high'
         : next.graphicsQuality;
+    const highFpsCfg = next.targetFps === 0 || next.targetFps >= 240;
     this.resolvedDprCap = this.isSoftwareGl
       ? 1
-      : Math.min(window.devicePixelRatio || 1, resolvedQ === 'ultra' ? 1.25 : resolvedQ === 'high' ? 1.15 : resolvedQ === 'medium' ? 1.0 : 0.85);
+      : Math.min(window.devicePixelRatio || 1, highFpsCfg ? 1.0 : resolvedQ === 'ultra' ? 1.25 : resolvedQ === 'high' ? 1.15 : resolvedQ === 'medium' ? 1.0 : 0.85);
     this.adaptiveResMult = 1.0;
-    this.renderer.setPixelRatio(Math.max(0.65, this.resolvedDprCap * next.resolutionScale));
+    const nextDpr = Math.max(0.65, this.resolvedDprCap * Math.min(1.25, next.resolutionScale));
+    if (Math.abs(nextDpr - this.lastAppliedDpr) > 0.005) {
+      this.lastAppliedDpr = nextDpr;
+      this.renderer.setPixelRatio(nextDpr);
+    }
     const shadowsAllowed = !this.isSoftwareGl && resolvedQ !== 'low';
     this.sunLight.castShadow = shadowsAllowed;
     this.renderer.shadowMap.enabled = shadowsAllowed;
@@ -8803,30 +8838,54 @@ export class BattleEngine {
     if (this.rightDragging) {
       const dx = e.clientX - this.lastMouseX;
       const dy = e.clientY - this.lastMouseY;
-      if (dy < -3.5) this.stickyAimDragUpTimer = 0.25;
-      this.camYaw -= dx * 0.0055 * this.settings.cameraSensitivity * stickyFriction;
-      const minPitch = this.phase === 'spectating' ? 0.08 : -0.44;
-      this.camPitch = THREE.MathUtils.clamp(
-        this.camPitch + dy * 0.004 * this.settings.cameraSensitivity * stickyFriction,
-        minPitch,
-        1.04,
-      );
-      if (this.phase === 'spectating') {
-        this.spectateManualOrbitCooldown = 5.0;
+      if (e.altKey && this.phase !== 'spectating') {
+        this.freeLookActive = true;
+        this.freeLookYaw -= dx * 0.0068 * this.settings.cameraSensitivity;
+        this.freeLookPitch = THREE.MathUtils.clamp(
+          this.freeLookPitch + dy * 0.0048 * this.settings.cameraSensitivity,
+          -0.42,
+          0.72,
+        );
+      } else {
+        if (this.freeLookActive) this.freeLookActive = false;
+        if (dy < -3.5) this.stickyAimDragUpTimer = 0.25;
+        this.camYaw -= dx * 0.0055 * this.settings.cameraSensitivity * stickyFriction;
+        const minPitch = this.phase === 'spectating' ? 0.08 : -0.44;
+        this.camPitch = THREE.MathUtils.clamp(
+          this.camPitch + dy * 0.004 * this.settings.cameraSensitivity * stickyFriction,
+          minPitch,
+          1.04,
+        );
+        if (this.phase === 'spectating') {
+          this.spectateManualOrbitCooldown = 5.0;
+        }
       }
+    } else if (this.freeLookActive && !e.altKey && !this.mobileTouchMode) {
+      this.freeLookActive = false;
     }
     this.lastMouseX = e.clientX;
     this.lastMouseY = e.clientY;
 
     // Optional explicit pointer-lock mode only when user activates in Settings
     if (document.pointerLockElement === this.renderer.domElement && this.settings.usePointerLock) {
-      if (e.movementY < -3.5) this.stickyAimDragUpTimer = 0.25;
-      this.camYaw -= e.movementX * 0.0028 * this.settings.cameraSensitivity * stickyFriction;
-      this.camPitch = THREE.MathUtils.clamp(
-        this.camPitch + e.movementY * 0.0022 * this.settings.cameraSensitivity * stickyFriction,
-        -0.44,
-        1.04,
-      );
+      if (e.altKey && this.phase !== 'spectating') {
+        this.freeLookActive = true;
+        this.freeLookYaw -= e.movementX * 0.004 * this.settings.cameraSensitivity;
+        this.freeLookPitch = THREE.MathUtils.clamp(
+          this.freeLookPitch + e.movementY * 0.003 * this.settings.cameraSensitivity,
+          -0.42,
+          0.72,
+        );
+      } else {
+        if (this.freeLookActive) this.freeLookActive = false;
+        if (e.movementY < -3.5) this.stickyAimDragUpTimer = 0.25;
+        this.camYaw -= e.movementX * 0.0028 * this.settings.cameraSensitivity * stickyFriction;
+        this.camPitch = THREE.MathUtils.clamp(
+          this.camPitch + e.movementY * 0.0022 * this.settings.cameraSensitivity * stickyFriction,
+          -0.44,
+          1.04,
+        );
+      }
       this.cursorX = rect.width / 2;
       this.cursorY = rect.height / 2;
     }
@@ -9322,10 +9381,13 @@ export class BattleEngine {
     this.player.fireCooldown = kiprActive ? Math.min(baseCooldown, 0.12) : Math.max(0.03, baseCooldown);
     this.player.recoilKick = noRecoilActive ? 0 : 1.0;
     this.stickyAimActiveTimer = 0.28;
+    this.camCombatTimer = 0.55;
     if (this.phase !== 'waiting') this.shotsFired++;
     if (this.modeDef.isTraining) this.trainingShots++;
     if (!noRecoilActive) {
-      this.shakeAmp = Math.min(0.42, this.shakeAmp + def.recoil * 3.8);
+      this.shakeAmp = Math.min(0.42, this.shakeAmp + def.recoil * 3.2);
+      const kickAmt = def.category === 'shotgun' ? 0.045 : def.category === 'sniper' ? 0.052 : 0.016;
+      this.camRecoilPitch = Math.min(0.085, this.camRecoilPitch + Math.max(kickAmt, def.recoil * 0.45));
     }
     yosAudio.playWeapon(def.category);
 
@@ -11478,23 +11540,30 @@ export class BattleEngine {
     this.lastTime = now;
     const dt = Math.min(Math.max(rawDt, 0.0005), 0.05);
 
-    const frameMs = Math.min(80, Math.max(1.5, rawDt * 1000));
-    this.avgFrameMs = this.avgFrameMs * 0.92 + frameMs * 0.08;
+    const frameMs = Math.min(80, Math.max(0.5, rawDt * 1000));
+    this.avgFrameMs = this.avgFrameMs * 0.88 + frameMs * 0.12;
     this.adaptiveCheckAccum += dt;
     const highFpsMode = capFps === 0 || capFps >= 120;
-    const dropThresholdMs = highFpsMode ? 12.5 : 21;
-    const boostThresholdMs = highFpsMode ? 6.2 : 14;
-    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 2.5) {
+    const dropThresholdMs =
+      capFps === 0 || capFps === 400 ? 2.7 : capFps === 240 ? 4.3 : highFpsMode ? 7.8 : 21;
+    const boostThresholdMs =
+      capFps === 0 || capFps === 400 ? 2.05 : capFps === 240 ? 3.4 : highFpsMode ? 5.5 : 14;
+    if (!this.isSoftwareGl && this.adaptiveCheckAccum >= 0.45) {
       this.adaptiveCheckAccum = 0;
       let nextMult = this.adaptiveResMult;
-      if (this.avgFrameMs > dropThresholdMs && this.adaptiveResMult > 0.72) {
-        nextMult = Math.max(0.72, this.adaptiveResMult - 0.08);
+      if (this.avgFrameMs > dropThresholdMs && this.adaptiveResMult > 0.5) {
+        const step = this.avgFrameMs > 12 ? 0.14 : 0.08;
+        nextMult = Math.max(0.5, this.adaptiveResMult - step);
       } else if (this.avgFrameMs < boostThresholdMs && this.adaptiveResMult < 1.0) {
-        nextMult = Math.min(1.0, this.adaptiveResMult + 0.07);
+        nextMult = Math.min(1.0, this.adaptiveResMult + 0.05);
       }
       if (Math.abs(nextMult - this.adaptiveResMult) > 0.01) {
         this.adaptiveResMult = nextMult;
-        this.renderer.setPixelRatio(Math.max(0.65, this.resolvedDprCap * this.settings.resolutionScale * this.adaptiveResMult));
+        const nextDpr = Math.max(0.5, this.resolvedDprCap * this.settings.resolutionScale * this.adaptiveResMult);
+        if (Math.abs(nextDpr - this.lastAppliedDpr) > 0.005) {
+          this.lastAppliedDpr = nextDpr;
+          this.renderer.setPixelRatio(nextDpr);
+        }
       }
     }
 
@@ -11541,7 +11610,7 @@ export class BattleEngine {
       const movedShadow =
         Math.abs(this.player.x - this.lastShadowRenderX) > 0.65 ||
         Math.abs(this.player.z - this.lastShadowRenderZ) > 0.65;
-      const shadowIntervalSec = this.avgFrameMs > 11 ? 0.22 : 0.14;
+      const shadowIntervalSec = highFpsMode ? 0.24 : this.avgFrameMs > 11 ? 0.25 : 0.14;
       if (this.shadowUpdateAccum >= shadowIntervalSec && (movedShadow || this.shadowUpdateAccum >= 0.45)) {
         this.shadowUpdateAccum = 0;
         this.lastShadowRenderX = this.player.x;
@@ -12171,8 +12240,18 @@ export class BattleEngine {
       else this.player.stance = 'stand';
 
       const hSpeed = Math.hypot(this.player.vx, this.player.vz);
-      if (hSpeed > 1.2 && !this.firingHeld) {
-        this.player.yaw = Math.atan2(this.player.vx, this.player.vz);
+      if (this.mobileAiming || this.firingHeld || this.camCombatTimer > 0.1) {
+        const aimFaceYaw = this.camYaw + Math.PI;
+        let fDiff = aimFaceYaw - this.player.yaw;
+        while (fDiff > Math.PI) fDiff -= Math.PI * 2;
+        while (fDiff < -Math.PI) fDiff += Math.PI * 2;
+        this.player.yaw += fDiff * Math.min(1, dt * (this.mobileAiming || this.firingHeld ? 18 : 10));
+      } else if (hSpeed > 1.2) {
+        const moveYaw = Math.atan2(this.player.vx, this.player.vz);
+        let mDiff = moveYaw - this.player.yaw;
+        while (mDiff > Math.PI) mDiff -= Math.PI * 2;
+        while (mDiff < -Math.PI) mDiff += Math.PI * 2;
+        this.player.yaw += mDiff * Math.min(1, dt * 16);
       }
       if (inDeepWater && hSpeed > 0.6) {
         this.swimWakeAccum += dt * (sprint ? 2.4 : 1.35);
@@ -14142,14 +14221,92 @@ export class BattleEngine {
     }
   }
 
+  private raycastSolidObstacle(
+    obs: { x: number; z: number; hw: number; hd: number; topY: number },
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxT: number,
+  ): number | null {
+    const minX = obs.x - obs.hw;
+    const maxX = obs.x + obs.hw;
+    const minZ = obs.z - obs.hd;
+    const maxZ = obs.z + obs.hd;
+    const maxY = obs.topY;
+    const minY = -20;
+
+    let tMin = 0.08;
+    let tMax = maxT;
+
+    if (Math.abs(dx) < 1e-5) {
+      if (ox < minX || ox > maxX) return null;
+    } else {
+      const inv = 1 / dx;
+      let t1 = (minX - ox) * inv;
+      let t2 = (maxX - ox) * inv;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+
+    if (Math.abs(dz) < 1e-5) {
+      if (oz < minZ || oz > maxZ) return null;
+    } else {
+      const inv = 1 / dz;
+      let t1 = (minZ - oz) * inv;
+      let t2 = (maxZ - oz) * inv;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+
+    if (Math.abs(dy) < 1e-5) {
+      if (oy < minY || oy > maxY) return null;
+    } else {
+      const inv = 1 / dy;
+      let t1 = (minY - oy) * inv;
+      let t2 = (maxY - oy) * inv;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    }
+
+    return tMin <= maxT ? tMin : null;
+  }
+
   private updateCamera(dt: number) {
     const safeDt = Math.min(0.05, Math.max(0.001, dt));
-    this.shakeAmp = Math.max(0, this.shakeAmp - safeDt * 2.4);
+    this.shakeAmp = Math.max(0, this.shakeAmp - safeDt * 2.8);
+    this.camCombatTimer = Math.max(0, this.camCombatTimer - safeDt);
+    this.camRecoilPitch = THREE.MathUtils.damp(this.camRecoilPitch, 0, 15.0, safeDt);
+
+    if (!this.freeLookActive && (Math.abs(this.freeLookYaw) > 0.0005 || Math.abs(this.freeLookPitch) > 0.0005)) {
+      this.freeLookYaw = THREE.MathUtils.damp(this.freeLookYaw, 0, 11.5, safeDt);
+      this.freeLookPitch = THREE.MathUtils.damp(this.freeLookPitch, 0, 11.5, safeDt);
+    }
 
     // Smooth sinusoidal micro-shake (cleaner than raw per-frame Math.random jitter)
     const st = this.elapsed * 44;
-    const sx = (Math.sin(st * 1.13) + Math.sin(st * 2.41) * 0.5) * this.shakeAmp * 0.42;
-    const sy = (Math.cos(st * 1.37) + Math.sin(st * 2.83) * 0.45) * this.shakeAmp * 0.42;
+    const sx = (Math.sin(st * 1.13) + Math.sin(st * 2.41) * 0.5) * this.shakeAmp * 0.38;
+    const sy = (Math.cos(st * 1.37) + Math.sin(st * 2.83) * 0.45) * this.shakeAmp * 0.38;
 
     if (this.phase === 'bus' || (this.phase === 'spectating' && this.botsBusActive && (!this.spectatingActor || this.spectatingActor.inBus))) {
       const targetPos = _v3B.set(
@@ -14176,7 +14333,7 @@ export class BattleEngine {
           : this.player;
 
     if (!Number.isFinite(this.camYaw)) this.camYaw = 0;
-    if (!Number.isFinite(this.camPitch)) this.camPitch = isSpectating ? 0.34 : 0.22;
+    if (!Number.isFinite(this.camPitch)) this.camPitch = isSpectating ? 0.28 : 0.14;
 
     if (isTourneyFinale) {
       const orbiting =
@@ -14193,7 +14350,7 @@ export class BattleEngine {
           this.camYaw += safeDt * 0.42;
         }
       }
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch, 0.12, 0.74);
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch, 0.1, 0.72);
     } else if (isSpectating && this.spectatingActor) {
       const orbiting =
         this.rightDragging ||
@@ -14210,171 +14367,278 @@ export class BattleEngine {
           let diff = desiredCamYaw - this.camYaw;
           while (diff > Math.PI) diff -= Math.PI * 2;
           while (diff < -Math.PI) diff += Math.PI * 2;
-          this.camYaw += diff * Math.min(1, safeDt * 1.15);
+          this.camYaw += diff * Math.min(1, safeDt * 1.35);
         }
       }
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch, 0.1, 1.02);
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch, 0.08, 0.96);
     } else {
-      this.camPitch = THREE.MathUtils.clamp(this.camPitch, -0.44, 1.04);
+      this.camPitch = THREE.MathUtils.clamp(this.camPitch, -0.44, 1.02);
     }
 
-    // Active weapon info for crisp ADS / Sniper zoom
+    // Active weapon & stance state for crisp Free Fire over-the-shoulder framing
     const activeDef = WEAPON_MAP[this.inventory[this.activeSlot]?.weaponId ?? ''] ?? null;
     const isSniperAds = this.mobileAiming && activeDef?.category === 'sniper';
     const isSliding = this.playerSlideTimer > 0 && !isSpectating;
     const speed = Math.hypot(focusActor.vx, focusActor.vz);
     const isMovingFast = !isSpectating && !this.player.gliding && !this.activeVehicle && speed > 7.2;
-
+    const isInCombat = !isSpectating && !this.player.gliding && !this.activeVehicle && (this.firingHeld || this.camCombatTimer > 0);
     const kuramaGlideFrame = this.player.gliding && this.isKuramaDropActive();
-    // Target distance, shoulder offset, and height based on stance & state
-    const targetDist = isTourneyFinale
-      ? 9.2
-      : isSpectating
-        ? 10.6
-        : kuramaGlideFrame
-          ? 13.8
-          : this.player.gliding
-            ? 11.4
-          : this.activeVehicle
-            ? 10.8 + Math.min(2.2, speed * 0.06)
-            : isSniperAds
-              ? 3.2
-              : this.mobileAiming
-                ? 4.6
-                : isSliding
-                  ? 7.4
-                  : this.playerProne
-                    ? 6.3
-                    : this.playerCrouch
-                      ? 6.9
-                      : isMovingFast
-                        ? 8.5
-                        : 7.9;
 
+    // Aspect-ratio scaling keeps the player comfortably in the left third on every screen shape
+    const aspect = Math.max(0.75, this.camera.aspect || 16 / 9);
+    const sideAspectScale = THREE.MathUtils.clamp(aspect / 1.65, 0.56, 1.08);
     const sideSign = this.settings.leftHandedHud ? -1 : 1;
-    const targetSide =
-      isSpectating || this.activeVehicle
+
+    // Tighter, grounded Free Fire over-the-shoulder distances (full body head-to-boots framed cleanly)
+    const targetDist = isTourneyFinale
+      ? 7.8
+      : isSpectating
+        ? 6.9
+        : kuramaGlideFrame
+          ? 12.2
+          : this.player.gliding
+            ? 9.8
+            : this.activeVehicle
+              ? 8.8 + Math.min(2.0, speed * 0.055)
+              : isSniperAds
+                ? 2.35
+                : this.mobileAiming
+                  ? 3.05
+                  : isSliding
+                    ? 4.35
+                    : this.playerProne
+                      ? 3.65
+                      : this.playerCrouch
+                        ? 3.95
+                        : isInCombat
+                          ? 4.15
+                          : isMovingFast
+                            ? 5.05
+                            : 4.55;
+
+    // Stronger right-shoulder offset so the player frames in the left ~30–37% with wide open crosshair sightline
+    const baseSide =
+      isSpectating || this.activeVehicle || isTourneyFinale
         ? 0
         : isSniperAds
-          ? 0.52 * sideSign
+          ? 0.58
           : this.mobileAiming
-            ? 0.92 * sideSign
-            : 1.12 * sideSign;
+            ? 0.92
+            : this.playerProne
+              ? 0.88
+              : this.playerCrouch
+                ? 1.12
+                : isInCombat
+                  ? 1.14
+                  : 1.04;
+    const targetSide = baseSide * sideAspectScale * sideSign;
 
-    const targetHeight = isSpectating
-      ? 3.2
-      : this.activeVehicle
-        ? 3.1
-        : kuramaGlideFrame
-          ? 1.68
-          : this.player.gliding
-            ? 2.6
-          : isSniperAds
-            ? 1.72
-            : this.mobileAiming
-              ? 1.98
-              : this.playerProne
-                ? 1.32
-                : this.playerCrouch
-                  ? 1.88
-                  : isSliding
-                    ? 1.48
-                    : 2.38;
+    // Exact orbital pivot height (shared by BOTH camera arm & lookAt -> zero pitch bias / parallax!)
+    const targetPivotH = isTourneyFinale
+      ? 1.65
+      : isSpectating
+        ? 1.55
+        : this.activeVehicle
+          ? 1.95
+          : kuramaGlideFrame
+            ? 1.15
+            : this.player.gliding
+              ? 1.45
+              : isSniperAds
+                ? (this.playerProne ? 0.62 : this.playerCrouch ? 1.18 : 1.54)
+                : this.mobileAiming
+                  ? (this.playerProne ? 0.62 : this.playerCrouch ? 1.14 : 1.48)
+                  : this.playerProne
+                    ? 0.58
+                    : this.playerCrouch
+                      ? 1.04
+                      : isSliding
+                        ? 0.9
+                        : isInCombat
+                          ? 1.3
+                          : 1.28;
 
-    // Smoothly damp rig values so ADS / crouch / vehicle transitions feel silky
-    this.camSmoothDist = THREE.MathUtils.damp(this.camSmoothDist, targetDist, 9.5, safeDt);
-    this.camSmoothSide = THREE.MathUtils.damp(this.camSmoothSide, targetSide, 10.5, safeDt);
-    this.camSmoothHeight = THREE.MathUtils.damp(this.camSmoothHeight, targetHeight, 9.0, safeDt);
+    // Smoothly damp rig parameters so ADS / crouch / combat / vehicle transitions feel silky
+    this.camSmoothDist = THREE.MathUtils.damp(this.camSmoothDist, targetDist, 10.5, safeDt);
+    this.camSmoothSide = THREE.MathUtils.damp(this.camSmoothSide, targetSide, 11.5, safeDt);
+    this.camSmoothHeight = THREE.MathUtils.damp(this.camSmoothHeight, targetPivotH, 10.5, safeDt);
 
-    // Subtle movement bob & slide/vehicle bank roll (zero bob while aiming!)
+    // Subtle grounded running bob (disabled while aiming, spectating, gliding, or in vehicle)
     let bobY = 0;
     let bobX = 0;
-    if (!isSpectating && !this.mobileAiming && !this.player.gliding && !this.activeVehicle && this.player.grounded && speed > 1.8) {
-      const bobRate = isMovingFast ? 11.5 : 7.8;
+    if (!isSpectating && !this.mobileAiming && !this.player.gliding && !this.activeVehicle && this.player.grounded && speed > 2.2) {
+      const bobRate = isMovingFast ? 11.2 : 7.6;
       this.camBobPhase += safeDt * bobRate;
-      const bobAmp = isMovingFast ? 0.075 : 0.032;
+      const bobAmp = isMovingFast ? 0.048 : 0.022;
       bobY = Math.sin(this.camBobPhase * 2) * bobAmp;
-      bobX = Math.cos(this.camBobPhase) * bobAmp * 0.6;
+      bobX = Math.cos(this.camBobPhase) * bobAmp * 0.45;
     }
 
-    const effectivePitch = THREE.MathUtils.clamp(this.camPitch, -0.44, 1.04);
-
-    const backX = Math.sin(this.camYaw) * Math.cos(effectivePitch);
-    const backZ = Math.cos(this.camYaw) * Math.cos(effectivePitch);
-    const backY = Math.sin(effectivePitch);
-
-    const rightX = Math.cos(this.camYaw);
-    const rightZ = -Math.sin(this.camYaw);
-
-    // Spring-arm collision check against nearby builds (prevents clipping inside walls during play & spectate!)
-    const shoulderOrigin = _v3A.set(
-      focusActor.x + rightX * (this.camSmoothSide * 0.55),
-      focusActor.y + (this.playerProne ? 0.9 : this.playerCrouch ? 1.35 : 1.72),
-      focusActor.z + rightZ * (this.camSmoothSide * 0.55),
+    // Apply free-look peek & recoil kick on top of base aim angles
+    const renderYaw = this.camYaw + (isSpectating || isTourneyFinale ? 0 : this.freeLookYaw);
+    const renderPitch = THREE.MathUtils.clamp(
+      this.camPitch + (isSpectating || isTourneyFinale ? 0 : this.freeLookPitch - this.camRecoilPitch),
+      -0.44,
+      1.02,
     );
-    let armLen = this.camSmoothDist;
 
-    if (this.builds.length > 0 && !this.player.gliding) {
+    const cosP = Math.cos(renderPitch);
+    const backX = Math.sin(renderYaw) * cosP;
+    const backZ = Math.cos(renderYaw) * cosP;
+    const backY = Math.sin(renderPitch);
+
+    const rightX = Math.cos(renderYaw);
+    const rightZ = -Math.sin(renderYaw);
+
+    // Tightly damped actor-centered pivot (zero rubber-band swing during fast camera flicks!)
+    const pivotLambda = isSpectating ? 9.0 : this.mobileAiming ? 34.0 : 28.0;
+    if (!this.camReady || !Number.isFinite(this.camPivotX) || !Number.isFinite(this.camPivotY) || !Number.isFinite(this.camPivotZ)) {
+      this.camPivotX = focusActor.x;
+      this.camPivotY = focusActor.y + targetPivotH;
+      this.camPivotZ = focusActor.z;
+      this.camSmoothDist = targetDist;
+      this.camSmoothSide = targetSide;
+      this.camSmoothHeight = targetPivotH;
+      this.camSmoothArm = targetDist;
+    } else {
+      this.camPivotX = THREE.MathUtils.damp(this.camPivotX, focusActor.x, pivotLambda, safeDt);
+      this.camPivotY = THREE.MathUtils.damp(this.camPivotY, focusActor.y + this.camSmoothHeight, pivotLambda * 0.85, safeDt);
+      this.camPivotZ = THREE.MathUtils.damp(this.camPivotZ, focusActor.z, pivotLambda, safeDt);
+    }
+
+    // Full shoulder pivot shared by camera position & lookAt target
+    const shoulderSideOffset = this.camSmoothSide + bobX;
+    const originX = this.camPivotX + rightX * (shoulderSideOffset * 0.35);
+    const originY = this.camPivotY + bobY;
+    const originZ = this.camPivotZ + rightZ * (shoulderSideOffset * 0.35);
+
+    // Spring-arm collision check against builds/gloo walls, solid buildings/containers, & terrain slopes
+    let armLen = this.camSmoothDist;
+    if (!this.player.gliding) {
       const rayDir = _v3C.set(backX, backY, backZ).normalize();
+      const shoulderOrigin = _v3A.set(originX, originY, originZ);
       let nearestT = this.camSmoothDist;
       let hitRoofY = -Infinity;
-      for (let bi = 0; bi < this.builds.length; bi++) {
-        const b = this.builds[bi];
-        if (Math.hypot(b.x - focusActor.x, b.z - focusActor.z) > this.camSmoothDist + 4.5) continue;
-        const bt = this.raycastBuildPiece(b, shoulderOrigin, rayDir, this.camSmoothDist);
-        if (bt !== null && bt > 0.35 && bt < nearestT) {
-          nearestT = bt;
-          hitRoofY = Math.max(hitRoofY, b.y + 3.8);
+
+      // 1) Player builds & gloo walls
+      if (this.builds.length > 0) {
+        const searchR = this.camSmoothDist + 4.5;
+        for (let bi = 0; bi < this.builds.length; bi++) {
+          const b = this.builds[bi];
+          if (Math.abs(b.x - focusActor.x) > searchR || Math.abs(b.z - focusActor.z) > searchR) continue;
+          const bt = this.raycastBuildPiece(b, shoulderOrigin, rayDir, nearestT);
+          if (bt !== null && bt > 0.25 && bt < nearestT) {
+            nearestT = bt;
+            hitRoofY = Math.max(hitRoofY, b.y + 3.8);
+          }
         }
       }
+
+      // 2) Solid buildings, hangars, containers, skyscrapers & walls (zero-GC slab test)
+      if (this.solidObstacles.length > 0 && this.phase !== 'waiting') {
+        const searchR = this.camSmoothDist + 18;
+        for (let oi = 0; oi < this.solidObstacles.length; oi++) {
+          const obs = this.solidObstacles[oi];
+          if (
+            Math.abs(obs.x - focusActor.x) > obs.hw + searchR ||
+            Math.abs(obs.z - focusActor.z) > obs.hd + searchR
+          ) continue;
+          const ot = this.raycastSolidObstacle(
+            obs,
+            originX,
+            originY,
+            originZ,
+            rayDir.x,
+            rayDir.y,
+            rayDir.z,
+            nearestT,
+          );
+          if (ot !== null && ot > 0.15 && ot < nearestT) {
+            nearestT = ot;
+          }
+        }
+      }
+
       if (nearestT < this.camSmoothDist) {
         if (isSpectating) {
-          armLen = Math.max(3.6, nearestT - 0.8);
-          this.camSmoothHeight = Math.max(this.camSmoothHeight, hitRoofY - focusActor.y + 1.6);
+          armLen = Math.max(2.6, nearestT - 0.55);
+          if (hitRoofY > -Infinity) {
+            this.camSmoothHeight = Math.max(this.camSmoothHeight, hitRoofY - focusActor.y + 0.4);
+          }
         } else {
-          armLen = Math.max(1.85, nearestT - 0.55);
+          armLen = Math.max(1.15, nearestT - 0.38);
+        }
+      }
+
+      // 3) Check terrain along the arm so the camera glides cleanly over hills
+      if (this.phase !== 'waiting' && !this.modeDef.isTraining) {
+        const steps = 3;
+        for (let s = 1; s <= steps; s++) {
+          const frac = s / steps;
+          const sxp = originX + backX * (armLen * frac) + rightX * (shoulderSideOffset * 0.65 * frac);
+          const szp = originZ + backZ * (armLen * frac) + rightZ * (shoulderSideOffset * 0.65 * frac);
+          const syp = originY + backY * (armLen * frac);
+          const gAt = groundHeightAt(sxp, szp) + 0.42;
+          if (syp < gAt) {
+            const safeT = Math.max(1.15, armLen * frac * 0.92);
+            if (safeT < armLen) armLen = safeT;
+            break;
+          }
         }
       }
     }
 
-    // Fast pull-in when hitting a wall, smooth relax-out when moving away
-    const armRate = armLen < this.camSmoothArm ? 22 : 8.5;
+    // Fast pull-in when hitting cover, smooth relax-out when clearing it
+    const armRate = armLen < this.camSmoothArm ? 30 : 8.0;
     this.camSmoothArm = THREE.MathUtils.damp(this.camSmoothArm, armLen, armRate, safeDt);
 
-    const shakeScale = this.mobileAiming ? 0.35 : 0.65;
-    const desiredX = focusActor.x + backX * this.camSmoothArm + rightX * (this.camSmoothSide + bobX) + (isSpectating ? 0 : sx * shakeScale);
-    const desiredZ = focusActor.z + backZ * this.camSmoothArm + rightZ * (this.camSmoothSide + bobX);
+    // Pull shoulder offset smoothly inward when squeezed tightly against a wall behind the player
+    const squeezeFactor = isSpectating || isTourneyFinale ? 0 : THREE.MathUtils.clamp((this.camSmoothArm - 0.9) / 1.8, 0.28, 1.0);
+    const finalSide = shoulderSideOffset * squeezeFactor;
+
+    const shakeScale = this.mobileAiming ? 0.3 : 0.6;
+    const pivotX = this.camPivotX + rightX * finalSide + (isSpectating ? 0 : sx * shakeScale * 0.35);
+    const pivotY = this.camPivotY + bobY + (isSpectating ? 0 : sy * shakeScale * 0.35);
+    const pivotZ = this.camPivotZ + rightZ * finalSide;
+
+    const desiredX = pivotX + backX * this.camSmoothArm + (isSpectating ? 0 : sx * shakeScale);
+    const desiredZ = pivotZ + backZ * this.camSmoothArm;
     const rawGroundAtCam =
       this.phase === 'waiting'
         ? this.waitingFloorY
         : this.modeDef.isTraining
           ? 0
           : groundHeightAt(desiredX, desiredZ);
-    const minCamY = rawGroundAtCam + (isSpectating ? 2.0 : this.playerProne ? 0.65 : 1.05);
-    const desiredY = Math.max(
-      minCamY,
-      focusActor.y + backY * this.camSmoothArm + this.camSmoothHeight + bobY + (isSpectating ? 0 : sy * shakeScale),
-    );
+    const minCamY = rawGroundAtCam + (isSpectating ? 1.45 : this.playerProne ? 0.48 : 0.68);
+    const desiredY = Math.max(minCamY, pivotY + backY * this.camSmoothArm + (isSpectating ? 0 : sy * shakeScale));
 
-    // Dynamic FOV with smooth speed/ADS transitions
-    const speedFovBoost = !isSpectating && !this.mobileAiming ? Math.min(6, Math.max(0, (speed - 7.0) * 0.55)) : 0;
-    const targetFov = isSpectating
-      ? 62
-      : isSniperAds
-        ? 30
-        : this.mobileAiming
-          ? 44
-          : kuramaGlideFrame
-            ? 72
-            : this.player.gliding
-              ? 69
-            : this.activeVehicle
-              ? 64 + Math.min(8, speed * 0.22)
-              : isSliding
-                ? 67
-                : (this.mobileSprint ? 64 : 60) + speedFovBoost;
+    // Dynamic FOV tuned for Free Fire clarity & crisp sprint rush
+    const speedFovBoost = !isSpectating && !this.mobileAiming ? Math.min(5, Math.max(0, (speed - 7.0) * 0.48)) : 0;
+    const targetFov = isTourneyFinale
+      ? 56
+      : isSpectating
+        ? 58
+        : isSniperAds
+          ? 28
+          : this.mobileAiming
+            ? 42
+            : kuramaGlideFrame
+              ? 70
+              : this.player.gliding
+                ? 66
+                : this.activeVehicle
+                  ? 62 + Math.min(8, speed * 0.2)
+                  : isSliding
+                    ? 63
+                    : this.playerProne
+                      ? 52
+                      : this.playerCrouch
+                        ? 54
+                        : isInCombat
+                          ? 53
+                          : (this.mobileSprint ? 60 : 56) + speedFovBoost;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 13, safeDt);
+      this.camera.fov = THREE.MathUtils.damp(this.camera.fov, targetFov, 13.5, safeDt);
       this.camera.updateProjectionMatrix();
     }
 
@@ -14383,55 +14647,29 @@ export class BattleEngine {
       this.cursorY = this.viewportH * 0.5;
     }
 
-    const targetLookY =
-      focusActor.y +
-      (isSpectating
-        ? 1.55
-        : kuramaGlideFrame
-          ? 0.32
-          : this.playerProne
-            ? 0.78
-            : this.playerCrouch
-              ? 1.32
-              : isSliding
-                ? 1.08
-                : this.mobileAiming
-                  ? 1.65
-                  : 1.82);
+    this.camera.position.set(desiredX, desiredY, desiredZ);
+    this.camLookY = pivotY;
+    this.camLookAtX = pivotX - backX * 42;
+    this.camLookAtZ = pivotZ - backZ * 42;
+    this.camReady = true;
 
-    if (!this.camReady || !Number.isFinite(this.camera.position.x) || !Number.isFinite(this.camera.position.y) || !Number.isFinite(this.camera.position.z)) {
-      this.camera.position.set(desiredX, desiredY, desiredZ);
-      this.camLookY = targetLookY;
-      this.camLookAtX = focusActor.x - backX * 20 + rightX * this.camSmoothSide;
-      this.camLookAtZ = focusActor.z - backZ * 20 + rightZ * this.camSmoothSide;
-      this.camSmoothArm = targetDist;
-      this.camReady = true;
+    // Exact parallel forward look target through the shoulder pivot (ZERO crosshair lag & ZERO parallax!)
+    if (isSpectating || isTourneyFinale) {
+      _v3A.set(this.camPivotX, pivotY, this.camPivotZ);
     } else {
-      const posLambda = isSpectating ? 7.5 : this.mobileAiming ? 26.0 : 20.0;
-      const yLambda = isSpectating ? 6.5 : this.mobileAiming ? 22.0 : 16.0;
-      this.camera.position.set(
-        THREE.MathUtils.damp(this.camera.position.x, desiredX, posLambda, safeDt),
-        THREE.MathUtils.damp(this.camera.position.y, desiredY, yLambda, safeDt),
-        THREE.MathUtils.damp(this.camera.position.z, desiredZ, posLambda, safeDt),
-      );
-      this.camLookY = THREE.MathUtils.damp(this.camLookY, targetLookY, yLambda, safeDt);
+      _v3A.set(this.camLookAtX, pivotY - backY * 42, this.camLookAtZ);
     }
+    this.camera.lookAt(_v3A);
 
-    // Combat look target stays parallel with shoulder offset & tracks yaw/pitch instantaneously (zero crosshair lag!)
-    const lookTarget = isSpectating
-      ? _v3A.set(focusActor.x, this.camLookY, focusActor.z)
-      : _v3A.set(
-          focusActor.x + rightX * this.camSmoothSide - Math.sin(this.camYaw) * Math.cos(effectivePitch) * 24,
-          this.camLookY - Math.sin(effectivePitch) * 24,
-          focusActor.z + rightZ * this.camSmoothSide - Math.cos(this.camYaw) * Math.cos(effectivePitch) * 24,
-        );
-    this.camera.lookAt(lookTarget);
-
-    // Local roll ONLY during slide (never corrupts horizon via Euler world Z!)
+    // Subtle local banking roll during slides & high-speed lateral strafes (zero horizon drift)
     const strafeVel = focusActor.vx * rightX + focusActor.vz * rightZ;
-    const targetRoll = isSliding && !this.mobileAiming ? THREE.MathUtils.clamp(-strafeVel * 0.0025, -0.032, 0.032) : 0;
-    this.camRoll = THREE.MathUtils.damp(this.camRoll, targetRoll, 12.0, safeDt);
-    if (Math.abs(this.camRoll) > 0.0005) {
+    const targetRoll = isSliding && !this.mobileAiming
+      ? THREE.MathUtils.clamp(-strafeVel * 0.0028, -0.036, 0.036)
+      : !isSpectating && !this.mobileAiming && !this.activeVehicle && !this.player.gliding
+        ? THREE.MathUtils.clamp(-strafeVel * 0.0008, -0.014, 0.014)
+        : 0;
+    this.camRoll = THREE.MathUtils.damp(this.camRoll, targetRoll, 11.0, safeDt);
+    if (Math.abs(this.camRoll) > 0.0004) {
       this.camera.rotateZ(this.camRoll);
     }
   }

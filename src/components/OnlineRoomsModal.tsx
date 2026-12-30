@@ -282,7 +282,7 @@ export const OnlineRoomsModal: React.FC<OnlineRoomsModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/78 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-2 sm:p-4"
       dir={isAr ? 'rtl' : 'ltr'}
       onClick={onClose}
     >

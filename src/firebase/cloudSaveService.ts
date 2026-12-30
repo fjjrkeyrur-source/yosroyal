@@ -68,7 +68,7 @@ export interface CloudSavePayload {
     language: 'ar' | 'en';
     graphicsQuality: 'low' | 'medium' | 'high' | 'ultra' | 'auto';
     resolutionScale: number;
-    targetFps: 0 | 30 | 60 | 120 | 144 | 240;
+    targetFps: 0 | 30 | 60 | 120 | 144 | 240 | 400;
     cameraSensitivity: number;
     aimSensitivity: number;
     buildSensitivity: number;
@@ -78,6 +78,7 @@ export interface CloudSavePayload {
     muted: boolean;
     usePointerLock: boolean;
     yoskiroIntroEnabled?: boolean;
+    lobby8kMode?: boolean;
   };
   saveVersion: 1;
 }
@@ -100,8 +101,8 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
   ).slice(0, MAX_TIERS);
 
   const rawFps = save.settings.targetFps;
-  const targetFps: 0 | 30 | 60 | 120 | 144 | 240 =
-    rawFps === 0 || rawFps === 30 || rawFps === 60 || rawFps === 120 || rawFps === 144 || rawFps === 240
+  const targetFps: 0 | 30 | 60 | 120 | 144 | 240 | 400 =
+    rawFps === 0 || rawFps === 30 || rawFps === 60 || rawFps === 120 || rawFps === 144 || rawFps === 240 || rawFps === 400
       ? rawFps
       : 0;
 
@@ -225,7 +226,7 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
       graphicsQuality: ['low', 'medium', 'high', 'ultra', 'auto'].includes(save.settings.graphicsQuality)
         ? save.settings.graphicsQuality
         : 'high',
-      resolutionScale: clampNum(save.settings.resolutionScale, 0.5, 1.0),
+      resolutionScale: clampNum(save.settings.resolutionScale, 0.5, 2.0),
       targetFps,
       cameraSensitivity: clampNum(save.settings.cameraSensitivity, 0.1, 4.0),
       aimSensitivity: clampNum(save.settings.aimSensitivity, 0.1, 4.0),
@@ -236,6 +237,7 @@ function serializeSave(save: PlayerSave, uid: string): CloudSavePayload {
       muted: Boolean(save.settings.muted),
       usePointerLock: Boolean(save.settings.usePointerLock),
       yoskiroIntroEnabled: save.settings.yoskiroIntroEnabled !== false,
+      lobby8kMode: save.settings.lobby8kMode !== false,
     },
     saveVersion: 1,
   };

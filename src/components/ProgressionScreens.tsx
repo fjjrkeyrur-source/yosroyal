@@ -133,7 +133,7 @@ export const CharacterStudioBar: React.FC<StudioControlsProps> = ({
   ];
 
   return (
-    <div className="pointer-events-auto flex flex-col gap-2 w-60 rounded-2xl bg-[#0d111b]/88 backdrop-blur-md border border-cyan-300/20 p-3 shadow-2xl self-end mb-2">
+    <div className="pointer-events-auto flex flex-col gap-2 w-60 rounded-2xl bg-[#0d111b]/95 border border-cyan-300/20 p-3 shadow-2xl self-end mb-2">
       <div className="flex items-center justify-between text-[11px] font-extrabold text-cyan-200">
         <span className="flex items-center gap-1.5">
           <Camera className="w-3.5 h-3.5" />
@@ -1477,6 +1477,9 @@ export const LockerScreen: React.FC<{
                 className="relative z-10 text-[10px] sm:text-[11px] font-bold text-slate-100 truncate w-full text-center px-0.5 pb-1"
                 dir={lang === 'ar' ? 'rtl' : 'ltr'}
               >
+                {(item.id === 'skin_crimson_eclipse' || item.id === 'skin_cosmic_bunny_zero') && (
+                  <span className="text-rose-300 font-num font-black me-1">NO.00001</span>
+                )}
                 {item.name[lang]}
               </div>
 

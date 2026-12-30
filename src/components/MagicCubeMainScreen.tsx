@@ -233,7 +233,7 @@ export const MagicCubeMainScreen: React.FC<{
       )}
 
       {/* Right Magic Cube Store Panel */}
-      <div className="pointer-events-auto w-full max-w-2xl ms-auto rounded-2xl border border-sky-400/35 bg-[#07111e]/94 backdrop-blur-md shadow-[0_0_60px_rgba(14,165,233,0.18)] flex flex-col overflow-hidden">
+      <div className="pointer-events-auto w-full max-w-2xl ms-auto rounded-2xl border border-sky-400/35 bg-[#07111e]/96 shadow-[0_0_60px_rgba(14,165,233,0.18)] flex flex-col overflow-hidden">
         {/* Top Store Header */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-sky-400/25 bg-gradient-to-r from-[#0b1c30] to-[#07111e]">
           <div className="flex items-center gap-2.5">
